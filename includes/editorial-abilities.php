@@ -98,10 +98,41 @@ function register(): void {
 	);
 	$tools   = array(
 		'get-details-blocks'           => array(
-			'Find block locations for a Details edit',
-			'List saved blocks in document order, including parents, linked posters and their paired Details blocks, editable summaries and the current state_hash. Use these numbers to select the intended block.',
+			'Find saved block locations and read selected block source',
+			'List saved blocks in document order, including parents, linked posters and their paired Details blocks, editable summaries and the current state_hash. Use these numbers to select the intended block. Pass source_blocks to read exact saved markup for selected numbers and the WordPress version for editor validation.',
 			'PostDetails\get_blocks',
 			$target,
+			array(
+				'source_blocks' => array(
+					'type'        => 'array',
+					'maxItems'    => 20,
+					'uniqueItems' => true,
+					'items'       => $id,
+				),
+			),
+		),
+		'preview-draft-block-edit'     => array(
+			'Preview edits to selected blocks in a draft',
+			'Read the numbered blocks and selected source with get-details-blocks. Validate each replacement with the matching WordPress block editor. Supply its exact markup and validator SHA-256. Review every before and after with the user. After approval use apply-post-edit once, then check the rendered draft against the requested outcome.',
+			'DraftBlocks\preview',
+			$state + array(
+				'edits' => array(
+					'type'     => 'array',
+					'minItems' => 1,
+					'maxItems' => 20,
+					'items'    => array(
+						'type'                 => 'object',
+						'additionalProperties' => false,
+						'required'             => array( 'block', 'markup', 'editor_sha256', 'editor_wordpress' ),
+						'properties'           => array(
+							'block'            => $id,
+							'markup'           => $text + array( 'maxLength' => 65536 ),
+							'editor_sha256'    => $token,
+							'editor_wordpress' => $text + array( 'maxLength' => 32 ),
+						),
+					),
+				),
+			),
 		),
 		'preview-details-create'       => array(
 			'Preview a new collapsed native Details block',

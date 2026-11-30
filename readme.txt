@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.0
 Requires PHP: 8.3
-Stable tag: 1.14.2
+Stable tag: 1.15.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -530,6 +530,21 @@ locks, cooldowns, audits and expiry events. It preserves uploaded PDFs, other me
 page/post content, redirects, legacy-helper data, native licences and provider
 credentials. Native authorisations must be revoked through their own providers.
 
+== Review several block edits on a draft ==
+
+Use church-connector/get-details-blocks on the ordinary draft post or page,
+then request source_blocks for the intended numbered blocks. Each replacement
+keeps its registered type and nesting. Run assets/validate-draft-blocks.js
+with the site's WordPress editor registry. Its validateDraftBlocks(edits,
+version) function accepts block numbers and replacement markup. Pass the
+result and current state_hash to church-connector/preview-draft-block-edit.
+Review every before and after, then confirm the single preview with
+church-connector/apply-post-edit. A concurrent edit requires a fresh review.
+
+Inspect the saved draft preview to verify the requested visible result. For a
+recording check the video ID in the selected player's iframe. Saving the draft
+and verifying its player are separate checks.
+
 == Weekly posts with PDFs ==
 
 Use the native GeneratePress connection with the connector bridge and REST-backed
@@ -573,6 +588,11 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.15.0 =
+
+* Review and save edits to several selected blocks on a draft post or page with one approval. Recording URLs, captions, links and wording can share a single edit.
+* Validate replacements with the WordPress block editor, preserve surrounding content and draft metadata, and require fresh approval when the draft changes. The save result includes a link for checking the rendered draft.
 
 = 1.14.2 =
 
