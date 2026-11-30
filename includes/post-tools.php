@@ -610,7 +610,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 			return 'church_connector_rest_pdf_target' === $plan->get_error_code() ? offer_pdf_correction( $plan, $state, $saved ) : $plan;
 		}
 		if ( in_array( $operation, array( 'replace_pdf', ...PostDetails\OPERATIONS ), true ) && ! hash_equals( $saved['replacement_content_hash'] ?? '', hash( 'sha256', $plan['body']['content'] ) ) ) {
-			return refresh_review( $operation, $state, $saved, 'The earlier approval does not cover the exact replacement markup. The PDF block was not changed.' );
+			return refresh_review( $operation, $state, $saved, 'The earlier approval does not cover the exact replacement markup. Review the current block selection.' );
 		}
 		if ( ! hash_equals( $saved['review'], hash( 'sha256', wp_json_encode( $plan['review'] ) ) ) ) {
 			return refresh_review( $operation, $state, $saved );
@@ -625,6 +625,21 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 		} catch ( \Throwable $e ) {
 			// WordPress callbacks can interrupt either the native save or its read-back.
 			$review = RestTools\error( 'post_save', 'WordPress did not complete the save cleanly. Read the post before retrying.', 500 );
+		}
+		if ( 'edit_draft_blocks' === $operation && $conditional_write ) {
+			$verified = ! is_wp_error( $review );
+			RestTools\audit( $saved, $verified ? 'verified' : 'saved_needs_review' );
+			return array(
+				'site_url'    => Connector\bound_site(),
+				'post'        => $verified ? $review['post'] : array(
+					'kind' => $kind,
+					'id'   => $id,
+				),
+				'saved'       => true,
+				'verified'    => $verified,
+				'preview_url' => set_url_scheme( get_preview_post_link( $id ), wp_parse_url( Connector\bound_site(), PHP_URL_SCHEME ) ),
+				'message'     => $verified ? 'Saved content and metadata verified. Check the rendered draft for the intended result.' : 'WordPress wrote the draft but read-back failed. Inspect the saved draft before another edit.',
+			);
 		}
 		if ( is_wp_error( $review ) && $conditional_write && isset( $plan['poster'] ) ) {
 			// The guarded SQL write succeeded. A failed check after that write must not invite another insertion.
@@ -806,6 +821,9 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		}
 		return RestTools\error( 'post_read_back', 'A reviewed file or synced pattern changed during the save. Inspect the post and its publication status before retrying.', 409 );
 	}
+	if ( isset( $plan['related_fields'] ) && $after['related_fields'] !== $plan['related_fields'] ) {
+		return RestTools\error( 'post_read_back', 'The reviewed categories, tags or featured image changed during saving. Inspect the draft.', 409 );
+	}
 	if ( $after['review']['categories'] !== $plan['review']['categories'] ) {
 		return RestTools\error( 'post_read_back', 'The post categories changed during the save. Review the post.', 409 );
 	}
@@ -887,8 +905,8 @@ function register_abilities(): void {
 			),
 		),
 		'apply-post-edit'         => array(
-			'Apply a confirmed flyer, Details, PDF or draft date edit',
-			'Apply only the approved whole flyer, flyer poster correction, Details block creation, summary edit, PDF replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved flyer and the indicated review_required item before any correction. Do not repeat the edit.',
+			'Apply a confirmed draft block, flyer, Details, PDF or draft date edit',
+			'Apply only the approved draft block edit, whole flyer, flyer poster correction, Details block creation, summary edit, PDF replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved flyer and the indicated review_required item before any correction. Do not repeat the edit.',
 			'apply_edit',
 			$apply + array( 'approved' => $approve ),
 		),

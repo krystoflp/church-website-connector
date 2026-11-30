@@ -18,7 +18,7 @@ def main():
     assert 'Stable tag: ' + version + '\n' in (ROOT / 'readme.txt').read_text()
     files = [ROOT / name for name in [SLUG + '.php', 'uninstall.php', 'readme.txt', 'LICENSE']]
     files += sorted((ROOT / 'includes').glob('*.php'))
-    files += [ROOT / 'assets/setup.js']
+    files += [ROOT / 'assets/setup.js', ROOT / 'assets/validate-draft-blocks.js']
     output = ROOT / 'dist'
     output.mkdir(exist_ok=True)
     archive = output / (SLUG + '-' + version + '.zip')

@@ -336,6 +336,7 @@ function recent_changes() {
 	$operations = array(
 		'create',
 		'update',
+		'edit_draft_blocks',
 		'replace_pdf',
 		'set_draft_date',
 		'publish_page',
@@ -381,7 +382,7 @@ function recent_changes() {
 		'delete_section',
 		'delete_tab',
 	);
-	$results    = array( 'error', 'completed', 'updated', 'verified', 'verification_unavailable', 'normalised', 'cleared' );
+	$results    = array( 'error', 'completed', 'updated', 'verified', 'verification_unavailable', 'saved_needs_review', 'normalised', 'cleared' );
 	$rows       = array();
 	foreach ( $sources as $option => $label ) {
 		foreach ( array_slice( (array) get_option( $option, array() ), 0, 50 ) as $row ) {
@@ -401,7 +402,7 @@ function recent_changes() {
 				'ws-form'       => 'WS Form Pro',
 			);
 			$source    = 'Plugin integration' === $label ? ( $labels[ $row['integration'] ?? '' ] ?? $label ) : $label;
-			if ( 'Metadata' === $label && in_array( $operation, array( 'replace_pdf', 'set_draft_date', 'publish', 'publish_page', 'schedule', 'cancel_schedule', 'restore_revision', 'edit_menu' ), true ) ) {
+			if ( 'Metadata' === $label && in_array( $operation, array( 'edit_draft_blocks', 'replace_pdf', 'set_draft_date', 'publish', 'publish_page', 'schedule', 'cancel_schedule', 'restore_revision', 'edit_menu' ), true ) ) {
 				$source = match ( $operation ) {
 					'edit_menu' => 'Navigation',
 					'publish_page', 'schedule', 'cancel_schedule', 'restore_revision' => 'Editorial workflow',

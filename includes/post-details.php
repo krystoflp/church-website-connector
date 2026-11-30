@@ -12,7 +12,7 @@ use ChurchWebsiteConnector\RestTools;
 
 defined( 'ABSPATH' ) || exit;
 
-const OPERATIONS = array( 'create_details', 'edit_details_summary', 'create_flyer', 'edit_flyer_poster' );
+const OPERATIONS = array( 'create_details', 'edit_details_summary', 'create_flyer', 'edit_flyer_poster', 'edit_draft_blocks' );
 
 function preview_create( $input ): array|\WP_Error {
 	return PostTools\preview( 'create_details', $input, array( 'after_block', 'summary', 'inner_blocks' ), true );
@@ -102,7 +102,7 @@ function describe_block( int $number, array $block, string $content ): array {
 }
 
 function get_blocks( $input ): array|\WP_Error {
-	$state = Editorial\state( $input );
+	$state = Editorial\state( $input, array( 'source_blocks' ) );
 	if ( is_wp_error( $state ) ) {
 		return $state;
 	}
@@ -111,10 +111,25 @@ function get_blocks( $input ): array|\WP_Error {
 	if ( is_wp_error( $blocks ) ) {
 		return $blocks;
 	}
+	$sources = $input['source_blocks'] ?? array();
+	if ( ! is_array( $sources ) || count( $sources ) > 20 || array_filter( $sources, static fn( $n ) => ! is_int( $n ) || ! isset( $blocks[ $n ] ) ) ) {
+		return RestTools\error( 'draft_selection', 'Choose up to 20 listed block numbers to read their saved source.' );
+	}
+	$bytes    = 0;
 	$list     = array();
 	$previous = array();
 	foreach ( $blocks as $number => $block ) {
-		$row   = describe_block( $number, $block, $content );
+		$row = describe_block( $number, $block, $content );
+		if ( 'core/embed' === $block['name'] ) {
+			$row['url'] = $block['attrs']['url'] ?? '';
+		}
+		if ( in_array( $number, $sources, true ) ) {
+			$bytes += $block['end'] - $block['start'];
+			if ( $bytes > 65536 ) {
+				return RestTools\error( 'draft_size', 'Read a smaller selection of blocks (64 KiB per review).' );
+			}
+			$row['source'] = substr( $content, $block['start'], $block['end'] - $block['start'] );
+		}
 		$index = $previous[ $block['parent'] ] ?? null;
 		if ( 'core/details' === $row['name'] && isset( $list[ $index ]['link'] )
 			&& '' === placement_gap( $content, $blocks[ $list[ $index ]['block'] ]['end'], $block['start'] ) ) {
@@ -128,7 +143,7 @@ function get_blocks( $input ): array|\WP_Error {
 		'site_url' => Connector\bound_site(),
 		'post'     => $state['review'],
 		'blocks'   => $list,
-	);
+	) + ( $sources ? array( 'editor_wordpress' => get_bloginfo( 'version' ) ) : array() );
 }
 
 /** WordPress can store Classic content between two numbered block delimiters. */
@@ -464,6 +479,9 @@ function placement( \WP_Post $post, array $blocks, int $after, array $types, arr
 }
 
 function plan( string $operation, array $state, array $input ): array|\WP_Error {
+	if ( 'edit_draft_blocks' === $operation ) {
+		return \ChurchWebsiteConnector\DraftBlocks\plan( $state, $input );
+	}
 	if ( 'edit_flyer_poster' === $operation ) {
 		return plan_poster( $state, $input );
 	}
