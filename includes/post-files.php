@@ -56,7 +56,8 @@ function ranges( string $content, ?array &$references = null, ?array &$blocks = 
 			return RestTools\error( 'post_blocks', 'The saved block delimiters are incomplete or unsupported.' );
 		}
 		if ( null !== $blocks ) {
-			$blocks[ $opening[4] ]['end'] = $parser->offset;
+			$blocks[ $opening[4] ]['close'] = $start;
+			$blocks[ $opening[4] ]['end']   = $parser->offset;
 		}
 		if ( 'core/file' === $name ) {
 			$files[] = array(

@@ -99,7 +99,7 @@ function register(): void {
 	$tools   = array(
 		'get-details-blocks'           => array(
 			'Find saved block locations and read selected block source',
-			'List saved blocks in document order, including parents, linked posters and their paired Details blocks, editable summaries and the current state_hash. Use these numbers to select the intended block. Pass source_blocks to read exact saved markup for selected numbers and the WordPress version for editor validation.',
+			'List saved blocks in document order, including parents, linked posters and their paired Details blocks, editable summaries and the current state_hash. Use these numbers to select the intended block. Pass source_blocks for the selected numbers to see their editable_fields, current values, exact saved markup and WordPress version. An empty editable_fields list means no field edit is available for that saved shape.',
 			'PostDetails\get_blocks',
 			$target,
 			array(
@@ -109,6 +109,17 @@ function register(): void {
 					'uniqueItems' => true,
 					'items'       => $id,
 				),
+			),
+		),
+		'preview-block-field-edit'     => array(
+			'Preview changing one saved block field',
+			'Read editable_fields using get-details-blocks with source_blocks. Supply the listed block number, field, exact expected value, new value and current state_hash. Show the site, item, status, field context and before/after values. Applying to a published item changes the public content. Obtain approval before apply-post-edit, then read the field again.',
+			'BlockFields\preview',
+			$state + array(
+				'block'    => $id,
+				'field'    => $text + array( 'maxLength' => 80 ),
+				'expected' => $text + array( 'maxLength' => 2048 ),
+				'value'    => $text + array( 'maxLength' => 2048 ),
 			),
 		),
 		'preview-draft-block-edit'     => array(
