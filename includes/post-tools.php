@@ -24,7 +24,16 @@ function permission( $input = null ): true|\WP_Error {
 	return true;
 }
 
-/** Read the native edit view and guard the complete relevant stored post state. */
+/**
+ * Read the native edit view and guard the complete relevant stored post state.
+ *
+ * @param int    $id                  Post or page ID.
+ * @param string $kind                Expected post type, either post or page.
+ * @param bool   $editorial           Whether the editorial workflow can review a scheduled item.
+ * @param bool   $require_file_review Whether a File block scan error blocks this operation. Withdrawal can
+ *                                    report the issue and return the item to draft with its original markup.
+ * @return array|\WP_Error The stored item and review data, or a read or validation error.
+ */
 function snapshot( int $id, string $kind = 'post', bool $editorial = false, bool $require_file_review = true ): array|\WP_Error {
 	$item = RestTools\read_item( $kind, $id, true, $post );
 	if ( is_wp_error( $item ) ) {
@@ -789,6 +798,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		if ( null !== $unpublish ) {
 			$type    = get_post_type_object( $post->post_type );
 			$context = Editorial\unpublish_context( $post );
+			// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Recheck the publish capability registered for this exact post type immediately before writing.
 			if ( get_current_user_id() !== $actor || true !== permission() || ! $type || ! current_user_can( 'edit_post', $id ) || ! current_user_can( $type->cap->publish_posts ) || $context !== $unpublish ) {
 				$conflict = true;
 				$blocked  = true;

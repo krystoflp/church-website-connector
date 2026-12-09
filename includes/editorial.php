@@ -180,15 +180,32 @@ function apply_schedule( $input ): array|\WP_Error {
 	return PostTools\apply( $input, 'confirm_schedule_change', array( 'schedule', 'cancel_schedule' ) );
 }
 
+/**
+ * Stage a return to draft for the published item the editor reviewed.
+ *
+ * @param mixed $input Site URL, item kind and ID, and the reviewed state hash.
+ * @return array|\WP_Error The withdrawal preview and approval token, or a review error.
+ */
 function preview_unpublish( $input ): array|\WP_Error {
 	return PostTools\preview( 'unpublish', $input, array(), true );
 }
 
+/**
+ * Apply the editor's confirmed withdrawal and report the saved state.
+ *
+ * @param mixed $input Site URL, preview token and explicit withdrawal confirmation.
+ * @return array|\WP_Error The save and verification result, or a refusal.
+ */
 function apply_unpublish( $input ): array|\WP_Error {
 	return PostTools\apply( $input, 'confirm_unpublish', array( 'unpublish' ) );
 }
 
-/** Identify the published item and the local URL the editor can check after saving. */
+/**
+ * Identify the published item and the local URL the editor can check after saving.
+ *
+ * @param \WP_Post $post Published post or page being reviewed.
+ * @return array|\WP_Error The reviewed relationships and former public URL, or a refusal.
+ */
 function unpublish_context( \WP_Post $post ): array|\WP_Error {
 	$dependencies = unpublish_dependencies( $post );
 	if ( is_wp_error( $dependencies ) ) {
@@ -201,7 +218,12 @@ function unpublish_context( \WP_Post $post ): array|\WP_Error {
 	return $dependencies + array( 'public_url' => $url );
 }
 
-/** Read roles and relationships that must still match after the native save. */
+/**
+ * Read roles and relationships that must still match after the native save.
+ *
+ * @param \WP_Post $post Post or page before or after withdrawal.
+ * @return array|\WP_Error Privacy page and sticky post flags, or a blocking dependency.
+ */
 function unpublish_dependencies( \WP_Post $post ): array|\WP_Error {
 	$id = $post->ID;
 	if ( 'page' === $post->post_type ) {
@@ -219,15 +241,24 @@ function unpublish_dependencies( \WP_Post $post ): array|\WP_Error {
 	);
 }
 
-/** Check descendants even through draft ancestors, using fresh stored rows. */
+/**
+ * Check descendants even through draft ancestors, using fresh stored rows.
+ *
+ * @param int $id ID of the page being checked for withdrawal.
+ * @return true|\WP_Error True if the hierarchy permits withdrawal, or the reason it cannot proceed.
+ */
 function unpublish_page_hierarchy( int $id ): true|\WP_Error {
 	global $wpdb;
 	$parents = array( $id );
 	$seen    = array( $id );
 	while ( $parents ) {
-		$ids = implode( ',', array_map( 'intval', $parents ) );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Fresh rows are required for the write guard. Parent IDs are integers.
-		$children = $wpdb->get_results( "SELECT ID, post_status FROM {$wpdb->posts} WHERE post_type = 'page' AND post_parent IN ($ids) LIMIT 101" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A descendant can be published during the parent save. Check the stored hierarchy again at the write boundary.
+		$children = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT ID, post_status FROM {$wpdb->posts} WHERE post_type = 'page' AND post_parent IN (" . implode( ', ', array_fill( 0, count( $parents ), '%d' ) ) . ') LIMIT 101',
+				$parents
+			)
+		);
 		if ( ! is_array( $children ) || $wpdb->last_error ) {
 			return RestTools\error( 'unpublish_hierarchy', 'The page hierarchy could not be verified. Review this page in WordPress.', 503 );
 		}

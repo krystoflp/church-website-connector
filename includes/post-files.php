@@ -14,23 +14,22 @@ function ranges( string $content, ?array &$references = null, ?array &$blocks = 
 		return RestTools\error( 'post_size', 'This post exceeds the 1 MiB review limit.' );
 	}
 
-	// Core's tokenizer gives byte offsets that parse_blocks() does not retain.
-	$parser           = new \WP_Block_Parser();
-	$parser->document = $content;
-	$parser->offset   = 0;
-	$stack            = array();
-	$files            = array();
-	while ( true ) {
-		list( $type, $name, $attrs, $start, $length ) = $parser->next_token();
-		if ( 'no-more-tokens' === $type ) {
-			break;
-		}
-		$parser->offset = $start + $length;
-		if ( null !== $references && 'core/block' === $name && in_array( $type, array( 'void-block', 'block-opener' ), true ) ) {
+	$processor = new \WP_Block_Processor( $content );
+	$stack     = array();
+	$files     = array();
+	while ( $processor->next_delimiter() ) {
+		$type  = $processor->get_delimiter_type();
+		$name  = $processor->get_block_type();
+		$span  = $processor->get_span();
+		$start = $span->start;
+		$end   = $start + $span->length;
+		// Core distinguishes an omitted attribute object from one containing invalid JSON.
+		$attrs = $processor->allocate_and_return_parsed_attributes() ?? ( JSON_ERROR_NONE === $processor->get_last_json_error() ? array() : null );
+		if ( null !== $references && 'core/block' === $name && in_array( $type, array( \WP_Block_Processor::VOID, \WP_Block_Processor::OPENER ), true ) ) {
 			$references[] = empty( $attrs['content'] ) && empty( $attrs['overrides'] ) ? ( $attrs['ref'] ?? null ) : false;
 		}
 		$number = null;
-		if ( null !== $blocks && 'block-closer' !== $type ) {
+		if ( null !== $blocks && \WP_Block_Processor::CLOSER !== $type ) {
 			$number = count( $blocks ) + 1;
 			if ( $number > 1000 ) {
 				return RestTools\error( 'post_blocks', 'This page exceeds the 1000 block selection limit.' );
@@ -40,29 +39,29 @@ function ranges( string $content, ?array &$references = null, ?array &$blocks = 
 				'parent' => $stack ? end( $stack )[4] : 0,
 				'attrs'  => $attrs,
 				'start'  => $start,
-				'inner'  => $parser->offset,
-				'end'    => $parser->offset,
+				'inner'  => $end,
+				'end'    => $end,
 			);
 		}
-		if ( 'void-block' === $type && 'core/file' !== $name ) {
+		if ( \WP_Block_Processor::VOID === $type && 'core/file' !== $name ) {
 			continue;
 		}
-		if ( 'block-opener' === $type ) {
-			$stack[] = array( $name, $attrs, $start, $parser->offset, $number );
+		if ( \WP_Block_Processor::OPENER === $type ) {
+			$stack[] = array( $name, $attrs, $start, $end, $number );
 			continue;
 		}
 		$opening = array_pop( $stack );
-		if ( 'block-closer' !== $type || ( $opening[0] ?? null ) !== $name ) {
+		if ( \WP_Block_Processor::CLOSER !== $type || ( $opening[0] ?? null ) !== $name ) {
 			return RestTools\error( 'post_blocks', 'The saved block delimiters are incomplete or unsupported.' );
 		}
 		if ( null !== $blocks ) {
 			$blocks[ $opening[4] ]['close'] = $start;
-			$blocks[ $opening[4] ]['end']   = $parser->offset;
+			$blocks[ $opening[4] ]['end']   = $end;
 		}
 		if ( 'core/file' === $name ) {
 			$files[] = array(
 				'start' => $opening[2],
-				'end'   => $parser->offset,
+				'end'   => $end,
 				'attrs' => $opening[1],
 				'html'  => substr( $content, $opening[3], $start - $opening[3] ),
 			);

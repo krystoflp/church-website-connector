@@ -823,6 +823,40 @@ $due = time() + DAY_IN_SECONDS;
 $scheduled = guard_public_item( 'page', array( 'post_parent' => $intermediate, 'post_status' => 'future', 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', $due ) ) );
 guard_assert( guard_error( guard_unpublish_preview( $parent ), 'unpublish_descendant' ) && guard_error( guard_unpublish_apply( $review ), 'unpublish_descendant' ) && 'publish' === get_post_status( $parent ) && $due === wp_next_scheduled( 'publish_future_post', array( $scheduled ) ), 'A scheduled grandchild blocks withdrawal and keeps its publication event' );
 
+$root = guard_public_item( 'page' );
+$branches = array(
+	guard_public_item( 'page', array( 'post_status' => 'draft', 'post_parent' => $root ) ),
+	guard_public_item( 'page', array( 'post_status' => 'draft', 'post_parent' => $root ) ),
+);
+foreach ( $branches as $index => $branch ) {
+	$review = guard_ok( guard_unpublish_preview( $root ) );
+	$leaf   = guard_public_item( 'page', array( 'post_parent' => $branch ) );
+	guard_assert( guard_error( guard_unpublish_apply( $review ), 'unpublish_descendant' ) && 'publish' === get_post_status( $root ), 'Fresh hierarchy query finds the new public grandchild in sibling branch ' . ( $index + 1 ) );
+	guard_ok( wp_update_post( array( 'ID' => $leaf, 'post_status' => 'draft' ), true ) );
+}
+$review = guard_ok( guard_unpublish_preview( $root ) );
+$result = guard_ok( guard_unpublish_apply( $review ) );
+guard_assert( $result['verified'] && 'draft' === get_post_status( $root ), 'The same branching hierarchy permits withdrawal once all grandchildren are drafts' );
+
+$mapped_page_id = guard_public_item( 'page' );
+$review = guard_ok( guard_unpublish_preview( $mapped_page_id ) );
+$page_type = get_post_type_object( 'page' );
+$publish_capability = $page_type->cap->publish_posts;
+$change_capability = static function ( $data, $request ) use ( $mapped_page_id, $page_type ) {
+	if ( ( $request['ID'] ?? 0 ) === $mapped_page_id ) {
+		$page_type->cap->publish_posts = 'fixture_publish_reviewed_pages';
+	}
+	return $data;
+};
+add_filter( 'wp_insert_post_data', $change_capability, 10, 2 );
+try {
+	$result = guard_unpublish_apply( $review );
+	guard_assert( 'fixture_publish_reviewed_pages' === $page_type->cap->publish_posts && guard_error( $result, 'post_guard' ) && 'publish' === get_post_status( $mapped_page_id ), 'The final write checks the newly registered page publish capability' );
+} finally {
+	remove_filter( 'wp_insert_post_data', $change_capability, 10 );
+	$page_type->cap->publish_posts = $publish_capability;
+}
+
 $published = guard_public_item();
 $review = guard_ok( guard_unpublish_preview( $published ) );
 foreach ( array( 'https://other.example/article/', get_permalink( $privacy ) ) as $other_url ) {

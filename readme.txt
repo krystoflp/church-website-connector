@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.0
 Requires PHP: 8.3
-Stable tag: 1.17.0
+Stable tag: 1.17.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -598,6 +598,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.17.1 =
+* Return to draft uses a prepared query to recheck descendant pages and their publication status. The save checks the publish permission registered for the post type.
+* Reviewed block edits use the WordPress block processor to locate the selected block. Edits preserve the surrounding content, including identical blocks elsewhere in the post.
 
 = 1.17.0 =
 * Preview returning one published post or page to draft, approve the exact change and verify the saved draft through the native GeneratePress connection.
