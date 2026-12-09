@@ -192,7 +192,7 @@ function register(): void {
 		),
 		'get-publication-workflow'     => array(
 			'Read the publication state of a post or page',
-			'Read one editable post or page, its dates and numbered File blocks, scheduled event when present, and state_hash for a reviewed publication or revision operation.',
+			'Read one editable post or page, its dates and numbered File blocks when readable, scheduled event when present, and state_hash for a reviewed publication or revision operation.',
 			'Editorial\get_publication',
 			$target,
 		),
@@ -219,6 +219,18 @@ function register(): void {
 			'Schedule, reschedule or cancel only the previewed change. Use after explicit approval. Rechecks the site, permissions, status and time, and verifies the saved WordPress event.',
 			'Editorial\apply_schedule',
 			$apply + array( 'confirm_schedule_change' => $yes ),
+		),
+		'preview-unpublish'            => array(
+			'Preview returning one published post or page to draft',
+			'Use the current get-publication-workflow state_hash. Show the site, exact title and public URL, the change to draft and any dependencies or privacy notice before asking for approval. The former URL and relevant public listings need a signed-out check after saving.',
+			'Editorial\preview_unpublish',
+			$state,
+		),
+		'apply-unpublish'              => array(
+			'Return a published post or page to draft after explicit approval',
+			'Use the token from preview-unpublish after explicit approval of that item. Verify the saved draft, then check its former public URL and affected public listings signed out. Linked media files can still be accessible.',
+			'Editorial\apply_unpublish',
+			$apply + array( 'confirm_unpublish' => $yes ),
 		),
 		'compare-post-revision'        => array(
 			'Compare one revision with an editable post or page',
