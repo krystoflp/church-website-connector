@@ -838,11 +838,11 @@ function conditional_post_update( string $sql, array $columns, string $related )
 	return $wpdb->query( $sql . ' AND ' . implode( ' AND ', $conditions ) . $related ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Core's original UPDATE and all additional predicates are prepared.
 }
 
-/** Restore reviewed empty draft settings before other post-data filters see core's update defaults. */
+/** Preserve reviewed empty discussion settings on native saves from or to draft. */
 function draft_discussion_filter( \WP_Post $post, array $expected, ?\WP_REST_Request &$request ): ?\Closure {
 	$keep_comments = '' === ( $expected['comment_status'] ?? null );
 	$keep_pings    = '' === ( $expected['ping_status'] ?? null );
-	if ( 'draft' !== $post->post_status || ( ! $keep_comments && ! $keep_pings ) ) {
+	if ( ( 'draft' !== $post->post_status && 'draft' !== ( $expected['post_status'] ?? null ) ) || ( ! $keep_comments && ! $keep_pings ) ) {
 		return null;
 	}
 	$id = $post->ID;

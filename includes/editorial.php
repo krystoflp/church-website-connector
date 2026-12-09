@@ -140,7 +140,7 @@ function search( string $collection, $input ): array|\WP_Error {
 	);
 }
 
-function state( $input, array $extra = array() ): array|\WP_Error {
+function state( $input, array $extra = array(), bool $require_file_review = true ): array|\WP_Error {
 	$checked = PostTools\check( $input, array_merge( array( 'id', 'kind' ), $extra ) );
 	if ( is_wp_error( $checked ) ) {
 		return $checked;
@@ -149,11 +149,11 @@ function state( $input, array $extra = array() ): array|\WP_Error {
 	if ( ! in_array( $kind, array( 'post', 'page' ), true ) ) {
 		return RestTools\error( 'target', 'Choose post or page and its exact ID.' );
 	}
-	return PostTools\snapshot( $input['id'], $kind, true );
+	return PostTools\snapshot( $input['id'], $kind, true, $require_file_review );
 }
 
 function get_publication( $input ): array|\WP_Error {
-	$state = state( $input );
+	$state = state( $input, array(), false );
 	if ( is_wp_error( $state ) ) {
 		return $state;
 	}
@@ -178,6 +178,73 @@ function preview_cancel( $input ): array|\WP_Error {
 
 function apply_schedule( $input ): array|\WP_Error {
 	return PostTools\apply( $input, 'confirm_schedule_change', array( 'schedule', 'cancel_schedule' ) );
+}
+
+function preview_unpublish( $input ): array|\WP_Error {
+	return PostTools\preview( 'unpublish', $input, array(), true );
+}
+
+function apply_unpublish( $input ): array|\WP_Error {
+	return PostTools\apply( $input, 'confirm_unpublish', array( 'unpublish' ) );
+}
+
+/** Identify the published item and the local URL the editor can check after saving. */
+function unpublish_context( \WP_Post $post ): array|\WP_Error {
+	$dependencies = unpublish_dependencies( $post );
+	if ( is_wp_error( $dependencies ) ) {
+		return $dependencies;
+	}
+	$url = get_permalink( $post );
+	if ( ! is_string( $url ) || ! str_starts_with( $url, Connector\bound_site() . '/' ) || url_to_postid( $url ) !== $post->ID ) {
+		return RestTools\error( 'unpublish_permalink', 'WordPress could not match the public permalink to this item on the connected website. Review it in WordPress.', 409 );
+	}
+	return $dependencies + array( 'public_url' => $url );
+}
+
+/** Read roles and relationships that must still match after the native save. */
+function unpublish_dependencies( \WP_Post $post ): array|\WP_Error {
+	$id = $post->ID;
+	if ( 'page' === $post->post_type ) {
+		if ( 'page' === get_option( 'show_on_front' ) && in_array( $id, array( (int) get_option( 'page_on_front' ), (int) get_option( 'page_for_posts' ) ), true ) ) {
+			return RestTools\error( 'unpublish_site_page', 'This page serves as the homepage or posts page. Review its replacement in WordPress before returning it to draft.', 409 );
+		}
+		$hierarchy = unpublish_page_hierarchy( $id );
+		if ( is_wp_error( $hierarchy ) ) {
+			return $hierarchy;
+		}
+	}
+	return array(
+		'configured_privacy_page' => 'page' === $post->post_type && (int) get_option( 'wp_page_for_privacy_policy' ) === $id,
+		'sticky_post'             => 'post' === $post->post_type && is_sticky( $id ),
+	);
+}
+
+/** Check descendants even through draft ancestors, using fresh stored rows. */
+function unpublish_page_hierarchy( int $id ): true|\WP_Error {
+	global $wpdb;
+	$parents = array( $id );
+	$seen    = array( $id );
+	while ( $parents ) {
+		$ids = implode( ',', array_map( 'intval', $parents ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Fresh rows are required for the write guard. Parent IDs are integers.
+		$children = $wpdb->get_results( "SELECT ID, post_status FROM {$wpdb->posts} WHERE post_type = 'page' AND post_parent IN ($ids) LIMIT 101" );
+		if ( ! is_array( $children ) || $wpdb->last_error ) {
+			return RestTools\error( 'unpublish_hierarchy', 'The page hierarchy could not be verified. Review this page in WordPress.', 503 );
+		}
+		$parents = array();
+		foreach ( $children as $child ) {
+			$child_id = (int) $child->ID;
+			if ( in_array( $child_id, $seen, true ) || count( $seen ) > 100 ) {
+				return RestTools\error( 'unpublish_hierarchy', 'The page hierarchy contains a loop or exceeds the review limit. Review this page in WordPress.', 409 );
+			}
+			if ( in_array( $child->post_status, array( 'publish', 'future' ), true ) ) {
+				return RestTools\error( 'unpublish_descendant', 'This page has a published or scheduled descendant. Review the affected pages in WordPress before returning it to draft.', 409 );
+			}
+			$parents[] = $child_id;
+			$seen[]    = $child_id;
+		}
+	}
+	return true;
 }
 
 function compare_revision( $input ): array|\WP_Error {
@@ -215,6 +282,29 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 	}
 	$cancel = 'cancel_schedule' === $operation;
 	$page   = 'publish_page' === $operation;
+	if ( 'unpublish' === $operation ) {
+		if ( 'publish' !== $post->post_status ) {
+			return RestTools\error( 'publication_status', 'Choose a published post or page to return to draft.', 409 );
+		}
+		$context = unpublish_context( $post );
+		if ( is_wp_error( $context ) ) {
+			return $context;
+		}
+		$review                  = $state['review'] + $context;
+		$review['change']        = array( 'after_status' => 'draft' );
+		$review['public_checks'] = 'Check the former URL and public listings after saving. Explicit links can remain, and Media Library files can still be served at their direct URLs.';
+		if ( $context['configured_privacy_page'] ) {
+			$review['privacy_review'] = 'WordPress uses this page as the configured Privacy Policy. Confirm the intended replacement and review the privacy links before approving.';
+		}
+		return array(
+			'review'             => $review,
+			'body'               => array( 'status' => 'draft' ),
+			'expected'           => array( 'post_status' => 'draft' ),
+			'related_fields'     => $state['related_fields'],
+			'schedule_timestamp' => false,
+			'unpublish_context'  => $context,
+		);
+	}
 	if ( ( $cancel && 'future' !== $post->post_status )
 		|| ( $page && ( 'page' !== $post->post_type || 'draft' !== $post->post_status ) )
 		|| ( ! $cancel && ! $page && ! in_array( $post->post_status, array( 'draft', 'future' ), true ) ) ) {

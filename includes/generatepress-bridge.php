@@ -37,6 +37,8 @@ const ABILITIES = array(
 	'church-connector/preview-publication-schedule',
 	'church-connector/preview-cancel-schedule',
 	'church-connector/apply-publication-schedule',
+	'church-connector/preview-unpublish',
+	'church-connector/apply-unpublish',
 	'church-connector/compare-post-revision',
 	'church-connector/preview-revision-restore',
 	'church-connector/apply-revision-restore',

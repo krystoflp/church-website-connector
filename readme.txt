@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.0
 Requires PHP: 8.3
-Stable tag: 1.16.0
+Stable tag: 1.17.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -579,6 +579,16 @@ Compare and restore a saved revision's title, content and excerpt. Preview
 adding, relabelling, retargeting or moving a link in an existing classic menu.
 Inspect locations, exclusions and audiences for GeneratePress Premium Elements.
 
+Use preview-unpublish with the current get-publication-workflow state_hash to
+review taking one published post or page out of public view. Show its former
+public URL and any dependencies. Obtain explicit confirmation before calling
+apply-unpublish with the token and confirm_unpublish set to true. Check the
+saved draft, then check the former URL and affected public listings signed out.
+Review existing links separately. Media Library files can still be served at
+their direct URLs. Review assigned home and posts pages, pages with published or
+scheduled descendants, and custom permalinks WordPress cannot match to the item
+in WordPress administration.
+
 == Reviewed design and Redirection administration ==
 
 Use the native GeneratePress connection to preview design changes for Block
@@ -588,6 +598,9 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.17.0 =
+* Preview returning one published post or page to draft, approve the exact change and verify the saved draft through the native GeneratePress connection.
 
 = 1.16.0 =
 * Read editable_fields for selected source_blocks with get-details-blocks. Preview one listed field with preview-block-field-edit, the exact expected value and the latest state_hash. Review its context and before/after values, approve with apply-post-edit and read the field back. Applying to a published post or page updates the public content.

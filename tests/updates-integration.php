@@ -14,7 +14,28 @@ wp_set_current_user( 1 );
 $checks = 0;
 function updater_check( $condition, $message ) { global $checks; ++$checks; if ( ! $condition ) { throw new RuntimeException( 'WORDPRESS UPDATER CHECK FAILED: ' . $message ); } }
 $zip = '/update-fixtures/future.zip';
+$phase = '__UPGRADE_PHASE__';
+if ( 'read_back' === $phase ) {
+	$report = json_decode( file_get_contents( '/reports/github-updates.json' ), true, 512, JSON_THROW_ON_ERROR );
+	updater_check( '__FUTURE_VERSION__' === ChurchWebsiteConnector\VERSION, 'A fresh WordPress request loads the upgraded connector after shutdown' );
+	$archive = new ZipArchive();
+	updater_check( true === $archive->open( $zip ) && $archive->numFiles > 0, 'The approved update archive is readable' );
+	for ( $i = 0; $i < $archive->numFiles; ++$i ) {
+		$name = $archive->getNameIndex( $i );
+		$bytes = $archive->getFromIndex( $i );
+		updater_check( is_string( $bytes ) && $bytes === file_get_contents( WP_PLUGIN_DIR . '/' . $name ), 'Installed bytes match the update archive for ' . $name );
+	}
+	$report['installed_files_verified'] = $archive->numFiles;
+	$archive->close();
+	$report['verified_after_shutdown'] = true;
+	$report['checks'] += $checks;
+	file_put_contents( '/reports/github-updates.json', wp_json_encode( $report ) );
+	return;
+}
 $metadata = [ 'version' => '__FUTURE_VERSION__', 'requires' => '7.0', 'requires_php' => '8.3', 'tested' => '7.0.8', 'sha256' => hash_file( 'sha256', $zip ) ];
+if ( is_file( '/update-fixtures/candidate.json' ) ) {
+	$metadata = json_decode( file_get_contents( '/update-fixtures/candidate.json' ), true, 512, JSON_THROW_ON_ERROR );
+}
 $release = [ 'tag_name' => 'v__FUTURE_VERSION__', 'draft' => false, 'prerelease' => false, 'published_at' => '2026-11-13T12:00:00Z', 'html_url' => U\REPOSITORY . '/releases/tag/v__FUTURE_VERSION__', 'body' => 'Synthetic future release used only in isolated testing.', 'assets' => [] ];
 foreach ( [ 'zip', 'json' ] as $extension ) { $release['assets'][] = [ 'name' => U\SLUG . '-__FUTURE_VERSION__.' . $extension, 'state' => 'uploaded', 'browser_download_url' => U\asset_url( '__FUTURE_VERSION__', $extension ) ]; }
 $release['assets'][0]['digest'] = 'sha256:' . $metadata['sha256'];
@@ -38,6 +59,27 @@ $grants_before = get_option( ChurchWebsiteConnector\UsedCss\GRANTEE );
 $auto_before = get_site_option( 'auto_update_plugins', [] );
 $active_before = get_option( 'active_plugins' );
 $plugin = 'church-website-connector/church-website-connector.php';
+if ( 'reject_header' === $phase ) {
+	delete_site_transient( 'update_plugins' );
+	wp_update_plugins();
+	$wrong_header = static function ( $source ) {
+		$main = trailingslashit( $source ) . U\SLUG . '.php';
+		file_put_contents( $main, str_replace( 'Version: __FUTURE_VERSION__', 'Version: __CURRENT_VERSION__', file_get_contents( $main ) ) );
+		return $source;
+	};
+	add_filter( 'upgrader_source_selection', $wrong_header, 20 );
+	$source_guard = null;
+	$observe_source = static function ( $value ) use ( &$source_guard ) { $source_guard = $value; return $value; };
+	add_filter( 'upgrader_source_selection', $observe_source, PHP_INT_MAX );
+	$offer = get_site_transient( 'update_plugins' )->response[ $plugin ];
+	update_site_option( 'auto_update_plugins', array_values( array_unique( array_merge( (array) $auto_before, [ $plugin ] ) ) ) );
+	$header_result = ( new WP_Automatic_Updater() )->update( 'plugin', $offer );
+	update_site_option( 'auto_update_plugins', $auto_before );
+	updater_check( true !== $header_result && is_wp_error( $source_guard ) && 'church_connector_package_version' === $source_guard->get_error_code(), 'A verified ZIP with the wrong unpacked header is refused' );
+	file_put_contents( '/reports/rejected-update-header', '__CURRENT_VERSION__' );
+	return; // Core completes its rollback at shutdown before the next request retries.
+}
+updater_check( '__CURRENT_VERSION__' === file_get_contents( '/reports/rejected-update-header' ) && '__CURRENT_VERSION__' === ChurchWebsiteConnector\VERSION && '__CURRENT_VERSION__' === get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin )['Version'], 'A fresh request still loads the previous plugin after the rejected update' );
 require_once ABSPATH.'wp-admin/includes/class-wp-screen.php';
 require_once ABSPATH.'wp-admin/includes/screen.php';
 require_once ABSPATH.'wp-admin/includes/class-wp-list-table.php';
@@ -288,19 +330,6 @@ $filtered = apply_filters( 'upgrader_pre_download', false, $mirror, null, array(
 remove_filter( 'upgrader_pre_download', $late_mirror, 98 );
 updater_check( is_wp_error( $filtered ) && 'church_connector_package_integrity' === $filtered->get_error_code(), 'A later-priority download manager still passes through the final checksum check' );
 wp_delete_file( $bad_mirror );
-$wrong_header = static function ( $source ) {
-    $main = trailingslashit( $source ) . U\SLUG . '.php';
-    file_put_contents( $main, str_replace( 'Version: __FUTURE_VERSION__', 'Version: __CURRENT_VERSION__', file_get_contents( $main ) ) );
-    return $source;
-};
-add_filter( 'upgrader_source_selection', $wrong_header, 20 );
-$source_guard = null;
-$observe_source = static function ( $value ) use ( &$source_guard ) { $source_guard = $value; return $value; };
-add_filter( 'upgrader_source_selection', $observe_source, PHP_INT_MAX );
-$header_result = ( new Plugin_Upgrader( new Automatic_Upgrader_Skin() ) )->upgrade( $plugin, [ 'clear_update_cache' => false ] );
-remove_filter( 'upgrader_source_selection', $wrong_header, 20 );
-remove_filter( 'upgrader_source_selection', $observe_source, PHP_INT_MAX );
-updater_check( true !== $header_result && is_wp_error( $source_guard ) && 'church_connector_package_version' === $source_guard->get_error_code() && '__CURRENT_VERSION__' === get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin )['Version'], 'A verified ZIP with the wrong unpacked header is refused before the installed plugin is replaced' );
 $skin = new Automatic_Upgrader_Skin();
 $upgrader = new Plugin_Upgrader( $skin );
 $result = $upgrader->upgrade( $plugin, [ 'clear_update_cache' => false ] );

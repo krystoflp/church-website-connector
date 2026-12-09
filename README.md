@@ -371,6 +371,14 @@ tools enabled. Pass the exact site URL to each tool.
   `preview-publication-schedule` to schedule or reschedule, or
   `preview-cancel-schedule` to return a scheduled item to draft. Explicitly
   confirm with `apply-publication-schedule`; it verifies the native WP-Cron event.
+- Use `preview-unpublish` to review returning one published post or page to
+  draft. Use the current `get-publication-workflow` hash and show the exact
+  item, public URL and known dependencies. After explicit approval use
+  `apply-unpublish` with `confirm_unpublish` set to true. It verifies the draft
+  and returns its former public URL and editor link. Check the former URL and
+  affected listings signed out. Direct URLs to linked PDFs and other media can
+  still work. Review assigned home and posts pages, pages with published or
+  scheduled descendants, and unrecognised custom permalinks in WordPress.
 - Use `preview-page-publication` and `apply-draft-publish` for a reviewed draft
   page and an explicit current or past site-local date.
 - Find a saved revision with GeneratePress. Use `compare-post-revision`,

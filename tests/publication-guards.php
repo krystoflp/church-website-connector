@@ -644,5 +644,300 @@ guard_assert( $cached['state_hash'] === $before['state_hash'], 'A stale relation
 $refused = guard_apply( $preview, 'apply-post-edit', 'approved' );
 clean_object_term_cache( $draft, 'post' );
 guard_assert( guard_error( $refused, 'post_guard' ) && '0000-00-00 00:00:00' === get_post( $draft )->post_date_gmt && array( $new_category ) === wp_get_post_categories( $draft ), 'An apparently unchanged REST review cannot approve a date over different saved term relationships' );
+function guard_public_item( string $kind = 'post', array $fields = array() ): int {
+	$gmt = $fields['post_date_gmt'] ?? gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS );
+	return guard_ok( wp_insert_post( $fields + array(
+		'post_type'     => $kind,
+		'post_status'   => 'publish',
+		'post_title'    => 'Public withdrawal fixture',
+		'post_content'  => '<p>Public withdrawal content.</p>',
+		'post_excerpt'  => 'Public withdrawal excerpt.',
+		'post_date'     => get_date_from_gmt( $gmt ),
+		'post_date_gmt' => $gmt,
+	), true ) );
+}
+
+function guard_unpublish_preview( int $withdrawal_id ) {
+	return guard_call( 'preview-unpublish', guard_state( $withdrawal_id ) );
+}
+
+function guard_unpublish_apply( $preview ) {
+	return guard_apply( $preview, 'apply-unpublish', 'confirm_unpublish' );
+}
+
+global $wp_rewrite;
+$permalinks = get_option( 'permalink_structure' );
+$wp_rewrite->set_permalink_structure( '/%postname%/' );
+$wp_rewrite->flush_rules( false );
+$upload = wp_upload_bits( 'withdrawal-fixture.pdf', null, "%PDF-1.4\n%%EOF\n" );
+guard_assert( empty( $upload['error'] ), 'Create a PDF for the withdrawal fixture' );
+$attachment = guard_ok( wp_insert_attachment( array( 'post_title' => 'Withdrawal PDF', 'post_mime_type' => 'application/pdf' ), $upload['file'], 0, true ) );
+update_attached_file( $attachment, $upload['file'] );
+$file_markup = '<!-- wp:file {"id":' . $attachment . '} --><div class="wp-block-file"><a href="' . esc_url( $upload['url'] ) . '">Original advert</a></div><!-- /wp:file -->';
+$privacy_option = get_option( 'wp_page_for_privacy_policy' );
+foreach ( array( 'post', 'page' ) as $kind ) {
+	$parent_id = 'page' === $kind ? guard_public_item( 'page' ) : 0;
+	$withdrawal_id = guard_public_item( $kind, array( 'post_content' => $file_markup, 'post_parent' => $parent_id ) );
+	add_post_meta( $withdrawal_id, '_thumbnail_id', $attachment );
+	if ( 'post' === $kind ) {
+		stick_post( $withdrawal_id );
+		wp_set_post_tags( $withdrawal_id, array( 'Withdrawal fixture tag' ) );
+	} else {
+		update_option( 'wp_page_for_privacy_policy', $withdrawal_id );
+	}
+	$before = RestTools\metadata_columns( get_post( $withdrawal_id ) );
+	unset( $before['post_status'] );
+	$revision = guard_ok( _wp_put_post_revision( get_post( $withdrawal_id ) ) );
+	$terms    = wp_get_object_terms( $withdrawal_id, get_object_taxonomies( $kind ), array( 'fields' => 'ids' ) );
+	$url      = get_permalink( $withdrawal_id );
+	$route    = RestTools\route( $kind, $withdrawal_id );
+	$preview  = guard_ok( guard_unpublish_preview( $withdrawal_id ) );
+	guard_assert( 'publish' === $preview['post']['status'] && 'draft' === $preview['post']['change']['after_status'] && $url === $preview['post']['public_url'] && $withdrawal_id === $preview['post']['id'], "Preview names the exact public $kind, URL and transition" );
+	guard_assert( ( 'page' === $kind ) === $preview['post']['configured_privacy_page'] && ( 'post' === $kind ) === $preview['post']['sticky_post'], 'Preview identifies the configured policy and sticky-post dependencies' );
+	wp_set_current_user( 0 );
+	guard_assert( 200 === rest_do_request( $route )->get_status(), "Anonymous REST still exposes the $kind after preview" );
+	guard_assert( $withdrawal_id === url_to_postid( $url ), "The former $kind permalink still resolves after preview ($url)" );
+	$sitemap = new WP_Sitemaps_Posts();
+	guard_assert( in_array( $url, array_column( $sitemap->get_url_list( 1, $kind ), 'loc' ), true ), "The published $kind appears in the native sitemap" );
+	wp_set_current_user( 1 );
+	$result = guard_ok( guard_unpublish_apply( $preview ) );
+	guard_assert( $result['saved'] && $result['verified'] && $withdrawal_id === $result['post']['id'] && 'draft' === $result['post']['status'] && $url === $result['former_public_url'] && get_edit_post_link( $withdrawal_id, 'raw' ) === $result['edit_url'], "Saved $kind reports the verified draft, former URL and editor link" );
+	$after = RestTools\metadata_columns( get_post( $withdrawal_id ) );
+	unset( $after['post_status'] );
+	guard_assert( $before === $after && isset( wp_get_post_revisions( $withdrawal_id )[ $revision ] ) && $attachment === (int) get_post_thumbnail_id( $withdrawal_id ) && $terms === wp_get_object_terms( $withdrawal_id, get_object_taxonomies( $kind ), array( 'fields' => 'ids' ) ), 'Native save retains content, date, slug, revisions, taxonomy and featured media' );
+	guard_assert( false === wp_next_scheduled( 'publish_future_post', array( $withdrawal_id ) ) && ( 'page' === $kind || is_sticky( $withdrawal_id ) ), 'No publication event remains and the sticky setting is retained' );
+	wp_set_current_user( 0 );
+	$query = new WP_REST_Request( 'GET', dirname( $route ) );
+	$query->set_param( 'include', array( $withdrawal_id ) );
+	guard_assert( rest_do_request( $route )->get_status() >= 400 && 0 === url_to_postid( $url ) && array() === rest_do_request( $query )->get_data(), "The former $kind URL and public REST listings no longer expose the item" );
+	guard_assert( ! in_array( $url, array_column( $sitemap->get_url_list( 1, $kind ), 'loc' ), true ), "The native sitemap no longer lists the withdrawn $kind" );
+	wp_set_current_user( 1 );
+	guard_assert( $upload['url'] === wp_get_attachment_url( $attachment ) && is_file( $upload['file'] ), 'The linked PDF URL and stored file are preserved' );
+	guard_assert( is_wp_error( guard_unpublish_apply( $preview ) ) && guard_error( guard_unpublish_preview( $withdrawal_id ), 'publication_status' ), 'Replay and preview of an already-draft item are refused' );
+}
+update_option( 'wp_page_for_privacy_policy', $privacy_option );
+
+// A reviewed republication restores the same address. References stored elsewhere
+// and downloads are independent of the post's publication status.
+foreach ( array( 'post', 'page' ) as $kind ) {
+	$id = guard_public_item( $kind );
+	$url = get_permalink( $id );
+	$menu = wp_create_nav_menu( 'Withdrawal links ' . $kind );
+	$link = guard_ok( wp_update_nav_menu_item( $menu, 0, array( 'menu-item-type' => 'custom', 'menu-item-title' => 'Retained link', 'menu-item-url' => $url, 'menu-item-status' => 'publish' ) ) );
+	$withdraw = guard_ok( guard_unpublish_apply( guard_ok( guard_unpublish_preview( $id ) ) ) );
+	guard_assert( $withdraw['verified'] && $url === get_post_meta( $link, '_menu_item_url', true ), "Withdrawing a $kind preserves an explicit menu link for separate review" );
+	$republish = guard_ok( guard_apply( guard_publish_preview( $id ), 'apply-draft-publish', 'confirm_publish' ) );
+	wp_set_current_user( 0 );
+	guard_assert( $republish['verified'] && $id === url_to_postid( $url ) && 200 === rest_do_request( RestTools\route( $kind, $id ) )->get_status(), "Separate publication approval restores the same $kind and public URL" );
+	wp_set_current_user( 1 );
+}
+$wp_rewrite->set_permalink_structure( $permalinks );
+$wp_rewrite->flush_rules( false );
+
+$withdrawal_id = guard_public_item();
+$target = guard_state( $withdrawal_id );
+guard_assert( is_wp_error( guard_call( 'preview-unpublish', array( 'site_url' => 'https://other.example' ) + $target ) ), 'The preview rejects another site address' );
+guard_assert( is_wp_error( guard_call( 'preview-unpublish', array( 'kind' => 'page' ) + $target ) ), 'The preview rejects the wrong kind for an existing ID' );
+guard_assert( is_wp_error( guard_call( 'preview-unpublish', array( 'id' => $attachment ) + $target ) ), 'Media cannot be targeted as an ordinary post' );
+guard_assert( is_wp_error( guard_call( 'preview-unpublish', $target + array( 'status' => 'private' ) ) ), 'The unpublish schema rejects arbitrary status arguments' );
+guard_assert( is_wp_error( guard_call( 'preview-item-update', guard_state( $withdrawal_id, true ) + array( 'changes' => array( 'status' => 'draft' ) ) ) ), 'Metadata updates still reject status changes' );
+foreach ( array( 'pending', 'private', 'trash', 'future' ) as $status ) {
+	$target_id = guard_public_item( 'post', array( 'post_status' => $status, 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+	$state = guard_call( 'get-publication-workflow', array( 'kind' => 'post', 'id' => $target_id ) );
+	$args  = array( 'kind' => 'post', 'id' => $target_id, 'state_hash' => is_array( $state ) ? $state['post']['state_hash'] : str_repeat( 'a', 64 ) );
+	guard_assert( is_wp_error( guard_call( 'preview-unpublish', $args ) ) && $status === get_post_status( $target_id ), "Refuse unpublish from $status" );
+}
+
+$draft_target = guard_state( guard_public_item( 'page', array( 'post_status' => 'draft' ) ) );
+foreach ( array( 'metadata', 'publication', 'schedule' ) as $operation ) {
+	$other = match ( $operation ) {
+		'metadata'    => guard_title( $withdrawal_id, 'Rename fixture' ),
+		'publication' => guard_call( 'preview-page-publication', $draft_target + array( 'date_local' => wp_date( 'Y-m-d\TH:i:s', time() - HOUR_IN_SECONDS ) ) ),
+		'schedule'    => guard_call( 'preview-publication-schedule', $draft_target + array( 'date_local' => wp_date( 'Y-m-d\TH:i:s', time() + HOUR_IN_SECONDS ) ) ),
+	};
+	guard_assert( guard_error( guard_unpublish_apply( $other ), 'token' ), "Reject the active $operation token on the unpublish apply tool" );
+}
+$preview = guard_ok( guard_unpublish_preview( $withdrawal_id ) );
+guard_assert( is_wp_error( guard_call( 'apply-unpublish', array( 'preview_token' => $preview['preview_token'], 'confirm_unpublish' => false ) ) ), 'False confirmation cannot withdraw a public item' );
+guard_assert( is_wp_error( guard_call( 'apply-unpublish', array( 'site_url' => 'https://other.example', 'preview_token' => $preview['preview_token'], 'confirm_unpublish' => true ) ) ), 'A valid token cannot be applied to the wrong site' );
+guard_assert( guard_error( guard_apply( $preview, 'apply-draft-publish', 'confirm_publish' ), 'token' ), 'An unpublish token cannot approve first publication' );
+$owner = wp_insert_user( array( 'user_login' => 'withdrawal-editor', 'user_pass' => wp_generate_password(), 'role' => 'editor' ) );
+wp_set_current_user( $owner );
+guard_assert( is_wp_error( guard_unpublish_apply( $preview ) ), 'A second editor cannot use the original account’s token' );
+$own_preview = guard_ok( guard_unpublish_preview( $withdrawal_id ) );
+wp_get_current_user()->add_cap( 'publish_posts', false );
+guard_assert( is_wp_error( guard_unpublish_apply( $own_preview ) ) && is_wp_error( guard_unpublish_preview( $withdrawal_id ) ) && 'publish' === get_post_status( $withdrawal_id ), 'An editor who loses the publish capability can neither approve nor stage withdrawal' );
+wp_set_current_user( 1 );
+$stage = RestTools\stage_name( 1 );
+$saved = get_option( $stage );
+$saved['expires'] = time() - 1;
+update_option( $stage, $saved );
+guard_assert( is_wp_error( guard_unpublish_apply( $preview ) ) && 'publish' === get_post_status( $withdrawal_id ), 'An expired approval leaves the post public' );
+
+foreach ( array( 'post_content' => 'Changed wording', 'post_status' => 'pending' ) as $field => $value ) {
+	$withdrawal_id = guard_public_item();
+	$preview = guard_ok( guard_unpublish_preview( $withdrawal_id ) );
+	wp_update_post( array( 'ID' => $withdrawal_id, $field => $value ), true );
+	guard_assert( is_wp_error( guard_unpublish_apply( $preview ) ) && $value === get_post( $withdrawal_id )->$field && 'draft' !== get_post_status( $withdrawal_id ), "A later $field change invalidates the review and survives the refusal" );
+}
+
+$withdrawal_id = guard_public_item();
+$preview = guard_ok( guard_unpublish_preview( $withdrawal_id ) );
+$new_address = static fn() => 'https://connector.example/moved';
+$move_during_claim = static function ( $result, $hook ) use ( $new_address ) {
+	if ( RestTools\EXPIRE_HOOK === $hook ) {
+		add_filter( 'option_siteurl', $new_address );
+	}
+	return $result;
+};
+add_filter( 'pre_clear_scheduled_hook', $move_during_claim, 10, 2 );
+$result = guard_unpublish_apply( $preview );
+remove_filter( 'pre_clear_scheduled_hook', $move_during_claim, 10 );
+remove_filter( 'option_siteurl', $new_address );
+guard_assert( is_wp_error( $result ) && 'publish' === get_post_status( $withdrawal_id ), 'An installation-address change during token claim prevents withdrawal' );
+
+$parent = guard_public_item( 'page' );
+$old_front = get_option( 'show_on_front' );
+update_option( 'show_on_front', 'page' );
+foreach ( array( 'page_on_front', 'page_for_posts' ) as $option ) {
+	$old = get_option( $option );
+	update_option( $option, $parent );
+	guard_assert( guard_error( guard_unpublish_preview( $parent ), 'unpublish_site_page' ), "Protected site role $option is refused" );
+	update_option( $option, $old );
+}
+update_option( 'show_on_front', $old_front );
+$review = guard_ok( guard_unpublish_preview( $parent ) );
+$intermediate = guard_public_item( 'page', array( 'post_status' => 'draft', 'post_parent' => $parent ) );
+$child = guard_public_item( 'page', array( 'post_parent' => $intermediate ) );
+guard_assert( guard_error( guard_unpublish_preview( $parent ), 'unpublish_descendant' ) && guard_error( guard_unpublish_apply( $review ), 'unpublish_descendant' ) && 'publish' === get_post_status( $child ) && 'publish' === get_post_status( $parent ), 'A published grandchild through a draft page blocks preview and an earlier approval' );
+$privacy = guard_public_item( 'page' );
+$review = guard_ok( guard_unpublish_preview( $privacy ) );
+update_option( 'wp_page_for_privacy_policy', $privacy );
+guard_assert( guard_error( guard_unpublish_apply( $review ), 'stale' ) && 'publish' === get_post_status( $privacy ), 'A new Privacy Policy assignment requires fresh approval' );
+update_option( 'wp_page_for_privacy_policy', $privacy_option );
+
+$parent = guard_public_item( 'page' );
+$review = guard_ok( guard_unpublish_preview( $parent ) );
+$intermediate = guard_public_item( 'page', array( 'post_parent' => $parent, 'post_status' => 'draft' ) );
+$due = time() + DAY_IN_SECONDS;
+$scheduled = guard_public_item( 'page', array( 'post_parent' => $intermediate, 'post_status' => 'future', 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', $due ) ) );
+guard_assert( guard_error( guard_unpublish_preview( $parent ), 'unpublish_descendant' ) && guard_error( guard_unpublish_apply( $review ), 'unpublish_descendant' ) && 'publish' === get_post_status( $parent ) && $due === wp_next_scheduled( 'publish_future_post', array( $scheduled ) ), 'A scheduled grandchild blocks withdrawal and keeps its publication event' );
+
+$published = guard_public_item();
+$review = guard_ok( guard_unpublish_preview( $published ) );
+foreach ( array( 'https://other.example/article/', get_permalink( $privacy ) ) as $other_url ) {
+	$custom_link = static fn( $url, $item ) => $item->ID === $published ? $other_url : $url;
+	add_filter( 'post_link', $custom_link, 10, 2 );
+	try {
+		guard_assert( guard_error( guard_unpublish_preview( $published ), 'unpublish_permalink' ) && guard_error( guard_unpublish_apply( $review ), 'unpublish_permalink' ) && 'publish' === get_post_status( $published ), 'The former public URL must identify this item on the bound site' );
+	} finally {
+		remove_filter( 'post_link', $custom_link, 10 );
+	}
+}
+
+$published = guard_public_item();
+$wpdb->update( $wpdb->posts, array( 'comment_status' => '', 'ping_status' => '' ), array( 'ID' => $published ) );
+clean_post_cache( $published );
+$result = guard_unpublish_apply( guard_ok( guard_unpublish_preview( $published ) ) );
+$row = get_post( $published );
+guard_assert( ! is_wp_error( $result ) && $result['verified'] && 'draft' === $row->post_status && '' === $row->comment_status && '' === $row->ping_status, 'A previously published item retains its empty discussion settings on return to draft' );
+
+$published = guard_public_item();
+wp_update_post( array( 'ID' => $published, 'post_content' => 'Earlier wording, saved in revisions.' ) );
+$history = array_keys( wp_get_post_revisions( $published ) );
+// An import can leave the current published wording ahead of the last native revision.
+$wpdb->update( $wpdb->posts, array( 'post_content' => 'Imported current wording.' ), array( 'ID' => $published ) );
+clean_post_cache( $published );
+$retain_one = static fn( $limit, $item ) => $published === $item->ID ? 1 : $limit;
+add_filter( 'wp_revisions_to_keep', $retain_one, 10, 2 );
+try {
+	$result = guard_ok( guard_unpublish_apply( guard_ok( guard_unpublish_preview( $published ) ) ) );
+	guard_assert( $history && $result['verified'] && ! array_diff( $history, array_keys( wp_get_post_revisions( $published ) ) ) && 'Imported current wording.' === get_post_field( 'post_content', $published ), 'A status-only withdrawal keeps earlier revisions even when core creates a revision under a retention limit' );
+	wp_update_post( array( 'ID' => $published, 'post_content' => 'Later independent edit.' ) );
+	guard_assert( 1 === count( wp_get_post_revisions( $published ) ), 'The normal revision limit applies again on the next content edit' );
+} finally {
+	remove_filter( 'wp_revisions_to_keep', $retain_one, 10 );
+}
+
+$published = guard_public_item();
+stick_post( $published );
+$review = guard_ok( guard_unpublish_preview( $published ) );
+$unstick = static function ( $item ) use ( $published ) {
+	if ( $item->ID === $published ) {
+		unstick_post( $published );
+	}
+};
+add_action( 'rest_after_insert_post', $unstick );
+try {
+	$result = guard_ok( guard_unpublish_apply( $review ) );
+} finally {
+	remove_action( 'rest_after_insert_post', $unstick );
+}
+guard_assert( $result['saved'] && ! $result['verified'] && 'draft' === get_post_status( $published ) && ! is_sticky( $published ) && is_wp_error( guard_unpublish_apply( $review ) ), 'A sticky setting changed by a save hook requires inspection and consumes the approval' );
+
+$withdrawal_id = guard_public_item();
+$preview = guard_ok( guard_unpublish_preview( $withdrawal_id ) );
+$override = static function ( $data, $request ) use ( $withdrawal_id ) {
+	if ( ( $request['ID'] ?? null ) === $withdrawal_id ) {
+		$data['post_status'] = 'private';
+	}
+	return $data;
+};
+add_filter( 'wp_insert_post_data', $override, 10, 2 );
+$result = guard_unpublish_apply( $preview );
+remove_filter( 'wp_insert_post_data', $override, 10 );
+guard_assert( guard_error( $result, 'post_guard' ) && 'publish' === get_post_status( $withdrawal_id ), 'A native filter cannot substitute a different status' );
+
+$parent = guard_public_item( 'page' );
+$preview = guard_ok( guard_unpublish_preview( $parent ) );
+$add_child = static function ( $data, $request ) use ( $parent ) {
+	if ( ( $request['ID'] ?? null ) === $parent ) {
+		guard_public_item( 'page', array( 'post_parent' => $parent ) );
+	}
+	return $data;
+};
+add_filter( 'wp_insert_post_data', $add_child, 10, 2 );
+$result = guard_unpublish_apply( $preview );
+remove_filter( 'wp_insert_post_data', $add_child, 10 );
+guard_assert( guard_error( $result, 'post_guard' ) && 'publish' === get_post_status( $parent ), 'A descendant published during the native save is detected at the write boundary' );
+
+$markup = '<!-- /wp:file --><p>Keep the malformed original.</p>';
+$withdrawal_id = guard_public_item( 'post', array( 'post_content' => $markup ) );
+$preview = guard_ok( guard_unpublish_preview( $withdrawal_id ) );
+guard_assert( ! empty( $preview['post']['file_review_issue'] ), 'A malformed File block is disclosed and can still be reviewed for withdrawal' );
+$result = guard_ok( guard_unpublish_apply( $preview ) );
+guard_assert( $result['verified'] && 'draft' === get_post_status( $withdrawal_id ) && $markup === get_post_field( 'post_content', $withdrawal_id ), 'Withdrawal preserves malformed markup verbatim' );
+$state = guard_state( $withdrawal_id );
+guard_assert( is_wp_error( guard_call( 'preview-draft-publish', array( 'id' => $withdrawal_id, 'state_hash' => $state['state_hash'] ) ) ) && is_wp_error( guard_call( 'preview-publication-schedule', $state + array( 'date_local' => $future_local ) ) ) && 'draft' === get_post_status( $withdrawal_id ) && ! wp_next_scheduled( 'publish_future_post', array( $withdrawal_id ) ), 'Malformed file markup still blocks publication and scheduling of the withdrawn draft' );
+
+$renders = 0;
+add_shortcode( 'withdrawal_probe', static function () use ( &$renders ) {
+	++$renders;
+	return 'Rendered output';
+} );
+$withdrawal_id = guard_public_item( 'post', array( 'post_content' => '[withdrawal_probe]', 'post_excerpt' => '[withdrawal_probe]' ) );
+$result = guard_ok( guard_unpublish_apply( guard_ok( guard_unpublish_preview( $withdrawal_id ) ) ) );
+remove_shortcode( 'withdrawal_probe' );
+guard_assert( $result['verified'] && 0 === $renders, 'Reading, previewing, applying and verifying a withdrawal never executes the stored shortcode' );
+
+$withdrawal_id = guard_public_item();
+$preview = guard_ok( guard_unpublish_preview( $withdrawal_id ) );
+$deny_read = static function ( $result, $server, $request ) use ( $withdrawal_id ) {
+	return 'GET' === $request->get_method() && RestTools\route( 'post', $withdrawal_id ) === $request->get_route()
+		? new WP_Error( 'fixture_read_failed', 'Read-back interrupted.', array( 'status' => 503 ) ) : $result;
+};
+$interrupt = static function ( $post ) use ( $withdrawal_id, $deny_read ) {
+	if ( $withdrawal_id === $post->ID ) {
+		add_filter( 'rest_pre_dispatch', $deny_read, 10, 3 );
+	}
+};
+add_action( 'rest_after_insert_post', $interrupt );
+$result = guard_ok( guard_unpublish_apply( $preview ) );
+remove_action( 'rest_after_insert_post', $interrupt );
+remove_filter( 'rest_pre_dispatch', $deny_read, 10 );
+guard_assert( $result['saved'] && ! $result['verified'] && 'draft' === get_post_status( $withdrawal_id ) && is_wp_error( guard_unpublish_apply( $preview ) ), 'A saved draft with interrupted read-back requires inspection and cannot replay' );
+$activity = ChurchWebsiteConnector\Maintenance\recent_changes();
+guard_assert( in_array( 'unpublish', wp_list_pluck( $activity, 'operation' ), true ) && in_array( 'saved_needs_review', wp_list_pluck( $activity, 'result' ), true ), 'Activity includes withdrawal and partial verification' );
+
 update_option( 'timezone_string', $original_zone );
 file_put_contents( '/reports/publication-guards.json', wp_json_encode( array( 'checks' => count( $checks ), 'cases' => $checks, 'wordpress' => $GLOBALS['wp_version'], 'php' => PHP_VERSION ) ) );

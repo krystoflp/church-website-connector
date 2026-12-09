@@ -25,7 +25,7 @@ function permission( $input = null ): true|\WP_Error {
 }
 
 /** Read the native edit view and guard the complete relevant stored post state. */
-function snapshot( int $id, string $kind = 'post', bool $editorial = false ): array|\WP_Error {
+function snapshot( int $id, string $kind = 'post', bool $editorial = false, bool $require_file_review = true ): array|\WP_Error {
 	$item = RestTools\read_item( $kind, $id, true, $post );
 	if ( is_wp_error( $item ) ) {
 		return $item;
@@ -34,7 +34,7 @@ function snapshot( int $id, string $kind = 'post', bool $editorial = false ): ar
 		return RestTools\error( 'post_status', 'Choose an editable ordinary post or page with a supported status.', 409 );
 	}
 	$files = PostFiles\content_files( $post->post_content );
-	if ( is_wp_error( $files ) ) {
+	if ( is_wp_error( $files ) && $require_file_review ) {
 		return $files;
 	}
 
@@ -50,7 +50,13 @@ function snapshot( int $id, string $kind = 'post', bool $editorial = false ): ar
 		'timezone'   => $timezone,
 		'categories' => $item['fields']['categories'] ?? array(),
 		'state_hash' => hash( 'sha256', $item['state_hash'] . $post->post_date . $timezone ),
-	) + PostFiles\describe_content( $files );
+	);
+	if ( is_wp_error( $files ) ) {
+		$review['file_review_issue'] = $files->get_error_message();
+		$files                       = array();
+	} else {
+		$review += PostFiles\describe_content( $files );
+	}
 	if ( isset( $review['synced_patterns'] ) || isset( $review['pattern_review_issue'] ) ) {
 		$review['state_hash'] = hash( 'sha256', $review['state_hash'] . wp_json_encode( $review['synced_patterns'] ?? $review['pattern_review_issue'] ) );
 	}
@@ -189,7 +195,7 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 		return $plan;
 	}
 
-	if ( in_array( $operation, array( 'publish_page', 'schedule', 'cancel_schedule', 'restore_revision' ), true ) ) {
+	if ( in_array( $operation, array( 'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision' ), true ) ) {
 		return Editorial\plan( $operation, $state, $input );
 	}
 
@@ -331,7 +337,7 @@ function preview( string $operation, $input, array $keys, bool $editorial = fals
 	if ( ! in_array( $kind, array( 'post', 'page' ), true ) ) {
 		return RestTools\error( 'target', 'Choose post or page and its exact ID.' );
 	}
-	$state = snapshot( $input['id'], $kind, $editorial );
+	$state = snapshot( $input['id'], $kind, $editorial, 'unpublish' !== $operation );
 	if ( is_wp_error( $state ) ) {
 		return $state;
 	}
@@ -462,7 +468,7 @@ function prepare_review( string $operation, array $state, array $parameters, ?ar
 		'site_url'  => Connector\bound_site(),
 		'operation' => $operation,
 		'post'      => $plan['review'],
-		'message'   => $message . ( empty( $plan['review']['synced_patterns'] ) ? '' : ' Review the File blocks in each named synced pattern as well as the post’s own File blocks.' ),
+		'message'   => $message . ( 'unpublish' === $operation || empty( $plan['review']['synced_patterns'] ) ? '' : ' Review the File blocks in each named synced pattern as well as the post’s own File blocks.' ),
 	) + $saved;
 }
 
@@ -569,7 +575,8 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 	}
 	$id        = $saved['id'];
 	$kind      = $saved['kind'];
-	$editorial = in_array( $operation, array( 'replace_pdf', 'publish_page', 'schedule', 'cancel_schedule', 'restore_revision', ...PostDetails\OPERATIONS ), true );
+	$unpublish = 'unpublish' === $operation;
+	$editorial = in_array( $operation, array( 'replace_pdf', 'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision', ...PostDetails\OPERATIONS ), true );
 	$lock      = RestTools\lock_item( $kind, $id );
 	if ( is_wp_error( $lock ) ) {
 		return $lock;
@@ -578,11 +585,11 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 	try {
 		// Capture related rows before checking the approval, so an edit after that check cannot become the baseline.
 		$related_fields    = array();
-		$related_condition = in_array( $operation, array( 'set_draft_date', ...PostDetails\OPERATIONS ), true ) ? RestTools\related_write_condition( $id, $kind, $related_fields ) : null;
+		$related_condition = in_array( $operation, array( 'set_draft_date', 'unpublish', ...PostDetails\OPERATIONS ), true ) ? RestTools\related_write_condition( $id, $kind, $related_fields ) : null;
 		if ( '' === $related_condition ) {
 			return RestTools\error( 'update_unverified', 'The item’s related fields could not be verified before saving the edit.', 503 );
 		}
-		$state = snapshot( $id, $kind, $editorial );
+		$state = snapshot( $id, $kind, $editorial, ! $unpublish );
 		if ( is_wp_error( $state ) ) {
 			return $state;
 		}
@@ -618,6 +625,9 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 		if ( ! RestTools\consume_preview( $saved ) ) {
 			return RestTools\error( 'token', 'The preview was replaced, discarded or used.', 409 );
 		}
+		if ( $unpublish && ( get_current_user_id() !== $saved['owner'] || ! RestTools\preview_site_matches( $saved ) ) ) {
+			return RestTools\error( 'site', 'The site or signed-in account changed during approval. Prepare a fresh preview.', 403 );
+		}
 
 		$conditional_write = false;
 		try {
@@ -625,6 +635,21 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 		} catch ( \Throwable $e ) {
 			// WordPress callbacks can interrupt either the native save or its read-back.
 			$review = RestTools\error( 'post_save', 'WordPress did not complete the save cleanly. Read the post before retrying.', 500 );
+		}
+		if ( $unpublish && $conditional_write && is_wp_error( $review ) ) {
+			RestTools\audit( $saved, 'saved_needs_review' );
+			return array(
+				'site_url'          => Connector\bound_site(),
+				'post'              => array(
+					'kind' => $kind,
+					'id'   => $id,
+				),
+				'former_public_url' => $plan['unpublish_context']['public_url'],
+				'edit_url'          => get_edit_post_link( $id, 'raw' ),
+				'saved'             => true,
+				'verified'          => false,
+				'message'           => 'WordPress wrote the status change but the final state could not be verified. Inspect the saved item before attempting another change.',
+			);
 		}
 		if ( 'edit_block_field' === $operation && $conditional_write && is_wp_error( $review ) ) {
 			RestTools\audit( $saved, 'saved_needs_review' );
@@ -721,6 +746,11 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	$expected = $plan['expected'] + $protected;
 	$request  = new \WP_REST_Request( 'POST', RestTools\route( $post->post_type, $id ) );
 	$request->set_body_params( $plan['body'] );
+	$unpublish = $plan['unpublish_context'] ?? null;
+	$actor     = get_current_user_id();
+	if ( null !== $unpublish ) {
+		$request->set_query_params( array( '_fields' => 'id,status' ) );
+	}
 
 	// Preserve the reviewed date through native saves, including undated drafts.
 	$native_save = false;
@@ -747,7 +777,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	$veto_priority = null === $related_condition ? PHP_INT_MAX : PHP_INT_MIN;
 	$conflict      = false;
 	$blocked       = false;
-	$veto          = static function ( $sql ) use ( $id, $post, $expected, $plan, $related_condition, $request, &$conditional_write, &$blocked, &$conflict ) {
+	$veto          = static function ( $sql ) use ( $id, $post, $expected, $plan, $related_condition, $request, $unpublish, $actor, &$conditional_write, &$blocked, &$conflict ) {
 		if ( ! str_starts_with( ltrim( $sql ), 'UPDATE ' ) || ! RestTools\is_post_update_query( $id ) || ( null !== $related_condition && ! RestTools\is_rest_metadata_write( $request ) ) ) {
 			return $sql;
 		}
@@ -755,6 +785,15 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 			$conflict = true;
 			$blocked  = true;
 			return '';
+		}
+		if ( null !== $unpublish ) {
+			$type    = get_post_type_object( $post->post_type );
+			$context = Editorial\unpublish_context( $post );
+			if ( get_current_user_id() !== $actor || true !== permission() || ! $type || ! current_user_can( 'edit_post', $id ) || ! current_user_can( $type->cap->publish_posts ) || $context !== $unpublish ) {
+				$conflict = true;
+				$blocked  = true;
+				return '';
+			}
 		}
 		if ( null !== $related_condition ) {
 			// The reviewed edit always changes the row. Zero affected rows means something changed after review.
@@ -797,9 +836,20 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	}
 	add_filter( 'wp_insert_post_data', $preserve_blocks, PHP_INT_MAX, 2 );
 	add_action( 'pre_post_update', $verify, PHP_INT_MAX, 2 );
+	if ( null !== $unpublish ) {
+		// A status-only save may create a revision for previously imported wording.
+		// Keep its existing history even when the site limits revisions on normal edits.
+		$keep_revisions = static function ( $revisions, $post_id ) use ( $id, &$conditional_write ) {
+			return $conditional_write && $id === $post_id ? array() : $revisions;
+		};
+		add_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_revisions, PHP_INT_MAX, 2 );
+	}
 	try {
 		$response = rest_do_request( $request );
 	} finally {
+		if ( null !== $unpublish ) {
+			remove_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_revisions, PHP_INT_MAX );
+		}
 		remove_filter( $prepare_hook, $prepare, PHP_INT_MAX );
 		if ( $preserve_discussion ) {
 			remove_filter( 'wp_insert_post_data', $preserve_discussion, PHP_INT_MIN );
@@ -819,7 +869,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	if ( null !== $related_condition && ! $conditional_write ) {
 		return RestTools\error( 'post_read_back', 'The native conditional edit could not be verified. Inspect the saved item before retrying.', 409 );
 	}
-	$after = snapshot( $id, $post->post_type, $editorial );
+	$after = snapshot( $id, $post->post_type, $editorial, null === $unpublish );
 	if ( is_wp_error( $after ) ) {
 		return $after;
 	}
@@ -837,6 +887,9 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	if ( isset( $plan['related_fields'] ) && $after['related_fields'] !== $plan['related_fields'] ) {
 		return RestTools\error( 'post_read_back', 'The reviewed categories, tags or featured image changed during saving. Inspect the draft.', 409 );
 	}
+	if ( null !== $unpublish && Editorial\unpublish_dependencies( $after['post'] ) !== array_diff_key( $unpublish, array( 'public_url' => true ) ) ) {
+		return RestTools\error( 'post_read_back', 'A reviewed publication dependency changed during saving. Inspect the item and its public links.', 409 );
+	}
 	if ( $after['review']['categories'] !== $plan['review']['categories'] ) {
 		return RestTools\error( 'post_read_back', 'The post categories changed during the save. Review the post.', 409 );
 	}
@@ -851,6 +904,11 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		'post'     => $after['review'],
 		'verified' => true,
 	) + ( isset( $plan['poster'] ) ? array( 'saved' => true ) : array() )
+		+ ( null === $unpublish ? array() : array(
+			'saved'             => true,
+			'former_public_url' => $unpublish['public_url'],
+			'edit_url'          => get_edit_post_link( $id, 'raw' ),
+		) )
 		+ ( 'publish' === $after['post']->post_status ? array( 'permalink' => get_permalink( $id ) ) : array() );
 }
 

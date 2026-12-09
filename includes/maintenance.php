@@ -403,10 +403,10 @@ function recent_changes() {
 				'ws-form'       => 'WS Form Pro',
 			);
 			$source    = 'Plugin integration' === $label ? ( $labels[ $row['integration'] ?? '' ] ?? $label ) : $label;
-			if ( 'Metadata' === $label && in_array( $operation, array( 'edit_block_field', 'edit_draft_blocks', 'replace_pdf', 'set_draft_date', 'publish', 'publish_page', 'schedule', 'cancel_schedule', 'restore_revision', 'edit_menu' ), true ) ) {
+			if ( 'Metadata' === $label && in_array( $operation, array( 'edit_block_field', 'edit_draft_blocks', 'replace_pdf', 'set_draft_date', 'publish', 'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision', 'edit_menu' ), true ) ) {
 				$source = match ( $operation ) {
 					'edit_menu' => 'Navigation',
-					'publish_page', 'schedule', 'cancel_schedule', 'restore_revision' => 'Editorial workflow',
+					'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision' => 'Editorial workflow',
 					default     => 'Post workflow',
 				};
 			}
