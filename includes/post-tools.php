@@ -626,6 +626,19 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 			// WordPress callbacks can interrupt either the native save or its read-back.
 			$review = RestTools\error( 'post_save', 'WordPress did not complete the save cleanly. Read the post before retrying.', 500 );
 		}
+		if ( 'edit_block_field' === $operation && $conditional_write && is_wp_error( $review ) ) {
+			RestTools\audit( $saved, 'saved_needs_review' );
+			return array(
+				'site_url' => Connector\bound_site(),
+				'post'     => array(
+					'kind' => $kind,
+					'id'   => $id,
+				),
+				'saved'    => true,
+				'verified' => false,
+				'message'  => 'WordPress wrote the edit but the saved item could not be verified. Read its blocks before any further edit.',
+			);
+		}
 		if ( 'edit_draft_blocks' === $operation && $conditional_write ) {
 			$verified = ! is_wp_error( $review );
 			RestTools\audit( $saved, $verified ? 'verified' : 'saved_needs_review' );
@@ -905,8 +918,8 @@ function register_abilities(): void {
 			),
 		),
 		'apply-post-edit'         => array(
-			'Apply a confirmed draft block, flyer, Details, PDF or draft date edit',
-			'Apply only the approved draft block edit, whole flyer, flyer poster correction, Details block creation, summary edit, PDF replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved flyer and the indicated review_required item before any correction. Do not repeat the edit.',
+			'Apply a confirmed block field, draft block, flyer, Details, PDF or draft date edit',
+			'Apply only the approved saved block field edit (immediately visible on a published item), draft block edit, whole flyer, flyer poster correction, Details block creation, summary edit, PDF replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved item and any indicated review_required details before any correction. Do not repeat the edit.',
 			'apply_edit',
 			$apply + array( 'approved' => $approve ),
 		),

@@ -337,6 +337,7 @@ function recent_changes() {
 		'create',
 		'update',
 		'edit_draft_blocks',
+		'edit_block_field',
 		'replace_pdf',
 		'set_draft_date',
 		'publish_page',
@@ -402,7 +403,7 @@ function recent_changes() {
 				'ws-form'       => 'WS Form Pro',
 			);
 			$source    = 'Plugin integration' === $label ? ( $labels[ $row['integration'] ?? '' ] ?? $label ) : $label;
-			if ( 'Metadata' === $label && in_array( $operation, array( 'edit_draft_blocks', 'replace_pdf', 'set_draft_date', 'publish', 'publish_page', 'schedule', 'cancel_schedule', 'restore_revision', 'edit_menu' ), true ) ) {
+			if ( 'Metadata' === $label && in_array( $operation, array( 'edit_block_field', 'edit_draft_blocks', 'replace_pdf', 'set_draft_date', 'publish', 'publish_page', 'schedule', 'cancel_schedule', 'restore_revision', 'edit_menu' ), true ) ) {
 				$source = match ( $operation ) {
 					'edit_menu' => 'Navigation',
 					'publish_page', 'schedule', 'cancel_schedule', 'restore_revision' => 'Editorial workflow',

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ChurchWebsiteConnector\PostDetails;
 
 use ChurchWebsiteConnector as Connector;
+use ChurchWebsiteConnector\BlockFields;
 use ChurchWebsiteConnector\Editorial;
 use ChurchWebsiteConnector\PostFiles;
 use ChurchWebsiteConnector\PostTools;
@@ -12,7 +13,7 @@ use ChurchWebsiteConnector\RestTools;
 
 defined( 'ABSPATH' ) || exit;
 
-const OPERATIONS = array( 'create_details', 'edit_details_summary', 'create_flyer', 'edit_flyer_poster', 'edit_draft_blocks' );
+const OPERATIONS = array( 'create_details', 'edit_details_summary', 'create_flyer', 'edit_flyer_poster', 'edit_draft_blocks', 'edit_block_field' );
 
 function preview_create( $input ): array|\WP_Error {
 	return PostTools\preview( 'create_details', $input, array( 'after_block', 'summary', 'inner_blocks' ), true );
@@ -115,6 +116,7 @@ function get_blocks( $input ): array|\WP_Error {
 	if ( ! is_array( $sources ) || count( $sources ) > 20 || array_filter( $sources, static fn( $n ) => ! is_int( $n ) || ! isset( $blocks[ $n ] ) ) ) {
 		return RestTools\error( 'draft_selection', 'Choose up to 20 listed block numbers to read their saved source.' );
 	}
+	$settings = $sources ? BlockFields\editor_settings( $state['post'] ) : array();
 	$bytes    = 0;
 	$list     = array();
 	$previous = array();
@@ -128,7 +130,9 @@ function get_blocks( $input ): array|\WP_Error {
 			if ( $bytes > 65536 ) {
 				return RestTools\error( 'draft_size', 'Read a smaller selection of blocks (64 KiB per review).' );
 			}
-			$row['source'] = substr( $content, $block['start'], $block['end'] - $block['start'] );
+			$row['source']          = substr( $content, $block['start'], $block['end'] - $block['start'] );
+			$field                  = BlockFields\locate( $content, $blocks, $number, $settings );
+			$row['editable_fields'] = $field ? array( $field['description'] ) : array();
 		}
 		$index = $previous[ $block['parent'] ] ?? null;
 		if ( 'core/details' === $row['name'] && isset( $list[ $index ]['link'] )
@@ -479,6 +483,9 @@ function placement( \WP_Post $post, array $blocks, int $after, array $types, arr
 }
 
 function plan( string $operation, array $state, array $input ): array|\WP_Error {
+	if ( 'edit_block_field' === $operation ) {
+		return BlockFields\plan( $state, $input );
+	}
 	if ( 'edit_draft_blocks' === $operation ) {
 		return \ChurchWebsiteConnector\DraftBlocks\plan( $state, $input );
 	}

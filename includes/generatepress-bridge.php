@@ -32,6 +32,7 @@ const ABILITIES = array(
 	'church-connector/preview-flyer-poster',
 	'church-connector/preview-details-summary',
 	'church-connector/preview-draft-block-edit',
+	'church-connector/preview-block-field-edit',
 	'church-connector/preview-page-publication',
 	'church-connector/preview-publication-schedule',
 	'church-connector/preview-cancel-schedule',

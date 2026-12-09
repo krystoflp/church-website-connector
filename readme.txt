@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.0
 Requires PHP: 8.3
-Stable tag: 1.15.0
+Stable tag: 1.16.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -588,6 +588,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.16.0 =
+* Read editable_fields for selected source_blocks with get-details-blocks. Preview one listed field with preview-block-field-edit, the exact expected value and the latest state_hash. Review its context and before/after values, approve with apply-post-edit and read the field back. Applying to a published post or page updates the public content.
+* Supported shapes include a CoBlocks price with separate currency, amount, one feature and nested booking button, a plain core Button link destination, and simple single-element wording declared as content by a registered block. Mixed inline formatting, bindings and unsupported shapes require their own editor.
 
 = 1.15.0 =
 
