@@ -8,6 +8,12 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets a
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## Routine weekly PDF notices
+
+An administrator can select a published reference post under **Settings → ChurchWeb Connector → Routine weekly notices**. Check its editing behaviour and public listing before enabling the rule. The supported reference has one directly editable PDF File block and a written service date in its title and PDF label. Clear the reference ID to disable standing approval.
+
+When the current request authorises immediate publication, check the original PDF, prepared draft, rendered design and listing rules, then use `preview-routine-notice` and `apply-routine-notice` on the bound GeneratePress connection. Verify the public post, PDF and reader-facing listing after publication. A hold, scheduled request or draft-only task uses its own workflow.
+
 ## Public discussion
 
 **Settings → ChurchWeb Connector → Disable comments, pingbacks and trackbacks sitewide** closes new public discussion, including on posts that previously accepted comments. Published comments remain visible. This setting defaults on and remembers an administrator’s opt-out.
