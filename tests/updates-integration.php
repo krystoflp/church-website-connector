@@ -32,10 +32,11 @@ if ( 'read_back' === $phase ) {
 	file_put_contents( '/reports/github-updates.json', wp_json_encode( $report ) );
 	return;
 }
-$metadata = [ 'version' => '__FUTURE_VERSION__', 'requires' => '7.0', 'requires_php' => '8.3', 'tested' => '7.0.8', 'sha256' => hash_file( 'sha256', $zip ) ];
+$metadata = [ 'version' => '__FUTURE_VERSION__', 'requires' => '7.2', 'requires_php' => '8.3', 'tested' => '7.2', 'sha256' => hash_file( 'sha256', $zip ) ];
 if ( is_file( '/update-fixtures/candidate.json' ) ) {
 	$metadata = json_decode( file_get_contents( '/update-fixtures/candidate.json' ), true, 512, JSON_THROW_ON_ERROR );
 }
+$minimum_wordpress = $metadata['requires'];
 $release = [ 'tag_name' => 'v__FUTURE_VERSION__', 'draft' => false, 'prerelease' => false, 'published_at' => '2026-11-13T12:00:00Z', 'html_url' => U\REPOSITORY . '/releases/tag/v__FUTURE_VERSION__', 'body' => 'Synthetic future release used only in isolated testing.', 'assets' => [] ];
 foreach ( [ 'zip', 'json' ] as $extension ) { $release['assets'][] = [ 'name' => U\SLUG . '-__FUTURE_VERSION__.' . $extension, 'state' => 'uploaded', 'browser_download_url' => U\asset_url( '__FUTURE_VERSION__', $extension ) ]; }
 $release['assets'][0]['digest'] = 'sha256:' . $metadata['sha256'];
@@ -205,7 +206,7 @@ delete_site_transient( 'update_plugins' ); wp_update_plugins();
 $updates = get_site_transient( 'update_plugins' );
 updater_check( isset( $updates->response[ $plugin ] ) && $updates->response[ $plugin ]->new_version === '__FUTURE_VERSION__', 'Core update check discovers a newer published release' );
 $offer = $updates->response[ $plugin ];
-updater_check( $offer->package === U\asset_url( '__FUTURE_VERSION__', 'zip' ) && $offer->requires_php === '8.3' && $offer->requires === '7.0', 'Core receives exact package and compatibility requirements' );
+updater_check( $offer->package === U\asset_url( '__FUTURE_VERSION__', 'zip' ) && $offer->requires_php === '8.3' && $offer->requires === $minimum_wordpress, 'Core receives exact package and compatibility requirements' );
 updater_check( ! isset( $offer->autoupdate ), 'Offer does not force automatic updates' );
 updater_check( get_option( ChurchWebsiteConnector\SETTINGS ) === $settings_before && get_site_option( 'auto_update_plugins', [] ) === $auto_before, 'Update discovery preserves settings and automatic update preferences' );
 // Exercise the immediate check with real WordPress permissions, nonces and transients.
@@ -310,7 +311,7 @@ delete_transient( U\CACHE . 'latest' ); delete_transient( U\CACHE . '__FUTURE_VE
 $unsupported = (object) U\update_offer( false, [ 'UpdateURI' => U\REPOSITORY ], $plugin, [] ); $unsupported->plugin = $plugin;
 updater_check( $automatic->should_update( 'plugin', $unsupported, WP_PLUGIN_DIR ) === false, 'Updater disables automatic installation for incompatible WordPress requirements' );
 updater_check( U\verified_download( false, $offer->package, null, [] )->get_error_code() === 'church_connector_package_requirements', 'Incompatible release is also blocked before download' );
-$metadata['requires'] = '7.0';
+$metadata['requires'] = $minimum_wordpress;
 delete_transient( U\CACHE . 'latest' ); delete_transient( U\CACHE . '__FUTURE_VERSION__' );
 $tampered = true;
 $bad = apply_filters( 'upgrader_pre_download', false, $offer->package, null, [ 'plugin' => $plugin ] );

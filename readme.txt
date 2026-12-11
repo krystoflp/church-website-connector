@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
-Requires at least: 7.0
+Requires at least: 7.2
 Requires PHP: 8.3
-Stable tag: 1.17.2
+Stable tag: 1.17.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ each compatible website; no site-specific code or ZIP rebuild is needed.
 
 == Single-page cache clearing ==
 
-ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verified GeneratePress MCP connection. Supply the bound site address and one public URL. A website project’s standing authorisation covers a necessary single-page clear. WP Rocket 3.24.x checks the account’s permission. The tool preserves cached child pages and siblings. Check the public page after the clear.
+ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verified GeneratePress MCP connection. Supply the bound site address and one public URL. A website project’s standing authorisation covers a necessary single-page clear. WP Rocket 3.24.x checks the account’s permission. The tool clears the named page’s public WP Rocket files on the bound host. It preserves child pages, siblings, separately cached query variants and logged-in cache directories. It passes only the requested URL to WP Rocket’s enabled Varnish, Cloudflare and preload services. Other third-party purge hooks are skipped. With Sucuri cache synchronisation or a managed GoDaddy VIP, the tool declines the request before clearing anything. Check the public page after the clear.
 
 == Public discussion ==
 
@@ -197,7 +197,7 @@ updater. Vendor plugin updates remain managed by their own update systems.
 
 == Dependencies and compatibility ==
 
-* PHP 8.3 or newer and single-site WordPress 7.0 or newer with the Abilities API.
+* PHP 8.3 or newer and single-site WordPress 7.2 or newer with the Abilities API.
 * HTTPS Site Address and WordPress Address on the same DNS host, without custom
   ports. Different paths on that host, including subdirectory sites, are supported.
 * GeneratePress AI, an active GeneratePress One licence and GenerateBlocks 2.3 or
@@ -599,6 +599,11 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.17.3 =
+* Require WordPress 7.2 or later.
+* Prepare the single-page cache request using WP Rocket's ability schema before checking its permissions. Reject preparation errors and changes to the requested URL before purging.
+* Isolate single-page cache clearing by host and page, support encoded URLs and Nginx query settings, and decline integrations requiring wider purges.
 
 = 1.17.2 =
 * Require MCP Adapter 0.7.3 or later for connector MCP tools and initial adapter setup. Connection status continues to report adapter readiness on older running versions.
