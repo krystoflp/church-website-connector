@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.0
 Requires PHP: 8.3
-Stable tag: 1.17.1
+Stable tag: 1.17.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -598,6 +598,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.17.2 =
+* Administrators can read active and must-use plugin names, installed versions, declared minimum PHP versions, and the site's WordPress and PHP versions through church-connector/list-active-plugins on the bound GeneratePress connection.
+* MCP Adapter 0.7.3 and later can identify the connection-status and rest-capabilities tools as reads confined to the connected website.
 
 = 1.17.1 =
 * Return to draft uses a prepared query to recheck descendant pages and their publication status. The save checks the publish permission registered for the post type.

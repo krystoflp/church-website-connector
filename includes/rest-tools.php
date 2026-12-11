@@ -1095,13 +1095,37 @@ function register_abilities(): void {
         'apply-item-update' => [ 'Apply approved item metadata update', 'WRITE: applies one retained metadata preview only after approval. Rechecks user, exact website, expiry, latest item state and native REST permissions. approved=true acknowledges approval; it is not authentication or proof of human consent. No block content or publication-status changes.', 'apply', $site + [ 'preview_token' => $token, 'approved' => [ 'type' => 'boolean', 'const' => true ] ], [ 'site_url', 'preview_token', 'approved' ], false ],
         'discard-item-update' => [ 'Discard item metadata preview', 'Discards only the current account’s preview without changing the item.', 'discard', $site + [ 'preview_token' => $token ], [ 'site_url', 'preview_token' ], false ],
     ];
-    foreach ( $definitions as $name => [ $label, $description, $callback, $input, $required, $readonly ] ) {
-        wp_register_ability( 'church-connector/' . $name, [ 'label' => $label, 'description' => $description, 'category' => 'church-connector',
-            'input_schema' => [ 'type' => 'object', 'properties' => $input, 'required' => $required, 'additionalProperties' => false ],
-            'permission_callback' => __NAMESPACE__ . '\\permission', 'execute_callback' => __NAMESPACE__ . '\\' . $callback,
-            'meta' => [ 'show_in_rest' => false, 'mcp' => [ 'public' => true ], 'annotations' => [ 'readonly' => $readonly, 'destructive' => $name === 'apply-item-update', 'idempotent' => $readonly ] ],
-        ] );
-    }
+	foreach ( $definitions as $name => list( $label, $description, $callback, $input, $required, $readonly ) ) {
+		$annotations = array(
+			'readonly'    => $readonly,
+			'destructive' => 'apply-item-update' === $name,
+			'idempotent'  => $readonly,
+		);
+		if ( 'rest-capabilities' === $name ) {
+			$annotations['open_world'] = false;
+		}
+		wp_register_ability(
+			'church-connector/' . $name,
+			array(
+				'label'               => $label,
+				'description'         => $description,
+				'category'            => 'church-connector',
+				'input_schema'        => array(
+					'type'                 => 'object',
+					'properties'           => $input,
+					'required'             => $required,
+					'additionalProperties' => false,
+				),
+				'permission_callback' => __NAMESPACE__ . '\\permission',
+				'execute_callback'    => __NAMESPACE__ . '\\' . $callback,
+				'meta'                => array(
+					'show_in_rest' => false,
+					'mcp'          => array( 'public' => true ),
+					'annotations'  => $annotations,
+				),
+			)
+		);
+	}
 }
 
 add_action( 'wp_abilities_api_init', __NAMESPACE__ . '\\register_abilities' );

@@ -8,6 +8,7 @@ defined( 'ABSPATH' ) || exit;
 /** Existing MCP abilities only; never expose every future third-party ability. */
 const ABILITIES = array(
 	'church-connector/connection-status',
+	'church-connector/list-active-plugins',
 	'church-connector/used-css-status',
 	'church-connector/clear-used-css',
 	'church-connector/clear-page-cache',

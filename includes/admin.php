@@ -250,6 +250,7 @@ function register_status_ability(): void {
 				'annotations'  => array(
 					'readonly'    => true,
 					'destructive' => false,
+					'open_world'  => false,
 				),
 			),
 		)

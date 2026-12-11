@@ -69,7 +69,35 @@ add_filter('option_home', $other_site, 100);
 maintenance_check(is_wp_error($ability->execute([])), 'A moved website cannot expose the saved update record');
 remove_filter('option_home', $other_site, 100);
 maintenance_check(get_option(U\CHECK_STATUS) === $recorded && get_site_option('auto_update_plugins') === $auto, 'The native status read preserves preferences and GitHub check times');
+
+$inventory_ability = wp_get_ability( 'church-connector/list-active-plugins' );
+$inactive_file = WP_PLUGIN_DIR . '/inventory-inactive-fixture.php';
+$mu_file = WPMU_PLUGIN_DIR . '/inventory-mu-fixture.php';
+wp_mkdir_p( WPMU_PLUGIN_DIR );
+file_put_contents( $inactive_file, "<?php\n/*\nPlugin Name: Inactive Inventory Fixture\nVersion: 2.1\n*/\n" );
+file_put_contents( $mu_file, "<?php\n/*\nPlugin Name: Inventory MU Fixture\nDescription: DO-NOT-COPY-SECRET\n*/\n" );
+wp_clean_plugins_cache( false );
+$active_before = get_option( 'active_plugins' );
+try {
+	$inventory = $inventory_ability->execute( array() );
+	maintenance_check( ! is_wp_error( $inventory ) && C\bound_site() === $inventory['current_site_url'] && C\bound_site() === $inventory['bound_site_url'] && C\connection_details()['generatepress_mcp'] === $inventory['native_endpoint'], 'Native inventory returns the exact bound site and endpoint' );
+	maintenance_check( PHP_VERSION === $inventory['php_version'] && get_bloginfo( 'version' ) === $inventory['wordpress_version'], 'Inventory includes the actual PHP and WordPress versions' );
+	$plugins = array_column( $inventory['plugins'], null, 'plugin' );
+	maintenance_check( array( 'plugin' => $file, 'name' => 'ChurchWeb Connector', 'version' => C\VERSION, 'requires_php' => '8.3', 'activation' => 'active' ) === $plugins[ $file ], 'The active connector is reported with exactly the reviewed fields' );
+	maintenance_check( ! isset( $plugins['inventory-inactive-fixture.php'] ) && array( 'plugin' => 'inventory-mu-fixture.php', 'name' => 'Inventory MU Fixture', 'version' => null, 'requires_php' => null, 'activation' => 'must_use' ) === $plugins['inventory-mu-fixture.php'], 'Inventory omits inactive plugins and reports unknown must-use plugin versions' );
+	maintenance_check( ! str_contains( wp_json_encode( $inventory ), 'DO-NOT-COPY-SECRET' ), 'Inventory does not disclose other plugin headers' );
+	maintenance_check( $active_before === get_option( 'active_plugins' ) && $recorded === get_option( U\CHECK_STATUS ), 'Inventory preserves plugin activation and GitHub check times' );
+	add_filter( 'option_home', $other_site, 100 );
+	maintenance_check( is_wp_error( $inventory_ability->execute( array() ) ) && is_wp_error( C\PluginInventory\read() ), 'A moved website cannot disclose the inventory' );
+	remove_filter( 'option_home', $other_site, 100 );
+	maintenance_check( is_wp_error( $inventory_ability->execute( array( 'path' => 'other' ) ) ), 'Inventory rejects unexpected input' );
+} finally {
+	unlink( $inactive_file );
+	unlink( $mu_file );
+	wp_clean_plugins_cache( false );
+}
 wp_set_current_user(0);
+maintenance_check( is_wp_error( $inventory_ability->execute( array() ) ) && is_wp_error( C\PluginInventory\read() ), 'Native and direct inventory deny anonymous access' );
 maintenance_check(is_wp_error($ability->execute([])) && is_wp_error(C\mcp_connection_status()), 'Native and direct status deny anonymous access');
 wp_set_current_user(1);
 remove_filter('pre_http_request', $no_http, 100);
@@ -106,6 +134,8 @@ ob_start();M\activity_page();$activity=ob_get_clean();maintenance_check(str_cont
 maintenance_check( str_contains( $activity, '<td>Used CSS</td><td>clear</td>' ) && str_contains( $activity, '<td>WS Form Pro</td>' ), 'Tools screen renders the new Used CSS operation and retained integration entries' );
 maintenance_check(C\settings()===$settings&&wp_roles()->roles===$roles&&get_site_option('auto_update_plugins')===$before_updates,'Administration views do not change settings, roles or update preferences');remove_filter('pre_http_request',$network,100);
 wp_set_current_user(0);maintenance_check(is_wp_error(M\diagnostic_report())&&is_wp_error(M\recent_changes())&&M\site_health(['keep'=>true])===['keep'=>true],'Anonymous access is denied, including Site Health');
-$editor=wp_insert_user(['user_login'=>'maintenance-editor','user_pass'=>'local-fixture-only','role'=>'editor']);wp_set_current_user($editor);maintenance_check(is_wp_error($ability->execute([])) && is_wp_error(C\mcp_connection_status()), 'Native and direct status deny editors');maintenance_check(is_wp_error(M\diagnostic_report())&&is_wp_error(M\recent_changes()),'Non-administrator cannot read diagnostics or activity');wp_set_current_user(1);
+$editor=wp_insert_user(['user_login'=>'maintenance-editor','user_pass'=>'local-fixture-only','role'=>'editor']);wp_set_current_user($editor);maintenance_check(is_wp_error($ability->execute([])) && is_wp_error(C\mcp_connection_status()), 'Native and direct status deny editors');maintenance_check(is_wp_error(M\diagnostic_report())&&is_wp_error(M\recent_changes()),'Non-administrator cannot read diagnostics or activity');
+maintenance_check( is_wp_error( $inventory_ability->execute( array() ) ) && is_wp_error( C\PluginInventory\read() ), 'Native and direct inventory deny editors' );
+wp_set_current_user(1);
 foreach($old as $key=>$value){if($value===false){delete_option($key);}else{update_option($key,$value,false);}}if($stored_update===false){delete_option(U\CHECK_STATUS);}else{update_option(U\CHECK_STATUS,$stored_update,false);}
 file_put_contents('/reports/maintenance.json',wp_json_encode(['checks'=>$checks,'php'=>PHP_VERSION,'wordpress'=>$GLOBALS['wp_version'],'first_install_preferences'=>true,'later_choices_preserved'=>true,'diagnostics_allowlist'=>true,'admin_permissions'=>true,'read_only_views'=>true,'bounded_existing_history'=>true]));echo 'MAINTENANCE CHECKS PASSED '.$checks;
