@@ -10,6 +10,7 @@ use ChurchWebsiteConnector\PageBody;
 use ChurchWebsiteConnector\PostDetails;
 use ChurchWebsiteConnector\PostFiles;
 use ChurchWebsiteConnector\RestTools;
+use ChurchWebsiteConnector\RoutineNotices;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -87,7 +88,12 @@ function get_post_workflow( $input ): array|\WP_Error {
 	if ( is_wp_error( $checked ) ) {
 		return $checked;
 	}
-	return review_post( $input['id'] );
+	$result = review_post( $input['id'] );
+	$policy = get_option( RoutineNotices\OPTION, array() );
+	if ( ! is_wp_error( $result ) && ! empty( $policy['id'] ) && Connector\identity_fingerprint( Connector\current_identity() ) === ( $policy['site'] ?? null ) ) {
+		$result['routine_notice_reference_id'] = $policy['id'];
+	}
+	return $result;
 }
 
 function review_post( int $id ): array|\WP_Error {
@@ -236,6 +242,9 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 		);
 	}
 
+	if ( 'routine_notice' === $operation ) {
+		return RoutineNotices\plan( $state, $input );
+	}
 	if ( 'publish' !== $operation ) {
 		return RestTools\error( 'post_operation', 'This post operation is outside the fixed allowlist.' );
 	}
@@ -474,6 +483,9 @@ function prepare_review( string $operation, array $state, array $parameters, ?ar
 			? ' Show the complete saved wording and any saved excerpt in readable form, together with the publication details, before asking for approval.'
 			: ' Give the user the signed-in WordPress preview link to check the complete draft, including embedded or shared content. Show any supplied excerpt. Use the editor link to check the saved excerpt or if the preview is unavailable. Ask for approval of that review.';
 	}
+	if ( 'routine_notice' === $operation ) {
+		$message = 'Compare the saved design, rendered draft and listing rules with the reference. Recheck the current request for immediate publication before applying the site’s standing approval.';
+	}
 	if ( null !== $comparison ) {
 		$plan['review']['body_comparison'] = $comparison;
 	}
@@ -538,6 +550,10 @@ function date_review_fields( array $state ): array {
 }
 
 function refresh_review( string $operation, array $state, array $saved, string $explanation = '' ): \WP_Error {
+	if ( 'routine_notice' === $operation ) {
+		RestTools\consume_preview( $saved );
+		return RestTools\error( 'stale', 'Repeat the design, file and request checks before preparing another notice preview.', 409 );
+	}
 	$error = RestTools\error( 'stale', 'The post or its reviewed files changed after preview.', 409 );
 	if ( in_array( $operation, PostDetails\OPERATIONS, true ) ) {
 		RestTools\consume_preview( $saved );
@@ -564,6 +580,36 @@ function refresh_review( string $operation, array $state, array $saved, string $
 
 function apply_edit( $input ): array|\WP_Error {
 	return apply( $input, 'approved', array( 'replace_pdf', 'set_draft_date', ...PostDetails\OPERATIONS ) );
+}
+
+/**
+ * Stage only the notice-specific operation.
+ *
+ * @param array $input Current draft and request details.
+ */
+function preview_routine_notice( $input ): array|\WP_Error {
+	return preview( 'routine_notice', $input, array( 'service_date', 'attachment_id', 'pdf_sha256', 'design_verified', 'request_timing' ) );
+}
+
+/**
+ * Serialise matching publications and use the existing owner-bound preview and conditional save.
+ *
+ * @param array $input Owner-bound token and current authorisation.
+ */
+function apply_routine_notice( $input ): array|\WP_Error {
+	$permission = permission();
+	if ( is_wp_error( $permission ) ) {
+		return $permission;
+	}
+	$lock = RestTools\lock_item( 'routine_notice', 1 );
+	if ( is_wp_error( $lock ) ) {
+		return $lock;
+	}
+	try {
+		return apply( $input, 'request_still_authorises_publication', array( 'routine_notice' ) );
+	} finally {
+		RestTools\conditional_delete( $lock[0], $lock[1] );
+	}
 }
 
 function apply_publish( $input ): array|\WP_Error {
@@ -598,7 +644,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 	try {
 		// Capture related rows before checking the approval, so an edit after that check cannot become the baseline.
 		$related_fields    = array();
-		$related_condition = in_array( $operation, array( 'set_draft_date', 'unpublish', ...PostDetails\OPERATIONS ), true ) ? RestTools\related_write_condition( $id, $kind, $related_fields ) : null;
+		$related_condition = in_array( $operation, array( 'set_draft_date', 'unpublish', 'routine_notice', ...PostDetails\OPERATIONS ), true ) ? RestTools\related_write_condition( $id, $kind, $related_fields ) : null;
 		if ( '' === $related_condition ) {
 			return RestTools\error( 'update_unverified', 'The item’s related fields could not be verified before saving the edit.', 503 );
 		}
@@ -677,7 +723,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 				'message'           => 'WordPress wrote the status change but the final state could not be verified. Inspect the saved item before attempting another change.',
 			);
 		}
-		if ( in_array( $operation, array( 'edit_block_field', 'replace_page_body' ), true ) && $conditional_write && is_wp_error( $review ) ) {
+		if ( in_array( $operation, array( 'edit_block_field', 'replace_page_body', 'routine_notice' ), true ) && $conditional_write && is_wp_error( $review ) ) {
 			RestTools\audit( $saved, 'saved_needs_review' );
 			return array(
 				'site_url' => Connector\bound_site(),
@@ -806,6 +852,14 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	$veto          = static function ( $sql ) use ( $id, $post, $expected, $plan, $related_condition, $request, $unpublish, $actor, &$conditional_write, &$blocked, &$conflict ) {
 		if ( ! str_starts_with( ltrim( $sql ), 'UPDATE ' ) || ! RestTools\is_post_update_query( $id ) || ( null !== $related_condition && ! RestTools\is_rest_metadata_write( $request ) ) ) {
 			return $sql;
+		}
+		if ( isset( $plan['notice_guard'] ) ) {
+			$notice_condition = RoutineNotices\storage_condition( $plan['notice_guard'], $id );
+			if ( '' === $notice_condition || ! RoutineNotices\still_current( $plan, $id, $actor ) ) {
+				$conflict = true;
+			} else {
+				$related_condition .= $notice_condition;
+			}
 		}
 		if ( $conflict || ! file_dependencies_match( $plan, $expected['post_content'] ) || ( isset( $plan['preserve_event'] ) && wp_next_scheduled( 'publish_future_post', array( $id ) ) !== $plan['preserve_event'] ) ) {
 			$conflict = true;
@@ -1023,6 +1077,30 @@ function register_abilities(): void {
 			'Apply only the approved live page body replacement from a draft, saved block field edit (immediately visible on a published item), draft block edit, whole flyer, flyer poster correction, Details block creation, summary edit, PDF replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved item and any indicated review_required details before any correction. Do not repeat the edit.',
 			'apply_edit',
 			$apply + array( 'approved' => $approve ),
+		),
+		'preview-routine-notice'  => array(
+			'Review a routine weekly PDF notice',
+			'For a site with a saved notice reference and standing approval, verify the reference, saved draft, rendered design and listing rule. Pass the current request timing, printed service date (YYYY-MM-DD), Media Library ID and SHA-256 of the supplied original.',
+			'preview_routine_notice',
+			$state + array(
+				'service_date'    => array(
+					'type'   => 'string',
+					'format' => 'date',
+				),
+				'attachment_id'   => $id,
+				'pdf_sha256'      => $token,
+				'design_verified' => array( 'type' => 'boolean' ),
+				'request_timing'  => array(
+					'type' => 'string',
+					'enum' => array( 'publish_now', 'hold', 'schedule', 'draft_only' ),
+				),
+			),
+		),
+		'apply-routine-notice'    => array(
+			'Publish a verified routine notice under standing approval',
+			'PUBLISH the exact verified weekly PDF notice. Re-read the current request and confirm its immediate-publication authority still applies. Check the public listing and original PDF afterwards.',
+			'apply_routine_notice',
+			$apply + array( 'request_still_authorises_publication' => $approve ),
 		),
 		'preview-draft-publish'   => array(
 			'Preview immediate public publication of a draft',

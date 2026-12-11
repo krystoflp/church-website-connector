@@ -502,6 +502,7 @@ function admin_page(): void {
 	if ( $status['used_css']['current_user_can_clear'] ) {
 		echo '<p><a class="button" href="' . esc_url( admin_url( 'tools.php?page=church-connector-used-css' ) ) . '">Open Used CSS tool</a></p>';
 	}
+	RoutineNotices\render_settings();
 	Maintenance\render_diagnostics();
 	echo '<p>Used CSS support in this release: WP Rocket 3.24.x. Later versions pause clearing until a compatible plugin update is installed. No content or cache is changed by opening this page.</p></div>';
 }

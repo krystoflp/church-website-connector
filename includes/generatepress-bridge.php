@@ -24,6 +24,8 @@ const ABILITIES = array(
 	'church-connector/preview-pdf-replacement',
 	'church-connector/preview-draft-date',
 	'church-connector/apply-post-edit',
+	'church-connector/preview-routine-notice',
+	'church-connector/apply-routine-notice',
 	'church-connector/preview-draft-publish',
 	'church-connector/apply-draft-publish',
 	'church-connector/search-media-library',
