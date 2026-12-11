@@ -1,6 +1,6 @@
 <?php
 /** Runs only inside isolated WordPress, with local HTTP fixtures and a synthetic future ZIP. */
-define( 'DOING_CRON', true );
+define( 'DOING_CRON', 'mcp_checks' !== '__UPGRADE_PHASE__' );
 require_once '/wordpress/wp-load.php';
 require_once ABSPATH . 'wp-admin/includes/plugin.php';
 require_once ABSPATH . 'wp-admin/includes/template.php';
@@ -54,12 +54,83 @@ $mock = static function( $pre, $args, $url ) use ( &$tampered, &$requests, $rele
 };
 add_filter( 'pre_http_request', $mock, 10, 3 );
 delete_transient( U\CACHE . 'latest' ); delete_transient( U\CACHE . '__FUTURE_VERSION__' );
+// Earlier integration cases can leave the optional bridge disabled. This installation
+// scenario exercises an administrator who has enabled it on the bound fixture site.
+if ( 'install' === $phase && function_exists( 'ChurchWebsiteConnector\UpdateTools\install' ) ) {
+	$bridge_settings = ChurchWebsiteConnector\settings();
+	$bridge_settings['generatepress_bridge'] = true;
+	update_option( ChurchWebsiteConnector\SETTINGS, $bridge_settings );
+}
 $settings_before = get_option( ChurchWebsiteConnector\SETTINGS );
 $roles_before = wp_roles()->roles;
 $grants_before = get_option( ChurchWebsiteConnector\UsedCss\GRANTEE );
 $auto_before = get_site_option( 'auto_update_plugins', [] );
 $active_before = get_option( 'active_plugins' );
 $plugin = 'church-website-connector/church-website-connector.php';
+if ( 'mcp_checks' === $phase ) {
+	$site = ChurchWebsiteConnector\bound_site();
+	$input = array( 'site_url' => $site );
+	$selected = $input + array( 'version' => '__FUTURE_VERSION__' );
+	$settings = $settings_before;
+	$settings['generatepress_bridge'] = true;
+	update_option( ChurchWebsiteConnector\SETTINGS, $settings );
+	$provider = new class() {};
+	class_alias( get_class( $provider ), 'GeneratePress_AI_MCP' );
+	class_alias( get_class( $provider ), 'GeneratePress_AI_OAuth' );
+	define( 'GENERATEPRESS_AI_VERSION', '1.0.0' );
+	$check = wp_get_ability( 'church-connector/check-connector-update' );
+	$install = wp_get_ability( 'church-connector/install-connector-update' );
+	$ids = apply_filters( 'generatepress_ai_mcp_ability_ids', array() );
+	updater_check( $check && $install && in_array( $check->get_name(), $ids, true ) && in_array( $install->get_name(), $ids, true ), 'Both native tools are discovered through the GeneratePress allowlist' );
+	wp_set_current_user( 0 );
+	updater_check( is_wp_error( $check->execute( $input ) ) && is_wp_error( $install->execute( $selected ) ), 'Signed-out account cannot check or install' );
+	$editor = wp_insert_user( array( 'user_login' => 'connector-mcp-update-editor', 'role' => 'editor', 'user_pass' => 'test-only' ) );
+	wp_set_current_user( $editor );
+	updater_check( is_wp_error( $check->execute( $input ) ) && is_wp_error( $install->execute( $selected ) ), 'Editor cannot check or install' );
+	wp_get_current_user()->add_cap( 'manage_options' );
+	updater_check( is_wp_error( $check->execute( $input ) ) && is_wp_error( $install->execute( $selected ) ), 'Manage options alone does not authorise either action' );
+	wp_set_current_user( 1 );
+	$wrong = array( 'site_url' => 'https://other.example' );
+	updater_check( is_wp_error( $check->execute( $wrong ) ) && is_wp_error( $install->execute( $wrong + array( 'version' => '__FUTURE_VERSION__' ) ) ), 'Both tools reject the wrong bound site' );
+	updater_check( is_wp_error( $install->execute( $input ) ) && is_wp_error( $check->execute( $selected ) ) && is_wp_error( $install->execute( $selected + array( 'package' => '/tmp/example.zip' ) ) ), 'Check cannot request installation and installer takes only the exact site and version' );
+	updater_check( empty( $requests ), 'Denied operations do not contact GitHub' );
+	$settings['generatepress_bridge'] = false;
+	update_option( ChurchWebsiteConnector\SETTINGS, $settings );
+	updater_check( is_wp_error( $check->execute( $input ) ) && is_wp_error( $install->execute( $selected ) ), 'Disabling the bridge invalidates already discovered tools' );
+	$settings['generatepress_bridge'] = true;
+	update_option( ChurchWebsiteConnector\SETTINGS, $settings );
+	$updates = (object) array( 'last_checked' => 123, 'response' => array( 'other/keep.php' => (object) array( 'new_version' => '2.0.0' ) ) );
+	set_site_transient( 'update_plugins', $updates );
+	$first = $check->execute( $input );
+	$second = $check->execute( $input );
+	updater_check( $first === $second && 'available' === $first['status'] && '__CURRENT_VERSION__' === $first['installed_version'] && '__FUTURE_VERSION__' === $first['version'] && $site === $first['site_url'], 'Check returns the exact website, installed version and fresh release' );
+	updater_check( 2 === count( array_keys( $requests, U\API . 'latest', true ) ) && ! in_array( U\asset_url( '__FUTURE_VERSION__', 'zip' ), $requests, true ), 'Two manual checks bypass the cache and never download a ZIP' );
+	$stored = get_site_transient( 'update_plugins' );
+	updater_check( 123 === $stored->last_checked && '2.0.0' === $stored->response['other/keep.php']->new_version && $auto_before === get_site_option( 'auto_update_plugins', array() ), 'Check preserves other offers, schedule and the persistent preference' );
+	$wrong_version = $install->execute( $input + array( 'version' => '__CURRENT_VERSION__' ) );
+	updater_check( is_wp_error( $wrong_version ) && 'church_connector_update_changed' === $wrong_version->get_error_code(), 'A changed or unselected release is not installed' );
+	WP_Upgrader::create_lock( 'auto_updater' );
+	$busy = $install->execute( $selected );
+	WP_Upgrader::release_lock( 'auto_updater' );
+	updater_check( is_wp_error( $busy ) && 'church_connector_update_busy' === $busy->get_error_code(), 'Concurrent automatic update holds the native lock' );
+	$offline = static fn() => new WP_Error( 'fixture_offline', 'GitHub unavailable in fixture.' );
+	add_filter( 'pre_http_request', $offline, 20 );
+	$stale = $install->execute( $selected );
+	remove_filter( 'pre_http_request', $offline, 20 );
+	updater_check( is_wp_error( $stale ) && 'church_connector_release_unavailable' === $stale->get_error_code(), 'Installation requires a successful fresh GitHub response even with a cached offer' );
+	$required_php = $metadata['requires_php'];
+	$metadata['requires_php'] = '99.0';
+	$blocked = $install->execute( $selected );
+	updater_check( 'incompatible' === $blocked['status'] && ! in_array( U\asset_url( '__FUTURE_VERSION__', 'zip' ), $requests, true ), 'Incompatible release cannot start a package download' );
+	$metadata['requires_php'] = $required_php;
+	$tampered = true;
+	$damaged = $install->execute( $selected );
+	updater_check( is_wp_error( $damaged ) && 'church_connector_package_integrity' === $damaged->get_error_code(), 'The MCP install rejects a mismatched ZIP checksum through the real WordPress upgrader' );
+	updater_check( '__CURRENT_VERSION__' === get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin, false, false )['Version'] && is_plugin_active( $plugin ), 'All checks and refusals preserve installed files and activation' );
+	update_option( ChurchWebsiteConnector\SETTINGS, $settings_before );
+	file_put_contents( '/reports/connector-update-tools.json', wp_json_encode( array( 'checks' => $checks ) ) );
+	return;
+}
 if ( 'reject_header' === $phase ) {
 	delete_site_transient( 'update_plugins' );
 	wp_update_plugins();
@@ -331,10 +402,23 @@ $filtered = apply_filters( 'upgrader_pre_download', false, $mirror, null, array(
 remove_filter( 'upgrader_pre_download', $late_mirror, 98 );
 updater_check( is_wp_error( $filtered ) && 'church_connector_package_integrity' === $filtered->get_error_code(), 'A later-priority download manager still passes through the final checksum check' );
 wp_delete_file( $bad_mirror );
-$skin = new Automatic_Upgrader_Skin();
-$upgrader = new Plugin_Upgrader( $skin );
-$result = $upgrader->upgrade( $plugin, [ 'clear_update_cache' => false ] );
-updater_check( $result === true, 'Native WordPress upgrader installs the verified synthetic update' );
+$expected_preferences = get_site_option( 'auto_update_plugins', array() );
+if ( function_exists( 'ChurchWebsiteConnector\UpdateTools\install' ) ) {
+	$install = wp_get_ability( 'church-connector/install-connector-update' );
+	$selected = array( 'site_url' => ChurchWebsiteConnector\bound_site(), 'version' => '__FUTURE_VERSION__' );
+	// Exercise the administrator action outside cron with scheduled auto-updates disabled.
+	add_filter( 'wp_doing_cron', '__return_false' );
+	$expected_preferences = array( 'another/plugin.php' );
+	update_site_option( 'auto_update_plugins', $expected_preferences );
+	$result = $install->execute( $selected );
+	updater_check( ! is_wp_error( $result ) && 'installed' === $result['status'] && '__FUTURE_VERSION__' === $result['installed_version'], 'MCP installs the selected stable release with the native upgrader' . ( is_wp_error( $result ) ? ': ' . $result->get_error_message() : '' ) );
+	updater_check( $expected_preferences === get_site_option( 'auto_update_plugins' ), 'Immediate installation preserves disabled scheduling and other plugin preferences' );
+	remove_filter( 'wp_doing_cron', '__return_false' );
+} else {
+	// The real previous release uses its existing WordPress updater to acquire the MCP tools.
+	$upgrader = new Plugin_Upgrader( new Automatic_Upgrader_Skin() );
+	updater_check( true === $upgrader->upgrade( $plugin, array( 'clear_update_cache' => false ) ), 'Native WordPress upgrader installs the verified candidate' );
+}
 updater_check( ! is_file( WP_PLUGIN_DIR . '/generatepress-ai/generatepress-ai.php' ), 'Unattended connector upgrade never installs GeneratePress AI' );
 updater_check( get_option( 'church_connector_generatepress_setup', false ) === false && get_option( 'church_connector_generatepress_pair', false ) === false, 'Unattended upgrade creates no installer job or licence authorisation' );
 updater_check( ! in_array( 'generatepress-ai/generatepress-ai.php', (array) get_site_option( 'auto_update_plugins', [] ), true ), 'Unattended upgrade does not opt an absent GeneratePress AI installation into updates' );
@@ -343,7 +427,7 @@ updater_check( get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin )['Version'] === '
 updater_check( get_option( ChurchWebsiteConnector\SETTINGS ) === $settings_before, 'Native upgrade preserves saved connection and feature choices' );
 updater_check( wp_roles()->roles === $roles_before && get_option( ChurchWebsiteConnector\UsedCss\GRANTEE ) === $grants_before, 'Native upgrade preserves roles and recorded grants' );
 updater_check( get_option( 'active_plugins' ) === $active_before, 'Native upgrade preserves active plugin list' );
-updater_check( in_array( $plugin, (array) get_site_option( 'auto_update_plugins', [] ), true ), 'Native upgrade preserves administrator auto-update opt-in' );
+updater_check( $expected_preferences === get_site_option( 'auto_update_plugins', array() ), 'Native upgrade preserves the original administrator and other plugin preferences' );
 update_site_option( 'auto_update_plugins', $auto_before );
 remove_filter( 'pre_http_request', $mock, 10 );
 file_put_contents( '/reports/github-updates.json', wp_json_encode( [ 'checks' => $checks, 'source' => U\REPOSITORY, 'synthetic_future_version' => '__FUTURE_VERSION__', 'native_core_discovery' => true, 'native_auto_update_control_without_release_data' => true, 'existing_policy_and_preferences_preserved' => true, 'cached_settings_load' => true, 'installed_version_badge' => true, 'immediate_check' => true, 'immediate_check_only' => true, 'result_notice_at_top' => true, 'all_result_notice_types_verified' => true, 'immediate_failure_preserves_offers' => true, 'native_upgrade_completed' => true, 'tampered_package_rejected' => true, 'settings_and_grants_preserved' => true, 'administrator_opt_in_respected' => true, 'live_websites_contacted' => false ] ) );

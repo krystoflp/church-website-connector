@@ -12,6 +12,12 @@ Rocket product. Vendor plugins and commercial licences are separate.
 
 **Settings → ChurchWeb Connector → Disable comments, pingbacks and trackbacks sitewide** closes new public discussion, including on posts that previously accepted comments. Published comments remain visible. This setting defaults on and remembers an administrator’s opt-out.
 
+## Administrator update tools
+
+On each verified GeneratePress MCP connection, call `church-connector/check-connector-update` with the exact bound `site_url` to check GitHub immediately. This refreshes only the Connector’s update offer. To install an available version, call `church-connector/install-connector-update` with the same site address and the exact `version` selected by the administrator. The tool rechecks the release, uses WordPress’s plugin updater and verifies the installed version. The automatic-update preference is preserved. Read connection status again in a fresh request after installation.
+
+Both tools require a signed-in administrator with plugin update permission. Each site needs Connector 1.18.0 or later for these tools to be available.
+
 ## Single-page cache clearing
 
 ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verified GeneratePress MCP connection. Supply the bound site address and one public URL. A website project’s standing authorisation covers a necessary single-page clear. WP Rocket 3.24.x checks the account’s permission. The tool clears the named page’s public WP Rocket files on the bound host. It preserves child pages, siblings, separately cached query variants and logged-in cache directories. It passes only the requested URL to WP Rocket’s enabled Varnish, Cloudflare and preload services. Other third-party purge hooks are skipped. With Sucuri cache synchronisation or a managed GoDaddy VIP, the tool declines the request before clearing anything. Check the public page after the clear.
