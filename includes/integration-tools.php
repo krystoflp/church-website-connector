@@ -44,14 +44,35 @@ function definition( string $provider ): array {
     };
 }
 function status( string $provider ): array {
-    $d = definition( $provider );
-    $version = isset( $d['constant'] ) && defined( $d['constant'] ) ? (string) constant( $d['constant'] ) : '';
-    $compatible = $version !== '' && version_compare( $version, $d['minimum'], '>=' ) && version_compare( $version, $d['before'], '<' );
-    if ( $compatible ) { foreach ( $d['interfaces'] as $interface ) { if ( ! is_callable( $interface ) ) { $compatible = false; break; } } }
-    if ( $provider === 'rank-math' && is_callable( '\\RankMath\\Helper::is_invalid_registration' ) && \RankMath\Helper::is_invalid_registration() ) { $compatible = false; }
-    if ( $provider === 'ws-form' && ( ! defined( 'WS_FORM_EDITION' ) || WS_FORM_EDITION !== 'pro' ) ) { $compatible = false; }
-    return [ 'integration' => $provider, 'label' => $d['label'] ?? $provider, 'enabled' => isset( FLAGS[ $provider ] ) && \ChurchWebsiteConnector\feature_enabled( FLAGS[ $provider ] ), 'installed_version' => $version ?: null,
-        'compatible' => $compatible, 'supported_versions' => '>=' . ( $d['minimum'] ?? '?' ) . ' <' . ( $d['before'] ?? '?' ), 'tested_version' => $d['tested'] ?? null ];
+	$definition = definition( $provider );
+	$version    = isset( $definition['constant'] ) && defined( $definition['constant'] ) ? (string) constant( $definition['constant'] ) : '';
+	$minimum    = $definition['minimum'] ?? null;
+	$before     = $definition['before'] ?? null;
+	$compatible = '' !== $version && null !== $minimum && version_compare( $version, $minimum, '>=' )
+		&& ( null === $before || version_compare( $version, $before, '<' ) );
+	if ( $compatible ) {
+		foreach ( $definition['interfaces'] as $interface ) {
+			if ( ! is_callable( $interface ) ) {
+				$compatible = false;
+				break;
+			}
+		}
+	}
+	if ( 'rank-math' === $provider && is_callable( '\\RankMath\\Helper::is_invalid_registration' ) && \RankMath\Helper::is_invalid_registration() ) {
+		$compatible = false;
+	}
+	if ( 'ws-form' === $provider && ( ! defined( 'WS_FORM_EDITION' ) || 'pro' !== WS_FORM_EDITION ) ) {
+		$compatible = false;
+	}
+	return array(
+		'integration'        => $provider,
+		'label'              => $definition['label'] ?? $provider,
+		'enabled'            => isset( FLAGS[ $provider ] ) && \ChurchWebsiteConnector\feature_enabled( FLAGS[ $provider ] ),
+		'installed_version'  => '' !== $version ? $version : null,
+		'compatible'         => $compatible,
+		'supported_versions' => '>=' . ( $minimum ?? '?' ) . ( null === $before ? '' : ' <' . $before ),
+		'tested_version'     => $definition['tested'] ?? null,
+	);
 }
 function ready( string $provider ) {
     if ( ! isset( FLAGS[ $provider ] ) ) { return error( 'provider', 'Choose one of the four documented integrations.' ); }

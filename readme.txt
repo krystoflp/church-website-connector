@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.3
-Stable tag: 1.18.0
+Stable tag: 1.18.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -246,7 +246,7 @@ Supported and locally tested native plugins:
 * Rank Math >=1.0.282 <1.1; tested Free 1.0.282. Page/post SEO, focus keywords,
   robots and social fields; selected general, titles and sitemap settings. Finish
   native setup (including its normal free-account skip option if preferred).
-* Code Snippets >=4.1.0 <4.2; tested Free 4.1.0. List/read, create inactive, edit,
+* Code Snippets 4.2.0 or later. Tested with Free 4.2.0. List/read, create inactive, edit,
   activate, deactivate and move site snippets to Trash. Locked/trashed/network
   snippets and permanent deletion are excluded. PHP syntax is checked during
   preview; native validation during apply can execute code. Activation and edits
@@ -605,6 +605,9 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.18.1 =
+* Support Code Snippets 4.2.0 and later with the existing native interface and permission checks.
 
 = 1.18.0 =
 * Allow administrators to check GitHub immediately through MCP and explicitly install the selected stable Connector version through the native WordPress updater.
