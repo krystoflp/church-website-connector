@@ -6,6 +6,7 @@ namespace ChurchWebsiteConnector\PostTools;
 
 use ChurchWebsiteConnector as Connector;
 use ChurchWebsiteConnector\Editorial;
+use ChurchWebsiteConnector\PageBody;
 use ChurchWebsiteConnector\PostDetails;
 use ChurchWebsiteConnector\PostFiles;
 use ChurchWebsiteConnector\RestTools;
@@ -463,6 +464,9 @@ function prepare_review( string $operation, array $state, array $parameters, ?ar
 		return $saved;
 	}
 	$message = 'Preview only. Review the exact change with the user before applying. A new preview replaces your previous post or metadata preview.';
+	if ( 'replace_page_body' === $operation ) {
+		$message .= ' Applying this preview replaces the complete live page body. Show the destination URL, source draft and body changes before asking for approval.';
+	}
 	if ( $publication ) {
 		$plan['review']['wording_review'] = publication_wording( $state['post'] );
 
@@ -634,10 +638,23 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 		if ( ! RestTools\consume_preview( $saved ) ) {
 			return RestTools\error( 'token', 'The preview was replaced, discarded or used.', 409 );
 		}
-		if ( $unpublish && ( get_current_user_id() !== $saved['owner'] || ! RestTools\preview_site_matches( $saved ) ) ) {
+		if ( ( $unpublish || isset( $plan['source_page'] ) ) && ( get_current_user_id() !== $saved['owner'] || ! RestTools\preview_site_matches( $saved ) ) ) {
 			return RestTools\error( 'site', 'The site or signed-in account changed during approval. Prepare a fresh preview.', 403 );
 		}
 
+		if ( isset( $plan['source_page'] ) ) {
+			$source_condition = PageBody\source_condition( $plan );
+			if ( '' === $source_condition ) {
+				return RestTools\error( 'stale', 'The draft settings changed. Review both pages again.', 409 );
+			}
+			$related_condition .= $source_condition;
+			$revision           = PageBody\recovery_revision( $state['post'] );
+			if ( is_wp_error( $revision ) ) {
+				return $revision;
+			}
+			$plan['recovery_revision_id'] = $revision;
+			$plan['site_identity']        = $saved['site'];
+		}
 		$conditional_write = false;
 		try {
 			$review = commit( $state['post'], $plan, $editorial, $related_condition, $conditional_write );
@@ -660,7 +677,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 				'message'           => 'WordPress wrote the status change but the final state could not be verified. Inspect the saved item before attempting another change.',
 			);
 		}
-		if ( 'edit_block_field' === $operation && $conditional_write && is_wp_error( $review ) ) {
+		if ( in_array( $operation, array( 'edit_block_field', 'replace_page_body' ), true ) && $conditional_write && is_wp_error( $review ) ) {
 			RestTools\audit( $saved, 'saved_needs_review' );
 			return array(
 				'site_url' => Connector\bound_site(),
@@ -671,7 +688,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 				'saved'    => true,
 				'verified' => false,
 				'message'  => 'WordPress wrote the edit but the saved item could not be verified. Read its blocks before any further edit.',
-			);
+			) + array_intersect_key( $plan, array( 'recovery_revision_id' => true ) );
 		}
 		if ( 'edit_draft_blocks' === $operation && $conditional_write ) {
 			$verified = ! is_wp_error( $review );
@@ -757,7 +774,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	$request->set_body_params( $plan['body'] );
 	$unpublish = $plan['unpublish_context'] ?? null;
 	$actor     = get_current_user_id();
-	if ( null !== $unpublish ) {
+	if ( null !== $unpublish || isset( $plan['source_page'] ) ) {
 		$request->set_query_params( array( '_fields' => 'id,status' ) );
 	}
 
@@ -791,6 +808,13 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 			return $sql;
 		}
 		if ( $conflict || ! file_dependencies_match( $plan, $expected['post_content'] ) || ( isset( $plan['preserve_event'] ) && wp_next_scheduled( 'publish_future_post', array( $id ) ) !== $plan['preserve_event'] ) ) {
+			$conflict = true;
+			$blocked  = true;
+			return '';
+		}
+		if ( isset( $plan['source_page'] ) && ( get_current_user_id() !== $actor || true !== permission() || Connector\current_identity() !== $plan['site_identity']
+			|| ! current_user_can( 'edit_post', $id ) || ! current_user_can( 'edit_post', $plan['source_page']->ID ) || ! PageBody\can_publish()
+			|| ! PageBody\revision_matches( $plan['recovery_revision_id'], $post ) ) ) {
 			$conflict = true;
 			$blocked  = true;
 			return '';
@@ -846,9 +870,8 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	}
 	add_filter( 'wp_insert_post_data', $preserve_blocks, PHP_INT_MAX, 2 );
 	add_action( 'pre_post_update', $verify, PHP_INT_MAX, 2 );
-	if ( null !== $unpublish ) {
-		// A status-only save may create a revision for previously imported wording.
-		// Keep its existing history even when the site limits revisions on normal edits.
+	if ( null !== $unpublish || isset( $plan['source_page'] ) ) {
+		// Keep the withdrawal history or the pre-transfer recovery revision during this save.
 		$keep_revisions = static function ( $revisions, $post_id ) use ( $id, &$conditional_write ) {
 			return $conditional_write && $id === $post_id ? array() : $revisions;
 		};
@@ -857,7 +880,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	try {
 		$response = rest_do_request( $request );
 	} finally {
-		if ( null !== $unpublish ) {
+		if ( isset( $keep_revisions ) ) {
 			remove_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_revisions, PHP_INT_MAX );
 		}
 		remove_filter( $prepare_hook, $prepare, PHP_INT_MAX );
@@ -894,6 +917,16 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		}
 		return RestTools\error( 'post_read_back', 'A reviewed file or synced pattern changed during the save. Inspect the post and its publication status before retrying.', 409 );
 	}
+	if ( isset( $plan['source_page'] ) ) {
+		$source = snapshot( $plan['source_page']->ID, 'page' );
+		$change = $plan['review']['change'];
+		if ( is_wp_error( $source ) || $change['source']['state_hash'] !== $source['review']['state_hash']
+			|| get_page_template_slug( $source['post'] ) !== $change['source_template']
+			|| get_page_template_slug( $id ) !== $change['destination_template'] || get_permalink( $id ) !== $change['public_url']
+			|| ! PageBody\revision_matches( $plan['recovery_revision_id'], $post ) ) {
+			return RestTools\error( 'post_read_back', 'Inspect both pages and the recovery revision before another edit.', 409 );
+		}
+	}
 	if ( isset( $plan['related_fields'] ) && $after['related_fields'] !== $plan['related_fields'] ) {
 		return RestTools\error( 'post_read_back', 'The reviewed categories, tags or featured image changed during saving. Inspect the draft.', 409 );
 	}
@@ -913,7 +946,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		'site_url' => Connector\bound_site(),
 		'post'     => $after['review'],
 		'verified' => true,
-	) + ( isset( $plan['poster'] ) ? array( 'saved' => true ) : array() )
+	) + array_intersect_key( $plan, array( 'recovery_revision_id' => true ) ) + ( isset( $source ) ? array( 'source' => $source['review'] ) : array() ) + ( isset( $plan['poster'] ) || isset( $source ) ? array( 'saved' => true ) : array() )
 		+ ( null === $unpublish ? array() : array(
 			'saved'             => true,
 			'former_public_url' => $unpublish['public_url'],
@@ -986,8 +1019,8 @@ function register_abilities(): void {
 			),
 		),
 		'apply-post-edit'         => array(
-			'Apply a confirmed block field, draft block, flyer, Details, PDF or draft date edit',
-			'Apply only the approved saved block field edit (immediately visible on a published item), draft block edit, whole flyer, flyer poster correction, Details block creation, summary edit, PDF replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved item and any indicated review_required details before any correction. Do not repeat the edit.',
+			'Apply a confirmed page body, block, flyer, Details, PDF or draft date edit',
+			'Apply only the approved live page body replacement from a draft, saved block field edit (immediately visible on a published item), draft block edit, whole flyer, flyer poster correction, Details block creation, summary edit, PDF replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved item and any indicated review_required details before any correction. Do not repeat the edit.',
 			'apply_edit',
 			$apply + array( 'approved' => $approve ),
 		),

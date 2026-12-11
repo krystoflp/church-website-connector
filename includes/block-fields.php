@@ -30,11 +30,7 @@ function valid_value( mixed $value, string $format ): bool {
 	if ( ! PostDetails\plain_text( $value, 2048 ) ) {
 		return false;
 	}
-	return match ( $format ) {
-		'amount' => 1 === preg_match( '/\A(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?\z/', $value ),
-		'url' => PostDetails\http_url( $value ) || ( str_starts_with( $value, 'mailto:' ) && is_email( substr( $value, 7 ) ) ),
-		default => true,
-	};
+	return 'url' !== $format || PostDetails\http_url( $value ) || ( str_starts_with( $value, 'mailto:' ) && is_email( substr( $value, 7 ) ) );
 }
 
 /** Match a closed, single-run element. The bookmark belongs to the original source bytes. */
@@ -48,35 +44,6 @@ function read_text( \WP_HTML_Tag_Processor $html, string $tag, bool $target = fa
 
 function open_element( \WP_HTML_Tag_Processor $html, string $tag, string $class_name ): bool {
 	return PostFiles\file_token( $html ) === $tag && $html->has_class( $class_name );
-}
-
-/** The nested booking block is outside this fragment. Only match the known price and duration structure. */
-function price_field( \WP_HTML_Tag_Processor $html ): ?array {
-	$class = 'wp-block-coblocks-pricing-table-item';
-	if ( ! open_element( $html, 'DIV', $class ) || ! open_element( $html, 'DIV', $class . '__price-wrapper' )
-		|| ! open_element( $html, 'SPAN', $class . '__currency' ) ) {
-		return null;
-	}
-	$currency = read_text( $html, 'SPAN' );
-	if ( ! PostDetails\plain_text( $currency, 10 ) || ! open_element( $html, 'SPAN', $class . '__amount' ) ) {
-		return null;
-	}
-	$value = read_text( $html, 'SPAN', true );
-	if ( ! valid_value( $value, 'amount' ) || '/DIV' !== PostFiles\file_token( $html )
-		|| ! open_element( $html, 'UL', $class . '__features' ) || 'LI' !== PostFiles\file_token( $html ) ) {
-		return null;
-	}
-	$feature = read_text( $html, 'LI' );
-	if ( ! PostDetails\plain_text( $feature, 300 ) || '/UL' !== PostFiles\file_token( $html ) ) {
-		return null;
-	}
-	return array(
-		'field'    => 'amount',
-		'format'   => 'amount',
-		'value'    => $value,
-		'currency' => $currency,
-		'feature'  => $feature,
-	);
 }
 
 /** Recognise content declared by the installed block type when one root tag owns its only sourced value. */
@@ -153,31 +120,11 @@ function locate( string $content, array $blocks, int $number, array $settings ):
 	$start = $block['inner'];
 	$end   = $block['close'];
 	$child = $blocks[ $number + 1 ] ?? null;
-	$price = 'coblocks/pricing-table-item' === $type->name;
-	if ( $price ) {
-		if ( 'coblocks/pricing-table' !== ( $blocks[ $block['parent'] ]['name'] ?? '' ) || $type->is_dynamic()
-			|| 'children' !== ( $type->attributes['amount']['source'] ?? '' ) || '.wp-block-coblocks-pricing-table-item__amount' !== ( $type->attributes['amount']['selector'] ?? '' )
-			|| array_intersect( array( 'amount', 'currency', 'features' ), array_keys( $block['attrs'] ) )
-			|| ( $child['parent'] ?? null ) !== $number || 'core/button' !== $child['name']
-			|| '</div>' !== trim( substr( $content, $child['end'], $end - $child['end'] ) ) ) {
-			return null;
-		}
-		$scan = new \WP_HTML_Tag_Processor( substr( $content, $start, $end - $start ) );
-		foreach ( array( 'currency', 'amount', 'features' ) as $part ) {
-			$selector = 'wp-block-coblocks-pricing-table-item__' . $part;
-			$matches  = clone $scan;
-			if ( ! $matches->next_tag( array( 'class_name' => $selector ) ) || $matches->next_tag( array( 'class_name' => $selector ) ) ) {
-				return null;
-			}
-		}
-		$end = $child['start'];
-	} elseif ( ( $child['parent'] ?? null ) === $number ) {
+	if ( ( $child['parent'] ?? null ) === $number ) {
 		return null;
 	}
 	$html = new \WP_HTML_Tag_Processor( substr( $content, $start, $end - $start ) );
-	if ( $price ) {
-		$field = price_field( $html );
-	} elseif ( 'core/button' === $type->name && 'a' === ( $block['attrs']['tagName'] ?? 'a' ) ) {
+	if ( 'core/button' === $type->name && 'a' === ( $block['attrs']['tagName'] ?? 'a' ) ) {
 		$field = button_field( $html );
 	} else {
 		$field = wording_field( $html, $type, $block['attrs'] );

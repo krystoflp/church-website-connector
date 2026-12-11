@@ -385,6 +385,7 @@ tools enabled. Pass the exact site URL to each tool.
   `preview-publication-schedule` to schedule or reschedule, or
   `preview-cancel-schedule` to return a scheduled item to draft. Explicitly
   confirm with `apply-publication-schedule`; it verifies the native WP-Cron event.
+- Use `preview-page-body-transfer` to replace a published page’s body with a reviewed draft page’s saved body on the same site. Read both state hashes with `get-details-blocks`. Review the live destination, draft and before/after bodies. After explicit approval use `apply-post-edit`, verify both pages and retain the returned recovery revision ID.
 - Use `preview-unpublish` to review returning one published post or page to
   draft. Use the current `get-publication-workflow` hash and show the exact
   item, public URL and known dependencies. After explicit approval use

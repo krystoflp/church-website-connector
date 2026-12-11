@@ -13,7 +13,7 @@ use ChurchWebsiteConnector\RestTools;
 
 defined( 'ABSPATH' ) || exit;
 
-const OPERATIONS = array( 'create_details', 'edit_details_summary', 'create_flyer', 'edit_flyer_poster', 'edit_draft_blocks', 'edit_block_field' );
+const OPERATIONS = array( 'create_details', 'edit_details_summary', 'create_flyer', 'edit_flyer_poster', 'edit_draft_blocks', 'edit_block_field', 'replace_page_body' );
 
 function preview_create( $input ): array|\WP_Error {
 	return PostTools\preview( 'create_details', $input, array( 'after_block', 'summary', 'inner_blocks' ), true );
@@ -483,6 +483,9 @@ function placement( \WP_Post $post, array $blocks, int $after, array $types, arr
 }
 
 function plan( string $operation, array $state, array $input ): array|\WP_Error {
+	if ( 'replace_page_body' === $operation ) {
+		return \ChurchWebsiteConnector\PageBody\plan( $state, $input );
+	}
 	if ( 'edit_block_field' === $operation ) {
 		return BlockFields\plan( $state, $input );
 	}

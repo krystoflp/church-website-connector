@@ -111,6 +111,15 @@ function register(): void {
 				),
 			),
 		),
+		'preview-page-body-transfer'   => array(
+			'Preview replacing a published page body from a draft',
+			'Read both pages with get-details-blocks for their current state hashes. Use kind page and the published destination ID and state_hash, plus source_id and source_state_hash for the reviewed draft. Show both pages, the public URL and the body change. After explicit approval use apply-post-edit. Applying changes the live page immediately and keeps the source draft.',
+			'PageBody\preview',
+			$state + array(
+				'source_id'         => $id,
+				'source_state_hash' => $token,
+			),
+		),
 		'preview-block-field-edit'     => array(
 			'Preview changing one saved block field',
 			'Read editable_fields using get-details-blocks with source_blocks. Supply the listed block number, field, exact expected value, new value and current state_hash. Show the site, item, status, field context and before/after values. Applying to a published item changes the public content. Obtain approval before apply-post-edit, then read the field again.',
