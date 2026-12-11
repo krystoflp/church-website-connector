@@ -68,17 +68,38 @@ function rows( array $status ): array {
 	$add( 'pdf_protection', 'PDF protection (Imagify)', $protection['message'], $level, ! $protection['enabled'] );
 	$redirect = $status['redirection'];
 	$add( 'redirection', 'Redirection (optional)', ! $redirect['enabled'] ? 'Switched off in Settings.' : ( empty( $redirect['plugin_version'] ) ? 'Helper enabled; waiting for Redirection to be installed and activated.' : 'Installed: ' . $redirect['plugin_version'] . '. ' . $redirect['message'] ), optional_level( $redirect, 'plugin_version' ), ! $redirect['enabled'] );
+	if ( isset( $status['yoast_duplicate_post'] ) ) {
+		$yoast = $status['yoast_duplicate_post'];
+		if ( 'ready' === $yoast['state'] && false === ( $status['generatepress_oauth_bridge']['enabled'] ?? true ) ) {
+			$yoast['message'] .= ' Enable the native GeneratePress connection to use the Yoast tools through MCP.';
+			$yoast['level']    = 'yellow';
+		}
+		$add( 'yoast_duplicate_post', 'Yoast Duplicate Post (optional)', $yoast['message'], $yoast['level'], ! $yoast['enabled'] );
+	}
 	$css     = $status['used_css'];
 	$waiting = ! $css['ready'] && ! empty( $css['waiting_for_configuration'] );
 	$message = ! $css['enabled'] ? 'Switched off in Settings.' : ( $css['ready'] ? ( $css['current_user_can_clear'] ? 'Ready for this administrator' : 'Save Settings as an eligible administrator to grant clearing permission.' ) : ( $waiting ? 'WP Rocket Remove Unused CSS is switched off for this website. Clearing will be available if you choose to enable it in WP Rocket.' : $css['message'] ) );
 	$level   = ! $css['enabled'] || ( $css['ready'] && $css['current_user_can_clear'] ) ? 'green' : ( $waiting || $css['legacy_helpers_active'] ? 'yellow' : 'red' );
 	$add( 'used_css', 'Used CSS clearing', $message, $level, ! $css['enabled'] );
+	$active_integrations = array_column( array_filter( $status['integrations'], static fn( $item ) => ! empty( $item['installed_version'] ) ), 'label', 'integration' );
+	$seo_alternatives    = array(
+		'seo-framework' => 'rank-math',
+		'rank-math'     => 'seo-framework',
+	);
 	foreach ( $status['integrations'] as $integration ) {
+		$id    = $integration['integration'];
+		$other = $seo_alternatives[ $id ] ?? '';
+		if ( empty( $integration['installed_version'] ) && isset( $active_integrations[ $other ] ) ) {
+			/* translators: %s is the name of the active SEO plugin. */
+			$message = sprintf( __( 'This site uses %s.', 'church-website-connector' ), $active_integrations[ $other ] );
+			$add( $id, $integration['label'] . ' (optional)', $message, 'black' );
+			continue;
+		}
 		$message = ! $integration['enabled'] ? 'Switched off in Settings.' : ( $integration['compatible'] ? 'Enabled and ready. Active version: ' . $integration['installed_version'] . '.' : ( $integration['installed_version'] ? 'Installed: ' . $integration['installed_version'] . '. Version or native interfaces are unsupported. Requires ' . $integration['supported_versions'] . '.' : 'Not active—helper waiting. Install and activate this optional plugin only if you want to use it.' ) );
-		$add( $integration['integration'], $integration['label'] . ' (optional)', $message, optional_level( $integration ), ! $integration['enabled'] );
+		$add( $id, $integration['label'] . ' (optional)', $message, optional_level( $integration ), ! $integration['enabled'] );
 	}
 	if ( 'green' !== $primary['level'] ) {
-		$mcp_features = array_merge( array( 'uploads', 'redirection', 'used_css' ), array_column( $status['integrations'], 'integration' ) );
+		$mcp_features = array_merge( array( 'uploads', 'redirection', 'used_css', 'yoast_duplicate_post' ), array_column( $status['integrations'], 'integration' ) );
 		foreach ( $mcp_features as $id ) {
 			if ( isset( $rows[ $id ] ) && ! $rows[ $id ]['off'] && 'green' === $rows[ $id ]['level'] ) {
 				$rows[ $id ]['level']    = 'yellow';
@@ -93,6 +114,10 @@ function rows( array $status ): array {
 function render( array $status ): void {
 	echo '<h3>' . esc_html__( 'Website plugins and features', 'church-website-connector' ) . '</h3><p>' . esc_html__( 'Green: ready or deliberately switched off. Yellow: waiting for an optional plugin or a non-blocking setup step. Red: a required plugin is missing or an important issue needs attention.', 'church-website-connector' ) . '</p><table class="widefat striped" id="cwc-plugin-status"><caption class="screen-reader-text">' . esc_html__( 'Website plugin and feature status', 'church-website-connector' ) . '</caption><thead><tr><th scope="col">' . esc_html__( 'Item', 'church-website-connector' ) . '</th><th scope="col">' . esc_html__( 'Status', 'church-website-connector' ) . '</th></tr></thead><tbody>';
 	foreach ( rows( $status ) as $id => $row ) {
+		if ( 'black' === $row['level'] ) {
+			echo '<tr data-cwc-status="' . esc_attr( $id ) . '"><th scope="row" style="color:#000">' . esc_html( $row['label'] ) . '</th><td style="color:#000">' . esc_html( $row['message'] ) . '</td></tr>';
+			continue;
+		}
 		echo '<tr data-cwc-status="' . esc_attr( $id ) . '"><th scope="row">' . esc_html( $row['label'] ) . '</th><td>' . badge( $row['level'], $row['off'] ? __( 'Off (optional)', 'church-website-connector' ) : '' ) . '<span' . ( 'adapter' === $id ? ' data-cwc-adapter-message' : '' ) . '>' . esc_html( $row['message'] ) . '</span></td></tr>';
 	}
 	echo '</tbody></table>';

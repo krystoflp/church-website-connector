@@ -192,6 +192,7 @@ function connection_status( $input = array() ) {
 		'primary_connection'              => Maintenance\primary_connection(),
 		'redirection'                     => RedirectionTools\readiness(),
 		'integrations'                    => array_map( '\ChurchWebsiteConnector\Integrations\status', array_keys( Integrations\FLAGS ) ),
+		'yoast_duplicate_post'            => DuplicatePost\status(),
 		'used_css'                        => array(
 			'enabled'                   => feature_enabled( 'used_css' ),
 			'ready'                     => ! is_wp_error( $ready ),
@@ -334,7 +335,7 @@ function admin_save(): void {
 			'enabled'       => true,
 			'setup_pending' => false,
 		);
-		foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools', 'imagify_pdf_protection', 'disable_comments' ) as $key ) {
+		foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools', 'imagify_pdf_protection', 'disable_comments' ) as $key ) {
 			$flags[ $key ] = isset( $_POST[ $key ] ) && '1' === $_POST[ $key ];
 		}
 	}
@@ -462,6 +463,7 @@ function admin_page(): void {
 		'used_css'             => 'Enable protected Used CSS clearing for an authorised administrator',
 		'rest_tools'           => 'Enable page, post and media details and PDF uploads through this website connection',
 		'redirection_tools'    => 'Enable Redirection management through MCP (requires the Redirection plugin; changes use previews and approval)',
+		'yoast_duplicate_post' => 'Enable the Yoast Duplicate Post connection (MCP and REST)',
 		'tsf_tools'            => 'Enable The SEO Framework page/post and site-wide SEO tools (changes require approval)',
 		'rankmath_tools'       => 'Enable Rank Math page/post and site-wide SEO tools (changes require approval)',
 		'snippets_tools'       => 'Enable Code Snippets management (code execution requires explicit approval)',
@@ -470,7 +472,7 @@ function admin_page(): void {
 	);
 	foreach ( $options as $key => $label ) {
 		$description = 'codex' === $key ? ' aria-describedby="cwc-codex-access"' : ( 'generatepress_bridge' === $key ? ' aria-describedby="cwc-gp-bridge-access"' : '' );
-		echo '<p><label><input type="checkbox" name="' . esc_attr( $key ) . '" value="1"' . $description . checked( true === ( $saved[ $key ] ?? ( 'rest_tools' === $key ) ), true, false ) . '> ' . esc_html( $label ) . '</label></p>';
+		echo '<p><label><input type="checkbox" name="' . esc_attr( $key ) . '" value="1"' . $description . checked( true === ( $saved[ $key ] ?? in_array( $key, array( 'rest_tools', 'yoast_duplicate_post' ), true ) ), true, false ) . '> ' . esc_html( $label ) . '</label></p>';
 	}
 	Configuration\render();
 	echo '</fieldset>';

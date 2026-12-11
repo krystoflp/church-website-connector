@@ -3,7 +3,7 @@
 A reusable WordPress plugin for GeneratePress AI and WP Rocket connections,
 website configuration including Imagify PDF protection, protected Used CSS operations,
 PDF uploads, page/post/media metadata and optional
-Redirection, The SEO Framework, Rank Math, Code Snippets and WS Form Pro management through MCP and authenticated REST.
+Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets and WS Form Pro tools through MCP and authenticated REST.
 
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
@@ -11,6 +11,16 @@ Rocket product. Vendor plugins and commercial licences are separate.
 ## Public discussion
 
 **Settings → ChurchWeb Connector → Disable comments, pingbacks and trackbacks sitewide** closes new public discussion, including on posts that previously accepted comments. Published comments remain visible. This setting defaults on and remembers an administrator’s opt-out.
+
+## Yoast Duplicate Post
+
+The optional Yoast Duplicate Post 4.7.x integration uses the existing
+GeneratePress MCP connection. Check the installed and supported versions under
+**Website plugins and features**. Use a single or bulk draft copy, or begin a
+linked rewrite, edit its working draft and review the changes before republishing.
+An approved rewrite applies the title, body and supported settings to the
+original URL. It can run immediately or at an approved future time. Scheduled
+jobs pause when the approved state or editor permissions change.
 
 ## Administrator update tools
 
