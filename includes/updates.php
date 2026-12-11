@@ -341,6 +341,16 @@ function check_now(): array|\WP_Error {
 		return new \WP_Error( 'church_connector_update_nonce', __( 'The update-check request expired. Reload the settings page and try again.', 'church-website-connector' ) );
 	}
 
+	return refresh_offer();
+}
+
+/**
+ * Fetch the latest published release and refresh this plugin's WordPress update entry.
+ * Callers authorise the request before refreshing.
+ *
+ * @return array|\WP_Error
+ */
+function refresh_offer(): array|\WP_Error {
 	// Only the latest pointer needs invalidating: release() fetches its metadata afresh.
 	delete_transient( CACHE . 'latest' );
 	$latest = release();

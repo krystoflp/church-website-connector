@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.3
-Stable tag: 1.17.3
+Stable tag: 1.18.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -9,6 +9,12 @@ One reusable WordPress plugin for GeneratePress AI, WP Rocket and protected
 website configuration and tools through MCP. It protects PDFs from Imagify optimisation and adds PDF uploads, page/post/media metadata tools,
 optional Redirection, SEO, snippet and form-design management and Used CSS clearing. Install the same ZIP on
 each compatible website; no site-specific code or ZIP rebuild is needed.
+
+== Administrator update tools ==
+
+On each verified GeneratePress MCP connection, call `church-connector/check-connector-update` with the exact bound `site_url` to check GitHub immediately. This refreshes only the Connector’s update offer. To install an available version, call `church-connector/install-connector-update` with the same site address and the exact `version` selected by the administrator. The tool rechecks the release, uses WordPress’s plugin updater and verifies the installed version. The automatic-update preference is preserved. Read connection status again in a fresh request after installation.
+
+Both tools require a signed-in administrator with plugin update permission. Each site needs Connector 1.18.0 or later for these tools to be available.
 
 == Single-page cache clearing ==
 
@@ -599,6 +605,9 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.18.0 =
+* Allow administrators to check GitHub immediately through MCP and explicitly install the selected stable Connector version through the native WordPress updater.
 
 = 1.17.3 =
 * Require WordPress 7.2 or later.

@@ -41,7 +41,7 @@ def future_zip(archive, target, version, future_version):
 def upgrade_steps(tests, version, future):
     code = (tests / 'updates-integration.php').read_text().replace('__CURRENT_VERSION__', version).replace('__FUTURE_VERSION__', future)
     return [{'step': 'runPHP', 'code': code.replace('__UPGRADE_PHASE__', phase)}
-            for phase in ('reject_header', 'install', 'read_back')]
+            for phase in ('reject_header', 'mcp_checks', 'install', 'read_back')]
 
 
 def main():
@@ -78,6 +78,16 @@ def main():
             if name == 'used-css-grants.php':
                 code = code.replace('<?php', "<?php define('CWC_TEST_USED_CSS_GRANTS', true);", 1)
             blueprint['steps'].insert(-1, {'step': 'runPHP', 'code': code})
+        # The REST tests remove the fixture's settings. Establish the administrator's
+        # site binding before the next request initialises its abilities registry.
+        blueprint['steps'].append({'step': 'runPHP', 'code': r"""<?php
+require '/wordpress/wp-load.php';
+wp_set_current_user( 1 );
+$flags = array_merge( ChurchWebsiteConnector\settings(), array( 'enabled' => true, 'generatepress_bridge' => true ) );
+if ( true !== ChurchWebsiteConnector\configure( $flags ) ) {
+    throw new RuntimeException( 'Could not bind the site for the Connector update checks.' );
+}
+"""})
         blueprint['steps'].extend(upgrade_steps(tests, version, future))
         path = tmp / 'blueprint.json'
         path.write_text(json.dumps(blueprint))
@@ -110,6 +120,9 @@ def main():
         settings = report('settings-safety')
         if not settings['checks'] or settings['checks'] != len(settings['cases']):
             raise RuntimeError('Settings and timezone regression results are incomplete')
+        update_tools = report('connector-update-tools')
+        if update_tools['checks'] < 17:
+            raise RuntimeError('Administrator update tool checks are incomplete')
         cache = report('page-cache')
         if not (cache['checks'] == len(cache['assertions']) > 0 and cache['php'] == install['php']
                 and cache['wordpress'] == install['wordpress']):
