@@ -1,10 +1,20 @@
 <?php
-/** Code Snippets Free 4.1.x through its native REST controller. */
+/** Code Snippets through its native REST controller. */
 declare(strict_types=1);
 namespace ChurchWebsiteConnector\Integrations\Snippets;
 use ChurchWebsiteConnector\Integrations as I;
 defined( 'ABSPATH' ) || exit;
-function definition(): array { return [ 'label' => 'Code Snippets', 'constant' => 'CODE_SNIPPETS_VERSION', 'minimum' => '4.1.0', 'before' => '4.2', 'tested' => '4.1.0 Free', 'interfaces' => [ '\\Code_Snippets\\code_snippets' ], 'operations' => [ 'create', 'update', 'activate', 'deactivate', 'trash' ] ]; }
+/** Describe Code Snippets support and the required native plugin interface. */
+function definition(): array {
+	return array(
+		'label'      => 'Code Snippets',
+		'constant'   => 'CODE_SNIPPETS_VERSION',
+		'minimum'    => '4.2.0',
+		'tested'     => '4.2.0 Free',
+		'interfaces' => array( '\\Code_Snippets\\code_snippets' ),
+		'operations' => array( 'create', 'update', 'activate', 'deactivate', 'trash' ),
+	);
+}
 function schema(): array { return [ 'name' => [ 'type' => 'string', 'minLength' => 1, 'maxLength' => 300 ], 'desc' => [ 'type' => 'string', 'maxLength' => 5000 ], 'code' => [ 'type' => 'string', 'maxLength' => 65536 ], 'scope' => [ 'type' => 'string', 'enum' => [ 'global', 'admin', 'front-end', 'single-use', 'content', 'head-content', 'body-content', 'footer-content', 'admin-css', 'site-css', 'site-head-js', 'site-footer-js' ] ], 'priority' => [ 'type' => 'integer', 'minimum' => 0, 'maximum' => 999 ], 'tags' => [ 'type' => 'array', 'maxItems' => 30, 'items' => [ 'type' => 'string', 'maxLength' => 100 ], 'uniqueItems' => true ] ]; }
 function permission() { return \Code_Snippets\code_snippets()->current_user_can() ? true : I\error( 'forbidden', 'Code Snippets does not permit this account to manage snippets.', 403 ); }
 function filtered( array $data, bool $code = true ): array {

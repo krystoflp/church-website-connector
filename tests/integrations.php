@@ -10,7 +10,7 @@ namespace {
     define('ABSPATH',__DIR__.'/');
     define('THE_SEO_FRAMEWORK_VERSION','6.0.0');
     define('RANK_MATH_VERSION','2.0.0');
-    define('CODE_SNIPPETS_VERSION','5.0.0');
+    define('CODE_SNIPPETS_VERSION',$argv[1]??'5.0.0');
     define('WS_FORM_VERSION','2.0.0');
     define('WS_FORM_EDITION','pro');
     $GLOBALS['bound']=true;$GLOBALS['admin']=true;$GLOBALS['signed_in']=true;$GLOBALS['features']=[];$GLOBALS['abilities']=[];$GLOBALS['routes']=[];
@@ -32,12 +32,12 @@ namespace {
     $site=['site_url'=>'https://connector.example'];
     foreach(\ChurchWebsiteConnector\Integrations\FLAGS as $provider=>$flag){
         $s=\ChurchWebsiteConnector\Integrations\status($provider);
-        check(!$s['enabled']&&!$s['compatible'],'Unconfigured and unsupported integration must be paused');
+        check(!$s['enabled']&&!$s['compatible'],'Unconfigured integration without compatible native support must be paused');
         $target=$site+['integration'=>$provider,'kind'=>match($provider){'code-snippets'=>'snippet','ws-form'=>'form',default=>'post'},'id'=>1];
         check(is_wp_error(\ChurchWebsiteConnector\Integrations\get_item($target)),'Disabled provider must reject reads');
         check(is_wp_error(\ChurchWebsiteConnector\Integrations\preview($target+['operation'=>'update','changes'=>[]])),'Disabled provider must reject previews');
         $GLOBALS['features'][$flag]=true;
-        check(is_wp_error(\ChurchWebsiteConnector\Integrations\get_item($target)),'Unsupported version must reject reads even when enabled');
+        check(is_wp_error(\ChurchWebsiteConnector\Integrations\get_item($target)),'Unavailable native support must reject reads even when enabled');
         unset($GLOBALS['features'][$flag]);
     }
     \ChurchWebsiteConnector\Integrations\register_abilities();check(!$GLOBALS['abilities'],'Unconfigured integration abilities are unavailable');
@@ -53,5 +53,16 @@ namespace {
     check(is_wp_error(\ChurchWebsiteConnector\Integrations\load_preview('bad')),'Malformed token rejected');
     check(!\ChurchWebsiteConnector\Integrations\bounded_json(str_repeat('x',262145)),'Oversized input rejected');
     check(\ChurchWebsiteConnector\Integrations\fingerprint(['b'=>2,'a'=>1])===\ChurchWebsiteConnector\Integrations\fingerprint(['a'=>1,'b'=>2]),'Fingerprints independent of object-key order');
+}
+namespace Code_Snippets {
+    if (\defined('CODE_SNIPPETS_VERSION')) {
+        function code_snippets() {}
+    }
+}
+namespace {
+    $snippets=\ChurchWebsiteConnector\Integrations\status('code-snippets');
+    check($snippets['supported_versions']==='>=4.2.0','Code Snippets advertises its minimum and no upper limit');
+    check($snippets['compatible']===(CODE_SNIPPETS_VERSION==='5.0.0'),'Code Snippets rejects 4.1.1 and accepts a later version with the native interface');
+    check(\ChurchWebsiteConnector\Integrations\status('rank-math')['supported_versions']==='>=1.0.282 <1.1','Other integrations retain their version bounds');
     echo 'Integration boundary checks passed ('.$checks.' checks)'.PHP_EOL;
 }
