@@ -160,7 +160,8 @@ function connection_status( $input = array() ) {
 			$license = null;
 		}
 	}
-	$ready = UsedCss\environment();
+	$ready   = UsedCss\environment();
+	$adapter = AdapterSetup\status();
 	return array(
 		'plugin_version'                  => VERSION,
 		'current_site_url'                => current_identity()['home'],
@@ -168,7 +169,9 @@ function connection_status( $input = array() ) {
 		'enabled_on_current_site'         => is_bound(),
 		'dependencies'                    => array(
 			'wordpress_abilities'                 => function_exists( 'wp_register_ability' ) && function_exists( 'wp_get_ability' ),
-			'mcp_adapter'                         => class_exists( '\WP\MCP\Core\McpAdapter' ),
+			'mcp_adapter'                         => $adapter['compatible'],
+			'mcp_adapter_version'                 => Maintenance\version( $adapter['version'] ),
+			'mcp_adapter_minimum'                 => AdapterSetup\minimum_version(),
 			'generatepress_ai_version'            => defined( 'GENERATEPRESS_AI_VERSION' ) ? GENERATEPRESS_AI_VERSION : null,
 			'generatepress_license_cached_active' => $license,
 			'generateblocks_version'              => defined( 'GENERATEBLOCKS_VERSION' ) ? GENERATEBLOCKS_VERSION : null,

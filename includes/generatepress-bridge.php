@@ -102,7 +102,7 @@ function environment_ready(): bool {
  * Registration itself calls ability_ids() before the provider's route exists.
  */
 function connection_ready(): bool {
-	if ( ! environment_ready() || ! is_callable( array( '\GeneratePress_AI_MCP', 'get_instance' ) ) ) {
+	if ( ! environment_ready() || ! \ChurchWebsiteConnector\AdapterSetup\status()['compatible'] || ! is_callable( array( '\GeneratePress_AI_MCP', 'get_instance' ) ) ) {
 		return false;
 	}
 	try {

@@ -202,8 +202,9 @@ updater. Vendor plugin updates remain managed by their own update systems.
   ports. Different paths on that host, including subdirectory sites, are supported.
 * GeneratePress AI, an active GeneratePress One licence and GenerateBlocks 2.3 or
   newer. Pro authoring needs the corresponding licensed plugins.
-* A compatible MCP Adapter. GeneratePress AI 1.0.0 requires 0.6.1 or newer. A
-  compatible bundled adapter can satisfy this; a duplicate plugin is not needed.
+* MCP Adapter 0.7.3 or newer, or any higher minimum required by GeneratePress AI.
+  A bundled adapter can satisfy this when its loaded version is verifiable.
+  On an older adapter, connection status remains available for diagnosis.
 * WP Rocket is optional for the primary GeneratePress connection. An active
   licensed release is required for its cache tools and alternative gateway.
   The connector also checks for WP Rocket's
@@ -600,6 +601,7 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 == Changelog ==
 
 = 1.17.2 =
+* Require MCP Adapter 0.7.3 or later for connector MCP tools and initial adapter setup. Connection status continues to report adapter readiness on older running versions.
 * Administrators can read active and must-use plugin names, installed versions, declared minimum PHP versions, and the site's WordPress and PHP versions through church-connector/list-active-plugins on the bound GeneratePress connection.
 * MCP Adapter 0.7.3 and later can identify the connection-status and rest-capabilities tools as reads confined to the connected website.
 

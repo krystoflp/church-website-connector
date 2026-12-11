@@ -39,7 +39,7 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Requires PHP 8.3+, single-site WordPress 7.0+, compatible GeneratePress AI/MCP and
+Requires PHP 8.3+, single-site WordPress 7.0+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 

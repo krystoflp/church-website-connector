@@ -168,7 +168,8 @@ function diagnostic_report() {
 	foreach ( array( 'generatepress_ai_version', 'generateblocks_version', 'wp_rocket_version' ) as $key ) {
 		$report['dependencies'][ $key ] = version( $status['dependencies'][ $key ] );
 	}
-	$report['dependencies']['mcp_adapter_version'] = version( Connector\AdapterSetup\status()['version'] );
+	$report['dependencies']['mcp_adapter_version'] = $status['dependencies']['mcp_adapter_version'];
+	$report['dependencies']['mcp_adapter_minimum'] = $status['dependencies']['mcp_adapter_minimum'];
 	foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools' ) as $flag ) {
 		$report['helpers'][ $flag ] = Connector\feature_enabled( $flag );
 	}
