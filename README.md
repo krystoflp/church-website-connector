@@ -16,6 +16,14 @@ Rocket product. Vendor plugins and commercial licences are separate.
 
 ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verified GeneratePress MCP connection. Supply the bound site address and one public URL. A website project’s standing authorisation covers a necessary single-page clear. WP Rocket 3.24.x checks the account’s permission. The tool preserves cached child pages and siblings. Check the public page after the clear.
 
+## Read the active plugin inventory
+
+On a bound website, a signed-in administrator can call
+`church-connector/list-active-plugins` through the GeneratePress MCP connection
+with no arguments. The tool reports active and must-use plugins, installed
+versions, declared minimum PHP versions, and the site's WordPress and PHP
+versions. A missing plugin header value is reported as null.
+
 ## Install and enable automatic updates
 
 1. Download the versioned `church-website-connector-X.Y.Z.zip` from
@@ -31,7 +39,7 @@ ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verif
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Requires PHP 8.3+, single-site WordPress 7.0+, compatible GeneratePress AI/MCP and
+Requires PHP 8.3+, single-site WordPress 7.0+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 

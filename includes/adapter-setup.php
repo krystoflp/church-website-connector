@@ -19,11 +19,12 @@ const STATE       = 'church_connector_adapter_setup';
 const LOCK        = 'church_connector_adapter_setup_lock';
 const ACTION      = 'church_connector_setup_adapter';
 
-const RECOMMENDED_VERSION = '0.7.2';
+const MINIMUM_VERSION = '0.7.3';
 
-/** Return the minimum adapter version required by GeneratePress. */
+/** Honour the connector minimum and any higher minimum set by GeneratePress. */
 function minimum_version(): string {
-	return defined( '\GeneratePress_AI_MCP::MIN_ADAPTER_VERSION' ) ? \GeneratePress_AI_MCP::MIN_ADAPTER_VERSION : '0.6.1';
+	$provider = defined( '\GeneratePress_AI_MCP::MIN_ADAPTER_VERSION' ) ? \GeneratePress_AI_MCP::MIN_ADAPTER_VERSION : MINIMUM_VERSION;
+	return version_compare( $provider, MINIMUM_VERSION, '>' ) ? $provider : MINIMUM_VERSION;
 }
 
 /** Inspect loaded native interfaces without installing or changing anything. */
@@ -31,28 +32,59 @@ function status(): array {
 	$class      = '\WP\MCP\Core\McpAdapter';
 	$available  = class_exists( $class );
 	$version    = defined( $class . '::VERSION' ) ? (string) constant( $class . '::VERSION' ) : ( defined( 'WP_MCP_VERSION' ) ? (string) WP_MCP_VERSION : '' );
-	$compatible = $available && ( '' === $version || version_compare( $version, minimum_version(), '>=' ) );
+	$minimum    = minimum_version();
+	$compatible = $available && '' !== $version && version_compare( $version, $minimum, '>=' );
 	$message    = __( 'MCP Adapter is missing or inactive. Open ChurchWeb Connector settings to set up the separate WordPress.org plugin.', 'church-website-connector' );
-	if ( $available ) {
-		$message = $compatible ? __( 'A compatible MCP Adapter is available. No additional installation is needed.', 'church-website-connector' ) : __( 'The active MCP Adapter is too old. Update its providing plugin before continuing.', 'church-website-connector' );
-	}
-	$recommend_update = $compatible && '' !== $version && version_compare( $version, RECOMMENDED_VERSION, '<' );
-	if ( $recommend_update ) {
+	if ( $compatible ) {
+		$message = __( 'A compatible MCP Adapter is available. No additional installation is needed.', 'church-website-connector' );
+	} elseif ( $available ) {
 		$message = sprintf(
-			/* translators: 1: active MCP Adapter version, 2: recommended minimum version. */
-			__( 'Update recommended. MCP Adapter %1$s is active. Update to %2$s or later.', 'church-website-connector' ),
-			$version,
-			RECOMMENDED_VERSION
+			/* translators: 1: required MCP Adapter version, 2: active version or Unknown. */
+			__( 'ChurchWeb Connector requires MCP Adapter %1$s or later. Active version: %2$s. Update the plugin providing the adapter in Installed Plugins.', 'church-website-connector' ),
+			$minimum,
+			'' === $version ? __( 'Unknown', 'church-website-connector' ) : $version
 		);
 	}
 	return array(
-		'available'          => $available,
-		'compatible'         => $compatible,
-		'update_recommended' => $recommend_update,
-		'level'              => $recommend_update ? 'yellow' : ( $compatible ? 'green' : 'red' ),
-		'version'            => $version,
-		'message'            => $message,
+		'available'  => $available,
+		'compatible' => $compatible,
+		'level'      => $compatible ? 'green' : 'red',
+		'version'    => $version,
+		'message'    => $message,
 	);
+}
+
+/**
+ * Keep connection status discoverable so an older adapter can explain the upgrade.
+ *
+ * @param array  $args Registered ability arguments.
+ * @param string $name WordPress ability identifier.
+ * @return array
+ */
+function require_supported_ability( array $args, string $name ): array {
+	if ( 'church-connector/connection-status' === $name || ! str_starts_with( $name, 'church-connector/' ) ) {
+		return $args;
+	}
+	$adapter = status();
+	if ( $adapter['available'] && ! $adapter['compatible'] && isset( $args['meta']['mcp']['public'] ) ) {
+		$args['meta']['mcp']['public'] = false;
+	}
+	return $args;
+}
+
+/**
+ * Block calls through another MCP server that explicitly registers an older adapter's connector tools.
+ *
+ * @param mixed  $args Prepared tool arguments.
+ * @param string $name MCP tool name.
+ * @return mixed
+ */
+function require_supported_call( $args, string $name ) {
+	if ( 'church-connector-connection-status' === $name || ! str_starts_with( $name, 'church-connector-' ) ) {
+		return $args;
+	}
+	$adapter = status();
+	return $adapter['compatible'] ? $args : new \WP_Error( 'church_connector_adapter_version', $adapter['message'] );
 }
 
 /** Presentation state; actual native readiness stays separate until the next request. */
@@ -282,7 +314,12 @@ function enqueue( string $hook ): void {
 
 /** Show progress, explicit retry and the native manual installation route. */
 function render( bool $allow_automatic = true ): void {
-	if ( status()['compatible'] ) {
+	$native = status();
+	if ( $native['compatible'] ) {
+		return;
+	}
+	if ( $native['available'] ) {
+		echo '<p>' . esc_html( $native['message'] ) . ' <a href="' . esc_url( admin_url( 'plugins.php' ) ) . '">' . esc_html__( 'Open Installed Plugins', 'church-website-connector' ) . '</a></p>';
 		return;
 	}
 	$permitted    = ! is_wp_error( permission() );
@@ -305,3 +342,5 @@ function render( bool $allow_automatic = true ): void {
 
 add_action( 'wp_ajax_' . ACTION, __NAMESPACE__ . '\ajax' );
 add_action( 'admin_enqueue_scripts', __NAMESPACE__ . '\enqueue' );
+add_filter( 'wp_register_ability_args', __NAMESPACE__ . '\require_supported_ability', 20, 2 );
+add_filter( 'mcp_adapter_pre_tool_call', __NAMESPACE__ . '\require_supported_call', 10, 2 );
