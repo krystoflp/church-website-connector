@@ -81,5 +81,26 @@ $flags=['generatepress_bridge'=>false,'codex'=>true];$adapter['compatible']=fals
 $adapter['compatible']=true;check(M\primary_connection()['state']==='separate_connections'&&M\primary_connection()['level']==='green','A locally ready alternative route is green');
 $flags=['generatepress_bridge'=>true,'codex'=>false];
 $before=$base;ob_start();S\render($base);$html=ob_get_clean();check(str_contains($html,'scope="row"')&&str_contains($html,'data-cwc-status="pdf_protection"')&&$base===$before,'Semantic Status table is read-only and contains the PDF result');
+$seo = $base;
+$seo['integrations'] = [
+    ['integration' => 'rank-math', 'label' => 'Rank Math', 'enabled' => true, 'compatible' => false, 'installed_version' => null, 'supported_versions' => 'fixture'],
+    ['integration' => 'seo-framework', 'label' => 'The SEO Framework', 'enabled' => true, 'compatible' => false, 'installed_version' => null, 'supported_versions' => 'fixture'],
+];
+check(S\rows($seo)['rank-math']['level'] === 'yellow' && S\rows($seo)['seo-framework']['level'] === 'yellow', 'Without an active SEO plugin each enabled helper waits');
+foreach ([['rank-math', 'seo-framework'], ['seo-framework', 'rank-math']] as $index => [$active, $alternative]) {
+    $case = $seo;
+    $case['integrations'][$index]['installed_version'] = '1.2.3';
+    check(S\rows($case)[$active]['level'] === 'red' && S\rows($case)[$alternative]['level'] === 'black', 'The inactive alternative does not hide an active plugin compatibility warning');
+    $case['integrations'][$index]['compatible'] = true;
+    check(S\rows($case)[$active]['level'] === 'green' && S\rows($case)[$alternative]['level'] === 'black', 'Only the unused SEO plugin is styled black in either direction');
+    ob_start(); S\render($case); $output = ob_get_clean();
+    preg_match('~<tr data-cwc-status="' . $alternative . '">.*?</tr>~s', $output, $row);
+    $name = $case['integrations'][$index]['label'];
+    check(str_contains($row[0], '<th scope="row" style="color:#000">') && str_contains($row[0], '<td style="color:#000">This site uses ' . $name . '.</td>'), 'Inactive plugin name and status use black text and identify the active plugin');
+    check(!str_contains($row[0], '<span') && !str_contains($row[0], 'cwc-status-') && !str_contains($row[0], 'Alternative'), 'Inactive SEO row uses ordinary table text without a status badge');
+}
+$case['integrations'][0]['installed_version'] = '4.5.6';
+$case['integrations'][0]['compatible'] = true;
+check(S\rows($case)['rank-math']['level'] === 'green' && S\rows($case)['seo-framework']['level'] === 'green', 'Report actual readiness if both SEO plugins are active');
 echo 'Status and primary connection checks passed ('.$checks.' checks).'.PHP_EOL;
 }

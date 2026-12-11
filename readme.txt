@@ -1,13 +1,13 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.3
-Stable tag: 1.19.1
+Stable tag: 1.20.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 One reusable WordPress plugin for GeneratePress AI, WP Rocket and protected
 website configuration and tools through MCP. It protects PDFs from Imagify optimisation and adds PDF uploads, page/post/media metadata tools,
-optional Redirection, SEO, snippet and form-design management and Used CSS clearing. Install the same ZIP on
+optional Redirection, SEO, Yoast Duplicate Post, snippet and form-design management and Used CSS clearing. Install the same ZIP on
 each compatible website; no site-specific code or ZIP rebuild is needed.
 
 == Administrator update tools ==
@@ -605,6 +605,12 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.20.0 =
+
+* Adds browser-free Yoast Duplicate Post 4.7.x draft copies, bulk copying, and reviewed Rewrite & Republish, including changes to title, body and supported settings. The original URL is checked before and after the save. Scheduled rewrites pause if the reviewed values or access change.
+* Adds a Yoast connection switch in Settings and readiness under Website plugins and features. The connection starts enabled on installation and upgrade. Switching it off is remembered on future upgrades. When Rank Math or The SEO Framework is active, the other plugin's row uses plain black text naming the active plugin.
+* Resumes interrupted bulk copies with the same request ID and returns the selected child under its copied parent when child copying is enabled. Verifies the live fields and URL after closing a rewrite. When WordPress Trash is disabled, Discard keeps the rewrite linked and an approved publication retains the former working copy as an ordinary draft.
 
 = 1.19.1 =
 * Remove CoBlocks price editing. Saved pages with CoBlocks markup remain readable through the connector. Published field editing for core blocks and other supported fields remains available.

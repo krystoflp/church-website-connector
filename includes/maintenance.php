@@ -170,7 +170,7 @@ function diagnostic_report() {
 	}
 	$report['dependencies']['mcp_adapter_version'] = $status['dependencies']['mcp_adapter_version'];
 	$report['dependencies']['mcp_adapter_minimum'] = $status['dependencies']['mcp_adapter_minimum'];
-	foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools' ) as $flag ) {
+	foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools' ) as $flag ) {
 		$report['helpers'][ $flag ] = Connector\feature_enabled( $flag );
 	}
 	$pdf = $status['imagify_pdf_protection'];
@@ -181,6 +181,13 @@ function diagnostic_report() {
 		'imagify_version'  => version( $pdf['imagify_version'] ),
 		'filter_available' => $pdf['filter_available'],
 		'state'            => $pdf['state'],
+	);
+	$yoast = $status['yoast_duplicate_post'];
+	$report['integrations']['yoast-duplicate-post'] = array(
+		'enabled'         => $yoast['enabled'],
+		'version'         => version( $yoast['installed_version'] ),
+		'minimum_version' => $yoast['minimum_version'],
+		'state'           => $yoast['state'],
 	);
 	foreach ( $status['integrations'] as $integration ) {
 		$report['integrations'][ $integration['integration'] ] = array(
@@ -287,6 +294,9 @@ function render_summary( array $status ): void {
 	}
 	if ( ! $status['enabled_on_current_site'] ) {
 		$issues[] = array( 'message' => __( 'The website address needs administrator review before helpers can run.', 'church-website-connector' ) );
+	}
+	if ( 'red' === ( $status['yoast_duplicate_post']['level'] ?? null ) ) {
+		$issues[] = array( 'message' => 'Yoast Duplicate Post. ' . $status['yoast_duplicate_post']['message'] );
 	}
 	if ( $issues ) {
 		echo '<p><strong>' . esc_html__( 'Needs attention', 'church-website-connector' ) . '</strong></p><ul>';

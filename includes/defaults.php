@@ -37,6 +37,7 @@ function flags(): array {
 		'used_css'               => true,
 		'rest_tools'             => true,
 		'redirection_tools'      => true,
+		'yoast_duplicate_post'   => true,
 		'generatepress_bridge'   => true,
 		'tsf_tools'              => true,
 		'rankmath_tools'         => true,

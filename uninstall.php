@@ -57,3 +57,17 @@ if ( function_exists( 'wp_unschedule_hook' ) ) {
 
 // Remove only this connector's per-account warning preference.
 delete_metadata( 'user', 0, 'church_connector_dismissed_rocket_notice', '', true );
+
+// Uninstall removes Connector workflow records and timers. Keep Yoast's native drafts.
+if ( isset( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
+	$names = $wpdb->get_col( $wpdb->prepare( 'SELECT option_name FROM %i WHERE option_name LIKE %s', $wpdb->options, $wpdb->esc_like( 'church_connector_yoast_' ) . '%' ) );
+	foreach ( $names as $name ) {
+		delete_option( $name );
+	}
+}
+delete_metadata( 'post', 0, '_cwc_yoast_working_original', '', true );
+if ( function_exists( 'wp_unschedule_hook' ) ) {
+	foreach ( array( 'church_connector_yoast_republish', 'church_connector_expire_yoast_review', 'church_connector_expire_yoast_copy' ) as $hook ) {
+		wp_unschedule_hook( $hook );
+	}
+}

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 1.19.1
+ * Version: 1.20.0
  * Requires at least: 7.2
  * Requires PHP: 8.3
  * Author: Church Website Toolkit
@@ -17,7 +17,7 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '1.19.1';
+const VERSION  = '1.20.0';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
@@ -105,7 +105,7 @@ function legacy_used_css(): array {
 }
 
 function feature_enabled( string $feature ): bool {
-	return is_bound() && true === ( settings()[ $feature ] ?? in_array( $feature, array( 'rest_tools', 'imagify_pdf_protection', 'disable_comments' ), true ) );
+	return is_bound() && true === ( settings()[ $feature ] ?? in_array( $feature, array( 'rest_tools', 'imagify_pdf_protection', 'disable_comments', 'yoast_duplicate_post' ), true ) );
 }
 
 /** Grant only the current administrator, and only when native Used CSS is ready. */
@@ -218,6 +218,7 @@ function configure( array $flags, string $reviewed_binding = '' ) {
 	$saved['disable_comments']       = ( $flags['disable_comments'] ?? $previous['disable_comments'] ?? true ) === true;
 	$saved['rest_tools']             = ( $flags['rest_tools'] ?? true ) === true;
 	$saved['redirection_tools']      = ( $flags['redirection_tools'] ?? false ) === true;
+	$saved['yoast_duplicate_post']   = ( $flags['yoast_duplicate_post'] ?? $previous['yoast_duplicate_post'] ?? true ) === true;
 	foreach ( array( 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools' ) as $key ) {
 		$saved[ $key ] = ( $flags[ $key ] ?? false ) === true; }
 	// Save the actual choice; rendering never invents a different checkbox value.
@@ -293,6 +294,7 @@ function activate( $network_wide = false ): void {
 		'imagify_pdf_protection' => true,
 		'disable_comments'       => true,
 		'redirection_tools'      => true,
+		'yoast_duplicate_post'   => true,
 		'tsf_tools'              => true,
 		'rankmath_tools'         => true,
 		'snippets_tools'         => true,
@@ -329,6 +331,8 @@ require_once __DIR__ . '/includes/navigation.php';
 require_once __DIR__ . '/includes/elements.php';
 require_once __DIR__ . '/includes/editorial-abilities.php';
 require_once __DIR__ . '/includes/scoped-abilities.php';
+require_once __DIR__ . '/includes/yoast-duplicate-post.php';
+require_once __DIR__ . '/includes/yoast-republish.php';
 require_once __DIR__ . '/includes/design-tools.php';
 require_once __DIR__ . '/includes/pdf-upload.php';
 require_once __DIR__ . '/includes/redirection-tools.php';
