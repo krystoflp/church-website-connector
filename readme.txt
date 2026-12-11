@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.3
-Stable tag: 1.18.1
+Stable tag: 1.19.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -605,6 +605,12 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 1.19.1 =
+* Remove CoBlocks price editing. Saved pages with CoBlocks markup remain readable through the connector. Published field editing for core blocks and other supported fields remains available.
+
+= 1.19.0 =
+* Replace a published page body with the saved body of a reviewed draft page on the same site. Review both bodies, approve the live change and use the returned revision ID for recovery.
 
 = 1.18.1 =
 * Support Code Snippets 4.2.0 and later with the existing native interface and permission checks.
