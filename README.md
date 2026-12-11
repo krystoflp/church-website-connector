@@ -14,7 +14,7 @@ Rocket product. Vendor plugins and commercial licences are separate.
 
 ## Single-page cache clearing
 
-ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verified GeneratePress MCP connection. Supply the bound site address and one public URL. A website project’s standing authorisation covers a necessary single-page clear. WP Rocket 3.24.x checks the account’s permission. The tool preserves cached child pages and siblings. Check the public page after the clear.
+ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verified GeneratePress MCP connection. Supply the bound site address and one public URL. A website project’s standing authorisation covers a necessary single-page clear. WP Rocket 3.24.x checks the account’s permission. The tool clears the named page’s public WP Rocket files on the bound host. It preserves child pages, siblings, separately cached query variants and logged-in cache directories. It passes only the requested URL to WP Rocket’s enabled Varnish, Cloudflare and preload services. Other third-party purge hooks are skipped. With Sucuri cache synchronisation or a managed GoDaddy VIP, the tool declines the request before clearing anything. Check the public page after the clear.
 
 ## Read the active plugin inventory
 
@@ -39,7 +39,7 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Requires PHP 8.3+, single-site WordPress 7.0+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
+Requires PHP 8.3+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
@@ -110,8 +110,8 @@ Run `php tests/updates.php`, `php tests/integrations.php`,
 files on PHP 8.3, and run `python3 scripts/build.py` to produce a deterministic ZIP, release
 metadata and checksum in `dist/`. GitHub runs the portable checks and a required isolated WordPress check on
 pull requests, on main and on release dispatches. The isolated check installs
-the ZIP on the latest stable WordPress with PHP 8.3 and tests administrator
-settings, permissions, native upgrade and rejection of a damaged package.
+the ZIP on the latest stable WordPress with PHP 8.3 and 8.5. It exercises administrator
+settings, single-page cache boundaries, permissions, the native upgrade and rejection of a damaged package.
 Licensed integration tests run separately in the maintained development toolkit.
 
 To publish, dispatch **Check and release** on main and select **Publish the tested

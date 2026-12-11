@@ -46,6 +46,7 @@ def upgrade_steps(tests, version, future):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--php-version', choices=['8.3', '8.5'], default='8.3')
     parser.add_argument('--cli', default='wp-playground-cli')
     parser.add_argument('--editor-chrome', help='Check saved PDF blocks in this Chrome or Chromium executable')
     args = parser.parse_args()
@@ -71,8 +72,8 @@ def main():
         template = (tests / 'wordpress-blueprint.json').read_text()
         blueprint = json.loads(template.replace('__CONNECTOR_VERSION__', version)
                                .replace('__CONNECTOR_ZIP_SHA256__', digest))
-        blueprint['preferredVersions'] = {'wp': wp, 'php': '8.3'}
-        for name in ['styled-overlay.php', 'publication-guards.php', 'pdf-editor-integration.php', 'metadata-guards.php', 'discussion.php', 'settings-safety.php', 'used-css-grants.php', 'maintenance-integration.php']:
+        blueprint['preferredVersions'] = {'wp': wp, 'php': args.php_version}
+        for name in ['page-cache-integration.php', 'styled-overlay.php', 'publication-guards.php', 'pdf-editor-integration.php', 'metadata-guards.php', 'discussion.php', 'settings-safety.php', 'used-css-grants.php', 'maintenance-integration.php']:
             code = (tests / name).read_text().replace('__CURRENT_VERSION__', version).replace('__FUTURE_VERSION__', future)
             if name == 'used-css-grants.php':
                 code = code.replace('<?php', "<?php define('CWC_TEST_USED_CSS_GRANTS', true);", 1)
@@ -80,7 +81,7 @@ def main():
         blueprint['steps'].extend(upgrade_steps(tests, version, future))
         path = tmp / 'blueprint.json'
         path.write_text(json.dumps(blueprint))
-        subprocess.run([args.cli, 'run-blueprint', '--wp=' + wp, '--php=8.3',
+        subprocess.run([args.cli, 'run-blueprint', '--wp=' + wp, '--php=' + args.php_version,
                         '--site-url=https://connector.example', '--define-bool', 'WP_DEBUG', 'true',
                         '--define-bool', 'WP_DEBUG_DISPLAY', 'true', '--define-bool', 'WP_DISABLE_FATAL_ERROR_HANDLER', 'true',
                         '--mount=' + str(reports) + ':/reports', '--mount=' + str(updates) + ':/update-fixtures',
@@ -97,7 +98,8 @@ def main():
             return parts if len(parts) == 3 else parts + ['0']
         if version_parts(install['wordpress']) != version_parts(wp):
             raise ValueError(f"Requested WordPress {wp}, booted {install['wordpress']}")
-        if not (install['php'].startswith('8.3.') and install['admin_html_rendered'] and install['zip_sha256'] == digest
+        if not (install['php'].startswith(args.php_version + '.') and install['admin_html_rendered'] and install['zip_sha256'] == digest
+                and install['minimum_wp_header'] == metadata['requires'] == '7.2' and install['older_wordpress_rejected']
                 and report('discussion')['checks'] and status['anonymous_status_denied'] and admin['read_only_views'] and admin['admin_permissions']
                 and updater['native_upgrade_completed'] and updater['tampered_package_rejected'] and updater['verified_after_shutdown']
                 and updater['settings_and_grants_preserved'] and rest['permissions_preserved'] and report('styled-overlay')['published']):
@@ -108,11 +110,15 @@ def main():
         settings = report('settings-safety')
         if not settings['checks'] or settings['checks'] != len(settings['cases']):
             raise RuntimeError('Settings and timezone regression results are incomplete')
+        cache = report('page-cache')
+        if not (cache['checks'] == len(cache['assertions']) > 0 and cache['php'] == install['php']
+                and cache['wordpress'] == install['wordpress']):
+            raise RuntimeError('Single-page cache regression results are incomplete')
         grants = report('used-css-grants')
         if not grants['checks'] or grants['checks'] != len(grants['cases']):
             raise RuntimeError('Used CSS capability regression checks are incomplete')
         print(f"Passed on WordPress {install['wordpress']} and PHP {install['php']}. "
-              f"{grants['checks']} Used CSS grant, {settings['checks']} settings and timezone, {admin['checks']} maintenance, {updater['checks']} updater, {rest['checks']} REST checks. ZIP SHA-256 {digest}")
+              f"{cache['checks']} single-page cache, {grants['checks']} Used CSS grant, {settings['checks']} settings and timezone, {admin['checks']} maintenance, {updater['checks']} updater, {rest['checks']} REST checks. ZIP SHA-256 {digest}")
 
 
 if __name__ == '__main__':

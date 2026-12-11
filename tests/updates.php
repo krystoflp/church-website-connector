@@ -6,7 +6,7 @@ namespace {
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'MINUTE_IN_SECONDS', 60 );
 define( 'HOUR_IN_SECONDS', 3600 );
-$GLOBALS['wp_version'] = '7.0.8';
+$GLOBALS['wp_version'] = '7.2';
 class WP_Error { public function __construct( public $code, public $message ) {} public function get_error_code() { return $this->code; } public function get_error_message() { return $this->message; } }
 function add_action( $name, $callback, $priority = 10, $args = 1 ) { $GLOBALS['actions'][$name] = [ $callback, $args ]; }
 function current_user_can( $cap ) { return $GLOBALS['caps'][$cap] ?? false; }
@@ -47,7 +47,7 @@ $checks = 0;
 function check( $condition, $message ) { global $checks; ++$checks; if ( ! $condition ) { throw new RuntimeException( 'UPDATER CHECK FAILED: ' . $message ); } }
 function response( $data ) { return [ 'response' => [ 'code' => 200 ], 'body' => json_encode( $data ) ]; }
 function fixture( $version = '1.5.1' ) {
-    $metadata = [ 'version' => $version, 'requires' => '7.0', 'requires_php' => '8.3', 'tested' => '7.0.8', 'sha256' => hash( 'sha256', 'tested-package' ) ];
+    $metadata = [ 'version' => $version, 'requires' => '7.2', 'requires_php' => '8.3', 'tested' => '7.2', 'sha256' => hash( 'sha256', 'tested-package' ) ];
     $release = [ 'tag_name' => 'v' . $version, 'draft' => false, 'prerelease' => false, 'published_at' => '2026-11-13T12:00:00Z', 'html_url' => U\REPOSITORY . '/releases/tag/v' . $version, 'body' => '<script>unsafe</script> Release notes', 'assets' => [] ];
     foreach ( [ 'zip', 'json' ] as $extension ) {
         $release['assets'][] = [ 'name' => U\SLUG . '-' . $version . '.' . $extension, 'state' => 'uploaded', 'browser_download_url' => U\asset_url( $version, $extension ) ];
@@ -70,7 +70,7 @@ check( $GLOBALS['filters']['update_plugins_github.com'][1] === 4 && $GLOBALS['fi
 fixture();
 $offer = U\update_offer( false, [ 'UpdateURI' => U\REPOSITORY ], U\plugin_file(), [] );
 check( $offer['version'] === '1.5.1' && $offer['package'] === U\asset_url( '1.5.1', 'zip' ), 'Published release becomes a native update offer' );
-check( $offer['requires'] === '7.0' && $offer['requires_php'] === '8.3' && $offer['tested'] === '7.0.8', 'Compatibility metadata is preserved' );
+check( $offer['requires'] === '7.2' && $offer['requires_php'] === '8.3' && $offer['tested'] === '7.2', 'Compatibility metadata is preserved' );
 check( ! isset( $offer['autoupdate'] ) && $offer['disable_autoupdate'] === false, 'Core opt-in controls compatible automatic installation' );
 check( count( $GLOBALS['requests'] ) === 2, 'One release lookup and one metadata lookup' );
 U\release(); U\release( '1.5.1' );
@@ -82,7 +82,10 @@ foreach ( $GLOBALS['requests'] as [ $url, $args ] ) {
     check( $args['timeout'] === 10 && $args['limit_response_size'] === 262144, 'Remote fetch is bounded' );
 }
 check( ! U\compatible( ['requires'=>'99.0','requires_php'=>'8.3'] ), 'Incompatible WordPress requirement rejected' );
-check( ! U\compatible( ['requires'=>'7.0','requires_php'=>'99.0'] ), 'Incompatible PHP requirement rejected' );
+check( ! U\compatible( ['requires'=>'7.2','requires_php'=>'99.0'] ), 'Incompatible PHP requirement rejected' );
+$GLOBALS['wp_version'] = '7.1.5';
+check( ! U\compatible( $offer ), 'The release is incompatible below WordPress 7.2' );
+$GLOBALS['wp_version'] = '7.2';
 $info = U\plugin_information( false, 'plugin_information', (object) [ 'slug' => U\SLUG ] );
 check( ! str_contains( $info->sections['changelog'], '<script>' ) && str_contains( $info->sections['changelog'], '&lt;script&gt;' ), 'Release notes escaped before display' );
 check( U\plugin_information( 'keep', 'query_plugins', (object) [ 'slug' => U\SLUG ] ) === 'keep', 'Other information queries left alone' );
