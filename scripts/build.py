@@ -16,6 +16,9 @@ def main():
     assert re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', version)
     assert re.search(r'Version: ' + re.escape(version) + r'\s', header)
     assert 'Stable tag: ' + version + '\n' in (ROOT / 'readme.txt').read_text()
+    for source in (header, (ROOT / 'readme.txt').read_text()):
+        if not re.search(r'^(?: \* )?Requires PHP: 8\.5$', source, re.MULTILINE):
+            raise ValueError('Plugin and readme must both require PHP 8.5')
     files = [ROOT / name for name in [SLUG + '.php', 'uninstall.php', 'readme.txt', 'LICENSE']]
     files += sorted((ROOT / 'includes').glob('*.php'))
     files += [ROOT / 'assets/setup.js', ROOT / 'assets/validate-draft-blocks.js']

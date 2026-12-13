@@ -168,14 +168,16 @@ $GLOBALS['cache_test_options'] = array(
 );
 update_option( 'permalink_structure', '/%postname%/' );
 
+// WP_Ability::execute reports WP_Error permission failures as incorrect usage.
+$denied = static fn() => $one->check_permissions( array( 'site_url' => $site, 'url' => $url ) );
 wp_get_current_user()->remove_cap( 'rocket_manage_options' );
-cache_check( is_wp_error( $clear( $url ) ) && ! $permission_inputs, 'Local capability required before native permission' );
+cache_check( true !== $denied() && is_wp_error( \ChurchWebsiteConnector\PageCache\clear( array( 'site_url' => $site, 'url' => $url ) ) ) && ! $permission_inputs, 'Local capability required before native permission' );
 wp_get_current_user()->add_cap( 'rocket_manage_options' );
 wp_set_current_user( 0 );
-cache_check( is_wp_error( $clear( $url ) ) && ! $permission_inputs, 'Anonymous caller refused' );
+cache_check( true !== $denied() && is_wp_error( \ChurchWebsiteConnector\PageCache\clear( array( 'site_url' => $site, 'url' => $url ) ) ) && ! $permission_inputs, 'Anonymous caller refused' );
 wp_set_current_user( 1 );
 foreach ( array( 'error', 'rewrite' ) as $prepare_mode ) {
-	cache_check( is_wp_error( $clear( $url ) ) && ! $permission_inputs, 'Native preparation stops on ' . $prepare_mode );
+	cache_check( true !== $denied() && is_wp_error( \ChurchWebsiteConnector\PageCache\clear( array( 'site_url' => $site, 'url' => $url ) ) ) && ! $permission_inputs, 'Native preparation stops on ' . $prepare_mode );
 }
 $prepare_mode   = 'allow';
 $native_allowed = false;
@@ -250,6 +252,42 @@ cache_check( ! is_wp_error( $clear( $accent ) ) && ! $hooks, 'Repeated clear of 
 $ambiguous = $host . '/calendar-as-file';
 cache_seed( $ambiguous );
 cache_check( cache_error( $clear( $site . '/calendar-as-file/' ), 'church_connector_cache_directory' ) && cache_unchanged( array( $ambiguous ) ), 'Unexpected cache layout is refused' );
+// The public home and WordPress directory can differ on the same host.
+$parish  = $site . '/parish';
+$home    = static fn() => $parish;
+$install = static fn() => $parish . '/wp';
+add_filter( 'pre_option_home', $home );
+add_filter( 'pre_option_siteurl', $install );
+cache_check( true === \ChurchWebsiteConnector\configure( $settings ) && $parish === \ChurchWebsiteConnector\bound_site() && \ChurchWebsiteConnector\is_bound(), 'Bind the isolated subdirectory fixture' );
+$single = static fn( $address ) => $one->execute( array( 'site_url' => $parish, 'url' => $address ) );
+$target = $host . '/parish/News/index-https.html';
+$keep   = array( $host . '/parishioner/News/index-https.html', $host . '/parish/News/#q=1/index-https.html', $host . '/parish/News/child/index-https.html', $host . '/parish/other/index-https.html' );
+cache_seed( $target );
+$case_variant = $host . '/parish/news/index-https.html';
+if ( ! file_exists( WP_ROCKET_CACHE_PATH . $case_variant ) ) {
+	$keep[] = $case_variant;
+}
+array_walk( $keep, 'cache_seed' );
+cache_check( cache_unchanged( array_merge( $keep, array( $target ) ) ), 'Subdirectory fixtures isolated before invalid attempts' );
+$calls->requests = array();
+foreach ( array( '/parishioner/News/', '/parish/wp/wp-admin/', '/parish/wp/wp-login.php', '/parish/News/?', '/parish/News/#', '/parish/news/%2e%2E/News/', '/parish/News%2Fchild', '/parish//News/', '/parish/News%252Fchild', '/parish/bad%xx' ) as $invalid ) {
+	cache_check( is_wp_error( $single( $site . $invalid ) ), 'Refuse ambiguous subdirectory URL ' . $invalid );
+}
+cache_check( ! $calls->requests && ! $hooks, 'Invalid subdirectory targets issue no provider requests' );
+foreach ( array_merge( $keep, array( $target ) ) as $untouched ) {
+	cache_check( cache_unchanged( array( $untouched ) ), 'Subdirectory file unchanged ' . $untouched );
+}
+$permission_inputs = array();
+$approved          = $parish . '/News/';
+$result            = $single( $approved );
+cache_check( ! is_wp_error( $result ), is_wp_error( $result ) ? $result->get_error_code() : 'Approved subdirectory clear accepted' );
+clearstatcache();
+cache_check( ! file_exists( WP_ROCKET_CACHE_PATH . $target ) && cache_unchanged( $keep ), 'Only the approved subdirectory file is removed' );
+cache_check( $permission_inputs && array_all( $permission_inputs, static fn( $input ) => $approved === $input['url'] ), 'Native subdirectory permission receives original URL' );
+cache_check( array( array( 'varnish', $approved ), array( 'cloudflare', array( $approved ) ), array( 'preload', $approved ) ) === $calls->requests && ! $hooks, 'Exact subdirectory service inputs' );
+remove_filter( 'pre_option_home', $home );
+remove_filter( 'pre_option_siteurl', $install );
+update_option( \ChurchWebsiteConnector\SETTINGS, $settings );
 add_filter( 'rocket_url_no_dots', '__return_true' );
 $underscored = str_replace( '.', '_', $host ) . '/calendar/index-https.html';
 cache_seed( $underscored );

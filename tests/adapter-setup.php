@@ -20,6 +20,7 @@ namespace {
     function update_option($k,$v,$autoload=null){$GLOBALS['options'][$k]=$v;return true;}
     function add_option($k,$v,$deprecated='',$autoload=null){if(isset($GLOBALS['options'][$k])){return false;}$GLOBALS['options'][$k]=$v;return true;}
     function wp_strip_all_tags($s){return strip_tags($s);}
+    function wp_unslash($s){return stripslashes($s);}
     function wp_generate_uuid4(){return 'fixture-uuid';}
     function is_user_logged_in(){return $GLOBALS['logged_in'];}
     function current_user_can($cap){return $GLOBALS['caps'][$cap]??false;}
@@ -49,7 +50,10 @@ namespace {
     }
     check(!A\status()['available']&&!A\status()['compatible'],'Missing adapter is unavailable without loading native classes');
     check(isset($GLOBALS['actions']['wp_ajax_church_connector_setup_adapter'])&&!isset($GLOBALS['actions']['wp_ajax_nopriv_church_connector_setup_adapter']),'Installer endpoint is authenticated administrator AJAX only');
-    $before=$GLOBALS['options'];$_SERVER['REQUEST_METHOD']='GET';try{A\ajax();}catch(RuntimeException $e){check($e->getMessage()==='Denied 405'&&$GLOBALS['options']===$before,'GET requests cannot mutate installation');}$_SERVER['REQUEST_METHOD']='POST';try{A\ajax();throw new RuntimeException('Nonce bypass');}catch(RuntimeException $e){check($e->getMessage()==='Nonce rejected'&&$GLOBALS['options']===$before,'Missing nonce causes no mutation');}
+    $before=$GLOBALS['options'];$_SERVER['REQUEST_METHOD']='GET';try{A\ajax();}catch(RuntimeException $e){check($e->getMessage()==='Denied 405'&&$GLOBALS['options']===$before,'GET requests cannot mutate installation');}$_SERVER['REQUEST_METHOD']='POST';try{A\ajax();throw new RuntimeException('Nonce bypass');}catch(RuntimeException $e){check($e->getMessage()==='Denied 403'&&$GLOBALS['options']===$before,'Missing nonce causes no mutation');}
+    $_POST['nonce']='forged';
+    try { A\ajax(); throw new RuntimeException('Nonce bypass'); } catch (RuntimeException $e) { check($e->getMessage()==='Nonce rejected' && $GLOBALS['options']===$before,'String nonce still requires WordPress verification'); }
+    $_POST=[];
     foreach(['manage_options','install_plugins','activate_plugins'] as $cap){$GLOBALS['caps'][$cap]=false;check(is_wp_error(A\run()),'Native permission '.$cap);check($GLOBALS['options']===$before,'Permission denial does not save or install');$GLOBALS['caps'][$cap]=true;}
     foreach(['bound','logged_in','file_mods'] as $flag){$GLOBALS[$flag]=false;check(is_wp_error(A\run()),'Access gate '.$flag);check($GLOBALS['options']===$before,'Access denial does not save or install');$GLOBALS[$flag]=true;}
     A\schedule();check(A\automatic_allowed(),'First activation schedules initial setup');
@@ -59,6 +63,14 @@ namespace {
     $pagenow='plugins.php';$_GET=['activate'=>'true'];check(A\activation_screen(),'Single activation confirmation exposes pending setup');$_GET=['activate-multi'=>'true'];check(A\activation_screen(),'Bulk activation confirmation exposes pending setup');$_GET=[];check(!A\activation_screen(),'Ordinary plugin visits never start setup');$_GET=['activate'=>'true'];$pagenow='index.php';check(!A\activation_screen(),'Other administrator screens never start adapter setup');$pagenow='plugins.php';$GLOBALS['caps']['activate_plugins']=false;check(!A\activation_screen(),'Activation panel respects native permissions');$GLOBALS['caps']['activate_plugins']=true;$_GET=[];
 
     $pagenow='options-general.php';$_GET=['page'=>'church-website-connector'];check(A\automatic_screen(),'Connector settings retain automatic onboarding');$pagenow='index.php';check(!A\automatic_screen(),'Moving the control to dashboard notices does not extend automatic setup');$_GET=[];
+    $pagenow='plugins.php';
+    foreach (['activate','activate-multi'] as $flag) {
+        foreach (['', 'false', '1', ['true']] as $invalid) {
+            $_GET=[$flag=>$invalid];
+            check(!A\activation_screen(),'Only native activation confirmations allow automatic setup');
+        }
+    }
+    $_GET=[];
     $expired=$saved;$expired['expires']=time()-1;update_option(A\STATE,$expired);check(!A\automatic_allowed()&&is_wp_error(A\run(true)),'Expired setup does not auto-install');update_option(A\STATE,$saved);
     $info=(object)['slug'=>'mcp-adapter','version'=>'0.7.3','download_link'=>'https://downloads.wordpress.org/plugin/mcp-adapter.0.7.3.zip'];check(A\package_url($info)===$info->download_link,'Exact official adapter package accepted');
     foreach(['https://evil.example/plugin/mcp-adapter.0.7.3.zip','http://downloads.wordpress.org/plugin/mcp-adapter.0.7.3.zip','https://downloads.wordpress.org/plugin/other.0.7.3.zip','https://downloads.wordpress.org/plugin/mcp-adapter.0.7.3.zip?redirect=1'] as $url){$bad=clone $info;$bad->download_link=$url;check(is_wp_error(A\package_url($bad)),'Unexpected package URL denied');}
@@ -83,6 +95,8 @@ namespace {
     check(get_option(A\LOCK)===false,'Setup lock released');
     check(A\status()['compatible'] && A\status()['level']==='green' && A\minimum_version() === '0.7.3', 'Supported adapter clears the dependency warning');
     A\schedule();add_option(A\LOCK,['expires'=>time()+60,'token'=>'other']);$before=$GLOBALS['options'];check(is_wp_error(A\run(true))&&$GLOBALS['options']===$before,'Concurrent setup refused without changing the pending request');
+    update_option(A\LOCK,['expires'=>'1','token'=>'other']);$before=$GLOBALS['options'];
+    check(is_wp_error(A\run(true)) && $GLOBALS['options']===$before,'Malformed adapter lock remains in place');
     unset($GLOBALS['options'][A\LOCK]);$r=A\finish('failed',str_repeat('<b>private</b>',500));check(strlen($r['message'])<=1600&&!str_contains($r['message'],'<b>'),'Outcome is bounded plain text');check(!A\automatic_allowed(),'Failure is not retried automatically');
     echo 'Adapter setup boundary checks passed ('.$checks.' checks)'.PHP_EOL;
 }

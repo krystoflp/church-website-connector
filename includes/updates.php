@@ -1,10 +1,19 @@
 <?php
-/** GitHub releases integrated with WordPress's native, administrator-controlled updater. */
+/**
+ * GitHub releases integrated with WordPress's native, administrator-controlled updater.
+ *
+ * @package ChurchWebsiteConnector
+ */
+
 declare(strict_types=1);
 
 namespace ChurchWebsiteConnector\Updates;
 
+use ChurchWebsiteConnector\AdminRequest;
+
 defined( 'ABSPATH' ) || exit;
+
+require_once __DIR__ . '/admin-request.php';
 
 const REPOSITORY    = 'https://github.com/krystoflp/church-website-connector';
 const API           = 'https://api.github.com/repos/krystoflp/church-website-connector/releases/';
@@ -18,7 +27,8 @@ function plugin_file(): string {
 	return plugin_basename( dirname( __DIR__ ) . '/church-website-connector.php' );
 }
 
-function stable_version( $version ): bool {
+#[\NoDiscard]
+function stable_version( mixed $version ): bool {
 	return is_string( $version ) && preg_match( '/\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z/', $version ) === 1 && strlen( $version ) <= 32;
 }
 
@@ -27,7 +37,7 @@ function asset_url( string $version, string $extension ): string {
 }
 
 /** Only these fixed GitHub endpoints are contacted; no site identity or credentials are sent. */
-function fetch_json( string $url, bool $api = false ) {
+function fetch_json( string $url, bool $api = false ): array|false|\WP_Error {
 	$response = wp_safe_remote_get(
 		$url,
 		array(
@@ -52,7 +62,7 @@ function fetch_json( string $url, bool $api = false ) {
 	return is_array( $decoded ) ? $decoded : false;
 }
 
-function release_failure( string $version, $cause = false ): array {
+function release_failure( string $version, array|false|\WP_Error $cause = false ): array {
 	if ( '' === $version ) {
 		if ( is_wp_error( $cause ) ) {
 			set_transient( CACHE . 'latest_unavailable', true, RETRY_MINUTES * MINUTE_IN_SECONDS );
@@ -159,6 +169,7 @@ function record_check( bool $success, string $version = '' ): void {
 	);
 }
 
+#[\NoDiscard]
 function compatible( array $release ): bool {
 	return version_compare( PHP_VERSION, $release['requires_php'], '>=' )
 		&& version_compare( (string) ( $GLOBALS['wp_version'] ?? '0' ), $release['requires'], '>=' );
@@ -173,7 +184,15 @@ function supported_plugin( array $plugins ): array {
 	return $plugins;
 }
 
-/** Core chooses update/no_update and honours the site's automatic update opt-in. */
+/**
+ * Let core choose the update state and honour the administrator’s automatic update choice.
+ *
+ * @param mixed  $update      Earlier filter result.
+ * @param array  $plugin_data Installed plugin headers.
+ * @param string $file        Plugin path relative to the plugins directory.
+ * @param array  $locales     Core locale preferences. The same package serves every locale.
+ * @return mixed Verified offer, false on failure, or the original result for another plugin.
+ */
 function update_offer( $update, array $plugin_data, string $file, array $locales ) {
 	if ( plugin_file() !== $file || ( $plugin_data['UpdateURI'] ?? '' ) !== REPOSITORY ) {
 		return $update;
@@ -333,7 +352,7 @@ function check_now(): array|\WP_Error {
 	if ( ! current_user_can( 'manage_options' ) || ! current_user_can( 'update_plugins' ) ) {
 		return new \WP_Error( 'church_connector_update_denied', __( 'You are not allowed to check connector updates.', 'church-website-connector' ) );
 	}
-	if ( ( $_SERVER['REQUEST_METHOD'] ?? '' ) !== 'POST' ) {
+	if ( ! AdminRequest\is_post() ) {
 		return new \WP_Error( 'church_connector_update_request', __( 'Use the update-check button on the ChurchWeb Connector settings page.', 'church-website-connector' ) );
 	}
 	$nonce = isset( $_POST['_wpnonce'] ) && is_string( $_POST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ) : '';

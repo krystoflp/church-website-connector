@@ -22,30 +22,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the latest stable PHP 8.5 patch
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          ini-values: error_reporting=-1, display_errors=On
+        env:
+          update: 'true'
       - name: Check PHP syntax and access boundaries
         run: |
+          set -eo pipefail
           php -v
-          php -r 'exit(PHP_VERSION_ID >= 80300 && PHP_VERSION_ID < 80400 ? 0 : 1);' 
-          find . -path ./.git -prune -o -name '*.php' -type f -print0 | xargs -0 -n 1 php -l
-          php tests/configuration-boundary.php
-          php tests/updates.php
-          php tests/integrations.php
-          php tests/integrations.php 4.1.1
-          php tests/adapter-setup.php
-          for version in 0.5.0 0.7.1 0.7.2 0.7.3-beta 0.7.3 0.8.0 unknown; do php tests/adapter-setup.php "$version"; done
-          php tests/rocket-notice.php
-          php tests/generatepress-setup.php
-          php tests/defaults.php
-          php tests/status.php
+          expected=$(python3 -c 'from scripts.test_wordpress import latest_php; print(latest_php())')
+          test "$(php -r 'echo PHP_VERSION;')" = "$expected"
+          test -n "$expected"
+          check_php() {
+            local log
+            log=$(mktemp)
+            php "$@" 2>&1 | tee "$log"
+            python3 -c 'from scripts.test_wordpress import check_diagnostics; import sys; check_diagnostics(sys.stdin.read())' < "$log"
+          }
+          for file in *.php includes/*.php tests/*.php; do check_php -l "$file"; done
+          for suite in configuration-boundary updates integrations adapter-setup rocket-notice generatepress-setup defaults status; do
+            check_php "tests/$suite.php"
+          done
+          check_php tests/integrations.php 4.1.1
+          for version in 0.5.0 0.7.1 0.7.2 0.7.3-beta 0.7.3 0.8.0 unknown; do check_php tests/adapter-setup.php "$version"; done
           node --check assets/setup.js
           node tests/setup-client.js
-      - name: Check changed PHP files against WordPress Core standards
+      - name: Check all production PHP against WordPress Core standards
         run: |
           coding_dir="$RUNNER_TEMP/connector-coding"
           mkdir -p "$coding_dir"
           composer require --working-dir="$coding_dir" --dev --no-interaction --no-plugins --no-scripts --prefer-dist wp-coding-standards/wpcs
           composer show --no-plugins --working-dir="$coding_dir" --format=json
-          "$coding_dir/vendor/bin/phpcs" --runtime-set installed_paths "$coding_dir/vendor/wp-coding-standards/wpcs,$coding_dir/vendor/phpcsstandards/phpcsutils,$coding_dir/vendor/phpcsstandards/phpcsextra" --standard=WordPress-Core church-website-connector.php includes/admin.php includes/adapter-setup.php includes/updates.php includes/connector-update-tools.php includes/maintenance.php includes/plugin-inventory.php includes/generatepress-setup.php includes/defaults.php includes/status.php includes/generatepress-bridge.php includes/configuration.php includes/discussion.php includes/discussion-reviews.php includes/page-cache.php includes/post-files.php includes/post-details.php includes/block-fields.php includes/page-body.php includes/draft-blocks.php includes/post-tools.php includes/editorial.php includes/navigation.php includes/elements.php includes/editorial-abilities.php includes/scoped-abilities.php includes/design-tools.php includes/redirection-admin.php includes/integration-write-guard.php uninstall.php
+          "$coding_dir/vendor/bin/phpcs" --runtime-set installed_paths "$coding_dir/vendor/wp-coding-standards/wpcs,$coding_dir/vendor/phpcsstandards/phpcsutils,$coding_dir/vendor/phpcsstandards/phpcsextra" --standard=WordPress-Core --extensions=php church-website-connector.php includes uninstall.php
       - name: Build distributable package
         run: python3 scripts/build.py
 
@@ -62,11 +74,9 @@ jobs:
       - name: Build the installation ZIP and metadata
         run: python3 scripts/build.py
       - name: Install WordPress Playground
-        run: npm install --prefix "$RUNNER_TEMP/playground" --no-audit --no-fund @wp-playground/cli@3.1.65
+        run: npm install --prefix "$RUNNER_TEMP/playground" --no-audit --no-fund @wp-playground/cli@3.1.68
       - name: Test installation, settings, permissions and native upgrade on latest stable WordPress
         run: python3 scripts/test_wordpress.py --cli "$RUNNER_TEMP/playground/node_modules/.bin/wp-playground-cli" --editor-chrome google-chrome
-      - name: Verify single-page cache scope and permissions on PHP 8.5
-        run: python3 scripts/test_wordpress.py --php-version 8.5 --cli "$RUNNER_TEMP/playground/node_modules/.bin/wp-playground-cli"
       - name: Record the tested release files
         id: tested
         run: echo "package_hash=$(sha256sum dist/*.zip dist/*.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

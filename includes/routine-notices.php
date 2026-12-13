@@ -33,6 +33,9 @@ function design( int $id ): array|\WP_Error {
 	}
 	sort( $terms, SORT_NUMERIC );
 	$meta = get_post_meta( $id );
+	if ( ! is_array( $meta ) ) {
+		return RestTools\error( 'notice_metadata', 'WordPress could not read the notice metadata. Review the reference post before retrying.', 503 );
+	}
 	// Core editor and publication bookkeeping and Yoast copy provenance vary between individual posts.
 	$meta = array_diff_key( $meta, array_flip( BOOKKEEPING ) );
 	unset( $meta['_thumbnail_id'] );
@@ -85,42 +88,33 @@ function render_settings(): void {
 /** Save the opt-in only from the bound site's administrator form. */
 function save_settings(): void {
 	if ( ! current_user_can( 'manage_options' ) || ! Connector\is_bound() ) {
-		wp_die( 'Open the settings on the bound website as an administrator.', '', array( 'response' => 403 ) );
+		wp_die( esc_html__( 'Open the settings on the bound website as an administrator.', 'church-website-connector' ), '', array( 'response' => 403 ) );
 	}
+	Connector\AdminRequest\require_form( is_string( $_POST['_wpnonce'] ?? null ) );
 	$previous = get_option( OPTION, array() );
 	check_admin_referer( 'notice_reference_' . hash( 'sha256', maybe_serialize( array( $previous, Connector\current_identity() ) ) ) );
-	$value = isset( $_POST['reference_id'] ) && is_string( $_POST['reference_id'] ) ? sanitize_text_field( wp_unslash( $_POST['reference_id'] ) ) : null;
-	if ( '' === $value ) {
+	$id = Connector\AdminRequest\post_id( $_POST, 'reference_id' );
+	if ( 0 === $id ) {
 		$policy = array();
 		$saved  = ! $previous || RestTools\conditional_delete( OPTION, $previous );
 	} else {
-		if ( ! is_string( $value ) || ! ctype_digit( $value ) || (int) $value < 1 ) {
-			wp_die( 'Enter a positive reference post ID.', '', array( 'response' => 400 ) );
+		if ( null === $id ) {
+			wp_die( esc_html__( 'Enter a positive reference post ID.', 'church-website-connector' ), '', array( 'response' => 400 ) );
 		}
-		$policy = reference( (int) $value );
+		$policy = reference( $id );
 		if ( is_wp_error( $policy ) ) {
 			wp_die( esc_html( $policy->get_error_message() ), '', array( 'response' => 409 ) );
 		}
 		$policy['approval_id'] = wp_generate_uuid4();
 		if ( $previous ) {
-			global $wpdb;
-			// Compare the administrator's reviewed option, including its unique approval ID.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- An atomic comparison prevents a concurrent settings save from overwriting a revocation.
-			$saved = 1 === $wpdb->update(
-				$wpdb->options,
-				array( 'option_value' => maybe_serialize( $policy ) ),
-				array(
-					'option_name'  => OPTION,
-					'option_value' => maybe_serialize( $previous ),
-				)
-			);
-			wp_cache_delete( OPTION, 'options' );
+			// Match the approval ID and design together so a concurrent revocation wins.
+			$saved = is_array( $previous ) && RestTools\replace_saved_preview( OPTION, $previous, $policy );
 		} else {
 			$saved = add_option( OPTION, $policy, '', false );
 		}
 	}
 	if ( ! $saved || get_option( OPTION, array() ) !== $policy ) {
-		wp_die( 'The notice reference could not be saved. Check the current setting.', '', array( 'response' => 409 ) );
+		wp_die( esc_html__( 'The notice reference could not be saved. Check the current setting.', 'church-website-connector' ), '', array( 'response' => 409 ) );
 	}
 	wp_safe_redirect( admin_url( 'options-general.php?page=church-website-connector' ) );
 	exit;

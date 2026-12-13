@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @return true|\WP_Error
  */
-function permission() {
+function permission(): true|\WP_Error {
 	$permission = Connector\status_permission();
 	if ( is_wp_error( $permission ) ) {
 		return $permission;
@@ -56,7 +56,7 @@ function plugin_row( string $file, array $data, string $mode ): array {
  *
  * @return array|\WP_Error
  */
-function read() {
+function read(): array|\WP_Error {
 	$permission = permission();
 	if ( is_wp_error( $permission ) ) {
 		return $permission;

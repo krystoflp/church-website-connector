@@ -36,7 +36,7 @@ function ranges( string $content, ?array &$references = null, ?array &$blocks = 
 			}
 			$blocks[ $number ] = array(
 				'name'   => $name,
-				'parent' => $stack ? end( $stack )[4] : 0,
+				'parent' => $stack ? array_last( $stack )[4] : 0,
 				'attrs'  => $attrs,
 				'start'  => $start,
 				'inner'  => $end,
@@ -201,12 +201,29 @@ function describe_all( array $ranges ): array {
 	return $files;
 }
 
-/** Recognise direct links to the verified file, including site-root paths and PDF viewer fragments. */
-function matches_pdf_url( mixed $target, string $url ): bool {
+/**
+ * Recognise direct links to the verified file, including site-root paths and PDF viewer fragments.
+ *
+ * @param mixed       $target Saved destination.
+ * @param string      $url    Approved attachment address.
+ * @param string|null $base   Verified containing permalink for a relative path.
+ */
+function matches_pdf_url( mixed $target, string $url, ?string $base = null ): bool {
 	if ( ! is_string( $target ) ) {
 		return false;
 	}
 	$address = explode( '#', $target, 2 )[0];
+	if ( path_relative( $address ) ) {
+		if ( null === $base || str_contains( $address, '?' ) || preg_match( '~[\x00-\x20\x7f\\\\]|%(?![a-f0-9]{2})|%(?:2e|2f|5c|25)~i', $address ) ) {
+			return false;
+		}
+		$from = \Uri\WhatWg\Url::parse( $base );
+		if ( ! $from ) {
+			return false;
+		}
+		$resolved = \Uri\WhatWg\Url::parse( $address, $from, $errors );
+		return $resolved && ! $errors && $resolved->toAsciiString() === $url;
+	}
 	if ( $address === $url ) {
 		return true;
 	}
@@ -227,6 +244,39 @@ function matches_pdf_url( mixed $target, string $url ): bool {
 	return in_array( $origin, array( $host, $host . $port, $scheme . ':' . $host, $scheme . ':' . $host . $port ), true );
 }
 
+/**
+ * Only a nonempty directory-relative reference needs the containing post's permalink.
+ *
+ * @param mixed $value Raw saved URL.
+ */
+function path_relative( mixed $value ): bool {
+	return is_string( $value ) && '' !== $value && ! preg_match( '~^(?:[/#?]|[a-z][a-z0-9+.-]*:)~i', $value );
+}
+
+/**
+ * Find directory-dependent references even in File blocks without a verified PDF.
+ *
+ * @param array $file Parsed File block.
+ */
+function needs_directory( array $file ): bool {
+	if ( path_relative( $file['attrs']['href'] ?? null ) || path_relative( $file['attrs']['textLinkHref'] ?? null ) ) {
+		return true;
+	}
+	$html = new \WP_HTML_Tag_Processor( $file['html'] );
+	while ( $html->next_tag() ) {
+		$name = match ( $html->get_tag() ) {
+			'A' => 'href',
+			'OBJECT' => 'data',
+			'EMBED', 'IFRAME' => 'src',
+			default => null,
+		};
+		if ( $name && path_relative( $html->get_attribute( $name ) ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /** Display filenames only, without URL credentials, query strings or viewer fragments. */
 function linked_filename( mixed $url ): string {
 	if ( ! is_string( $url ) || '' === $url ) {
@@ -240,8 +290,18 @@ function linked_filename( mixed $url ): string {
 	return is_string( $path ) ? sanitize_text_field( wp_basename( rawurldecode( $path ) ) ) : '';
 }
 
-/** Verify every saved destination, even when a later link in the same block is correct. */
-function publication_targets( array $file, int $number, string $url ): array|\WP_Error {
+/**
+ * Verify every saved destination, even when a later link in the same block is correct.
+ *
+ * @param array         $file   Parsed File block.
+ * @param int           $number Local block number.
+ * @param string        $url    Verified PDF URL.
+ * @param callable|null $base   Resolve the public permalink only when needed.
+ */
+function publication_targets( array $file, int $number, string $url, ?callable $base = null ): array|\WP_Error {
+	$matches  = static function ( $value ) use ( $url, $base ): bool {
+		return matches_pdf_url( $value, $url, $base && path_relative( $value ) ? $base() : null );
+	};
 	$mismatch = static function ( $role, $target = null ) use ( $number, $url ) {
 		$expected = linked_filename( $url );
 		$linked   = linked_filename( $target );
@@ -259,7 +319,7 @@ function publication_targets( array $file, int $number, string $url ): array|\WP
 		);
 	};
 	foreach ( array( 'href', 'textLinkHref' ) as $attribute ) {
-		if ( array_key_exists( $attribute, $file['attrs'] ) && ! matches_pdf_url( $file['attrs'][ $attribute ], $url ) ) {
+		if ( array_key_exists( $attribute, $file['attrs'] ) && ! $matches( $file['attrs'][ $attribute ] ) ) {
 			return $mismatch( 'the saved File block URL differs from its PDF attachment', $file['attrs'][ $attribute ] );
 		}
 	}
@@ -279,7 +339,7 @@ function publication_targets( array $file, int $number, string $url ): array|\WP
 		} else {
 			continue;
 		}
-		if ( ! matches_pdf_url( $html->get_attribute( $attribute ), $url ) ) {
+		if ( ! $matches( $html->get_attribute( $attribute ) ) ) {
 			$labels = array(
 				'link_url'     => 'the file link does not point directly to its PDF attachment',
 				'download_url' => 'the download button does not point directly to its PDF attachment',
@@ -308,14 +368,23 @@ function reviewable_upload( int $id ): ?string {
 	return $actual;
 }
 
-/** Resolve a same-origin, readable PDF attachment using WordPress Media Library. */
-function attachment( int $id ): array|\WP_Error {
+/**
+ * Resolve a same-origin, readable Media Library file. Replacement always requires a PDF.
+ *
+ * @param int  $id  Attachment ID.
+ * @param bool $pdf Require the native PDF type, extension and signature.
+ */
+function attachment( int $id, bool $pdf = true ): array|\WP_Error {
+	$path = RestTools\route( 'media', $id );
+	if ( is_wp_error( $path ) ) {
+		return $path;
+	}
 	$attachment = get_post( $id );
 	if ( ! $attachment || 'attachment' !== $attachment->post_type || 'inherit' !== $attachment->post_status
-		|| 'application/pdf' !== $attachment->post_mime_type ) {
-		return RestTools\error( 'pdf_attachment', 'Choose a PDF attachment from this website’s Media Library.' );
+		|| ( 'application/pdf' === $attachment->post_mime_type ) !== $pdf ) {
+		return RestTools\error( 'pdf_attachment', 'Choose an attachment of the expected type from this website’s Media Library.' );
 	}
-	$media = RestTools\dispatch( 'GET', RestTools\route( 'media', $id ) );
+	$media = RestTools\dispatch( 'GET', $path );
 	if ( is_wp_error( $media ) ) {
 		return $media;
 	}
@@ -326,18 +395,18 @@ function attachment( int $id ): array|\WP_Error {
 	$path  = $parts['path'] ?? '';
 	if ( '' === $url || ( $parts['scheme'] ?? '' ) !== $site['scheme'] || ( $parts['host'] ?? '' ) !== $site['host']
 		|| array_intersect( array_keys( (array) $parts ), array( 'port', 'user', 'pass', 'query', 'fragment' ) )
-		|| ! str_ends_with( strtolower( $path ), '.pdf' ) ) {
-		return RestTools\error( 'pdf_site', 'The PDF must have a file URL on this website.' );
+		|| str_ends_with( strtolower( $path ), '.pdf' ) !== $pdf ) {
+		return RestTools\error( 'pdf_site', 'The document must have a matching file URL on this website.' );
 	}
 
 	$actual = reviewable_upload( $id );
 	if ( ! $actual ) {
-		return RestTools\error( 'pdf_file', 'The PDF must be a readable uploads file of at most 50 MiB.' );
+		return RestTools\error( 'pdf_file', 'The document must be a readable uploads file of at most 50 MiB.' );
 	}
 	$signature = file_get_contents( $actual, false, null, 0, 5 );
-	$digest    = '%PDF-' === $signature ? hash_file( 'sha256', $actual ) : false;
+	$digest    = false !== $signature && ( '%PDF-' === $signature ) === $pdf ? hash_file( 'sha256', $actual ) : false;
 	if ( false === $digest ) {
-		return RestTools\error( 'pdf_file', 'WordPress could not verify the bytes of this PDF.' );
+		return RestTools\error( 'pdf_file', 'WordPress could not verify the bytes of this document.' );
 	}
 	return array(
 		'attachment_id' => $id,
@@ -346,7 +415,11 @@ function attachment( int $id ): array|\WP_Error {
 	);
 }
 
-/** Read the next significant token, including closing tags and unexpected content. */
+/**
+ * Advance the processor to the next significant token, including closing tags and unexpected content.
+ *
+ * @phpstan-impure
+ */
 function file_token( \WP_HTML_Tag_Processor $html ): ?string {
 	while ( $html->next_token() ) {
 		if ( '#text' === $html->get_token_name() && '' === trim( $html->get_modifiable_text(), " \t\r\n\f" ) ) {
@@ -369,6 +442,17 @@ function file_classes( \WP_HTML_Tag_Processor $html, string $expected ): bool {
 	sort( $actual );
 	sort( $wanted );
 	return $actual === $wanted;
+}
+
+/**
+ * Retain the viewer position independently on each supported destination.
+ *
+ * @param mixed  $previous Saved address for this element.
+ * @param string $url      Replacement file URL.
+ */
+function replacement_url( mixed $previous, string $url ): string {
+	$fragment = is_string( $previous ) ? strstr( $previous, '#' ) : false;
+	return false === $fragment ? $url : $url . $fragment;
 }
 
 /** Change only the selected plain core File block, retaining link IDs and presentation. */
@@ -408,7 +492,7 @@ function replace( string $content, array $file, array $pdf, string $label ): str
 		}
 		// Gutenberg saves the filename. WordPress localises the accessible name at render time.
 		$html->set_attribute( 'aria-label', $label );
-		$html->set_attribute( 'data', $pdf['url'] );
+		$html->set_attribute( 'data', replacement_url( $html->get_attribute( 'data' ), $pdf['url'] ) );
 		if ( '/OBJECT' !== file_token( $html ) ) {
 			return $unsupported;
 		}
@@ -427,7 +511,7 @@ function replace( string $content, array $file, array $pdf, string $label ): str
 	if ( null !== $target ) {
 		$html->set_attribute( 'rel', 'noreferrer noopener' );
 	}
-	$html->set_attribute( 'href', $pdf['url'] );
+	$html->set_attribute( 'href', replacement_url( $html->get_attribute( 'href' ), $pdf['url'] ) );
 	if ( '#text' !== file_token( $html ) ) {
 		return $unsupported;
 	}
@@ -462,7 +546,7 @@ function replace( string $content, array $file, array $pdf, string $label ): str
 		} elseif ( ! file_classes( $html, 'wp-block-file__button wp-element-button' ) ) {
 			return $unsupported;
 		}
-		$html->set_attribute( 'href', $pdf['url'] );
+		$html->set_attribute( 'href', replacement_url( $html->get_attribute( 'href' ), $pdf['url'] ) );
 		if ( '#text' !== file_token( $html ) || '/A' !== file_token( $html ) ) {
 			return $unsupported;
 		}
@@ -475,9 +559,9 @@ function replace( string $content, array $file, array $pdf, string $label ): str
 		return $unsupported;
 	}
 	$attrs['id']   = $pdf['attachment_id'];
-	$attrs['href'] = $pdf['url'];
+	$attrs['href'] = replacement_url( $attrs['href'] ?? null, $pdf['url'] );
 	if ( isset( $attrs['textLinkHref'] ) ) {
-		$attrs['textLinkHref'] = $pdf['url'];
+		$attrs['textLinkHref'] = replacement_url( $attrs['textLinkHref'], $pdf['url'] );
 	}
 	$replacement = get_comment_delimited_block_content( 'core/file', $attrs, $html->get_updated_html() );
 	return substr_replace( $content, $replacement, $file['start'], $file['end'] - $file['start'] );

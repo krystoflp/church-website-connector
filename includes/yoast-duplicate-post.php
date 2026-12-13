@@ -192,6 +192,9 @@ function get_copy( $input ) {
 /** Load Yoast's 4.7 backend in a temporary screen context, without running admin_init. */
 function native_copy_backend(): bool {
 	if ( ! function_exists( 'duplicate_post_create_duplicate' ) ) {
+		if ( ! defined( 'DUPLICATE_POST_PATH' ) || ! is_readable( DUPLICATE_POST_PATH . 'admin-functions.php' ) ) {
+			return false;
+		}
 		require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
 		$screen = $GLOBALS['current_screen'] ?? null;
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Yoast's admin file checks this screen; restore it immediately without firing the administrator lifecycle.
@@ -412,6 +415,9 @@ function locked_batch( string $name ) {
 	global $wpdb;
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Serialize concurrent retries and verify the actual stored receipt.
 	$value = $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s FOR UPDATE', $wpdb->options, $name ) );
+	if ( $wpdb->last_error ) {
+		return error( 'storage', 'WordPress could not lock the batch receipt. Retry with the same request ID.', 503 );
+	}
 	wp_cache_delete( $name, 'options' );
 	return maybe_unserialize( $value );
 }
@@ -436,6 +442,9 @@ function begin_batch( string $key, array $ids, array $groups ) {
 		static function () use ( $name, $key, $ids, $initial ) {
 			$new   = RestTools\insert_lock( $name, maybe_serialize( $initial ) );
 			$saved = locked_batch( $name );
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
 			if ( ! is_array( $saved ) || ( $saved['source_ids'] ?? null ) !== $ids ) {
 				return error( 'request_in_use', 'This request ID belongs to another selection or has an unverified earlier receipt.' );
 			}
@@ -508,17 +517,20 @@ function copy_selection( int $root, array $group, array $ids, array &$files ) {
 /**
  * Commit a native copy and its receipt together, or record a rolled-back item failure.
  *
- * @param string $name Receipt option name.
- * @param int    $root Root of this group.
- * @param array  $group Selected sources covered by this root.
- * @param array  $files Local files to clean up on rollback.
- * @param mixed  $item_error Failure of the native copy, distinct from a receipt/storage failure.
+ * @param string         $name Receipt option name.
+ * @param int            $root Root of this group.
+ * @param array          $group Selected sources covered by this root.
+ * @param array          $files Local files to clean up on rollback.
+ * @param \WP_Error|null $item_error Failure of the native copy, distinct from a receipt/storage failure.
  */
-function batch_step( string $name, int $root, array $group, array &$files, &$item_error ) {
+function batch_step( string $name, int $root, array $group, array &$files, ?\WP_Error &$item_error ): array|\WP_Error {
 	return Rewrite\atomic(
 		$group,
 		static function () use ( $name, $root, $group, &$files, &$item_error ) {
 			$saved = locked_batch( $name );
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
 			if ( ! is_array( $saved ) || ( $saved['groups'][ $root ] ?? null ) !== $group ) {
 				return error( 'request_expired', 'The saved batch is no longer available. Check its drafts before starting another request.' );
 			}
@@ -561,8 +573,30 @@ function batch_step( string $name, int $root, array $group, array &$files, &$ite
 				}
 			}
 			return $saved;
+		},
+		static function () use ( &$files ): void {
+			// Disarm shutdown cleanup before post-commit cache hooks can interrupt the request.
+			$files = array();
 		}
 	);
+}
+
+/**
+ * Remove only uploads pending in the interrupted or rolled-back group.
+ *
+ * @param array $files Paths captured by native upload and metadata callbacks.
+ */
+function cleanup_copy_files( array &$files ): void {
+	if ( ! $files ) {
+		return;
+	}
+	$uploads = realpath( wp_get_upload_dir()['basedir'] );
+	foreach ( array_unique( $files ) as $file ) {
+		if ( $uploads && is_file( $file ) ) {
+			wp_delete_file_from_directory( $file, $uploads );
+		}
+	}
+	$files = array();
 }
 
 /**
@@ -593,7 +627,7 @@ function apply_copy( $input ) {
 			return error( 'rewrite_copy', 'Choose an original or an ordinary copy for this operation.' );
 		}
 		$ancestors         = $copy_children && is_post_type_hierarchical( $source->post_type ) ? array_intersect( get_post_ancestors( $source ), $ids ) : array();
-		$root              = $ancestors ? end( $ancestors ) : $id;
+		$root              = $ancestors ? array_last( $ancestors ) : $id;
 		$groups[ $root ][] = $id;
 	}
 	$key   = hash( 'sha256', Connector\identity_fingerprint( Connector\current_identity() ) . ':' . get_current_user_id() . ':' . strtolower( $key ) );
@@ -603,17 +637,8 @@ function apply_copy( $input ) {
 	}
 	if ( ! $saved['complete'] ) {
 		$files   = array();
-		$cleanup = static function () use ( &$files ) {
-			if ( ! $files ) {
-				return;
-			}
-			$uploads = realpath( wp_get_upload_dir()['basedir'] );
-			foreach ( array_unique( $files ) as $file ) {
-				if ( $uploads && is_file( $file ) ) {
-					wp_delete_file_from_directory( $file, $uploads );
-				}
-			}
-			$files = array();
+		$cleanup = static function () use ( &$files ): void {
+			cleanup_copy_files( $files );
 		};
 		register_shutdown_function( $cleanup );
 		foreach ( $saved['groups'] as $root => $group ) {
@@ -628,7 +653,6 @@ function apply_copy( $input ) {
 					return $saved;
 				}
 			}
-			$files = array();
 		}
 	}
 	unset( $saved['groups'] );

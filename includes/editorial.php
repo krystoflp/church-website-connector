@@ -98,15 +98,19 @@ function search( string $collection, $input ): array|\WP_Error {
 		add_filter( $hook, $inclusive, 10, 2 );
 	}
 	try {
-		$response = rest_do_request( $request );
+		$response = RestTools\checked_response( rest_do_request( $request ) );
 	} finally {
 		remove_filter( $hook, $inclusive, 10 );
 	}
 	if ( is_wp_error( $response ) || $response->get_status() >= 400 ) {
 		return RestTools\error( 'search_denied', 'WordPress refused the search or this results page is unavailable.', is_wp_error( $response ) ? 500 : $response->get_status() );
 	}
+	$data = $response->get_data();
+	if ( ! is_array( $data ) ) {
+		return RestTools\error( 'search_denied', 'WordPress returned an unexpected search result.', 502 );
+	}
 	$items = array();
-	foreach ( $response->get_data() as $row ) {
+	foreach ( $data as $row ) {
 		$id   = (int) ( $row['id'] ?? 0 );
 		$post = get_post( $id );
 		if ( ! $id || ! $post || ( $media ? 'attachment' : 'post' ) !== $post->post_type || ! current_user_can( 'edit_post', $id )
@@ -307,8 +311,7 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 		return is_array( $plan ) && ! $plan['body'] ? RestTools\error( 'unchanged', 'The selected revision matches the current fields.', 409 ) : $plan;
 	}
 	$post = $state['post'];
-	$type = get_post_type_object( $post->post_type );
-	if ( ! $type || ! current_user_can( $type->cap->publish_posts ) ) {
+	if ( ! PostTools\can_publish_type( $post->post_type ) ) {
 		return RestTools\error( 'post_publish_permission', 'Your WordPress account cannot manage publication for this item.', 403 );
 	}
 	$cancel = 'cancel_schedule' === $operation;
@@ -345,10 +348,6 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 		return RestTools\error( 'post_visibility', 'Use the WordPress editor to manage publication of a password-protected item.', 409 );
 	}
 
-	$review = $cancel ? $state['review'] : PostTools\review_files( $state );
-	if ( is_wp_error( $review ) ) {
-		return $review;
-	}
 	// Cancelling uses the already reviewed stored instant, including repeated local times.
 	$date = $cancel ? array(
 		'local' => $post->post_date,
@@ -360,6 +359,15 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 	$status = $cancel ? 'draft' : ( $page ? 'publish' : 'future' );
 	if ( ( $page && $date['timestamp'] > time() ) || ( 'future' === $status && $date['timestamp'] < time() + MINUTE_IN_SECONDS ) ) {
 		return RestTools\error( 'publication_date', $page ? 'Choose a current or past publication time for immediate page publication.' : 'Schedule publication at least one minute from now.', 409 );
+	}
+	$expected = array(
+		'post_status'   => $status,
+		'post_date'     => $date['local'],
+		'post_date_gmt' => $date['gmt'],
+	);
+	$review   = $cancel ? $state['review'] : PostTools\review_files( $state, $post, $expected );
+	if ( is_wp_error( $review ) ) {
+		return $review;
 	}
 	$local            = str_replace( ' ', 'T', $date['local'] );
 	$gmt              = str_replace( ' ', 'T', $date['gmt'] ) . 'Z';
@@ -374,11 +382,7 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 			'status'   => $status,
 			'date_gmt' => $gmt,
 		),
-		'expected' => array(
-			'post_status'   => $status,
-			'post_date'     => $date['local'],
-			'post_date_gmt' => $date['gmt'],
-		),
+		'expected' => $expected,
 	);
 	if ( $cancel ) {
 		unset( $plan['body']['date_gmt'] );
@@ -422,7 +426,7 @@ function revision( array $state, mixed $revision_id, bool $for_restore = false )
 	if ( '' !== $post->post_password && 'publish' === $post->post_status ) {
 		return RestTools\error( 'post_visibility', 'Use the WordPress editor to restore a revision of a password-protected item.', 409 );
 	}
-	if ( 'publish' === $post->post_status && ! current_user_can( get_post_type_object( $post->post_type )->cap->publish_posts ) ) {
+	if ( 'publish' === $post->post_status && ! PostTools\can_publish_type( $post->post_type ) ) {
 		return RestTools\error( 'post_publish_permission', 'Your account cannot approve changes to this published item.', 403 );
 	}
 	$guards = array();
@@ -443,7 +447,7 @@ function revision( array $state, mixed $revision_id, bool $for_restore = false )
 		$public = in_array( $post->post_status, array( 'publish', 'future' ), true );
 		if ( $public ) {
 			$guards['verify_files'] = true;
-			$files                  = is_wp_error( $files ) ? $files : PostTools\review_files( array( 'review' => $review ) + $files );
+			$files                  = is_wp_error( $files ) ? $files : PostTools\review_files( array( 'review' => $review ) + $files, $post, $expected );
 			if ( is_wp_error( $files ) ) {
 				$message = 'The revision contains a file reference that needs review before restoring it to this post.';
 				$private = RestTools\review_response( $files );

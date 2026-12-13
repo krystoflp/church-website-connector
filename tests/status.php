@@ -14,13 +14,36 @@ namespace ChurchWebsiteConnector\AdapterSetup {
  function presentation(){return ['message'=>'Native adapter status'];}
 }
 namespace WPMedia\MCP\OAuth { class Bootstrap {} }
+namespace ObjectCachePro\Caches {
+ final class RedisObjectCache {
+    public array $commands = [];
+    public mixed $reply = 'PONG';
+    public function connection(): self { return $this; }
+    public function rawCommand(string $command): mixed {
+        $this->commands[] = $command;
+        if ($this->reply instanceof \Throwable) throw $this->reply;
+        return $this->reply;
+    }
+ }
+ final class ArrayObjectCache {}
+}
 namespace {
+class WP_Object_Cache {
+    public mixed $connected = true;
+    public function redis_status(): mixed { return $this->connected; }
+    public function redis_instance(): never { throw new RuntimeException('Unexpected client access'); }
+    public function redis_version(): never { throw new RuntimeException('Unexpected version lookup'); }
+}
+$wp_object_cache = new WP_Object_Cache();
+$external = true;
+function wp_using_ext_object_cache(){return $GLOBALS['external'];}
 define('ABSPATH',__DIR__);$flags=['generatepress_bridge'=>true,'codex'=>false];$bound=true;$provider_ready=true;$adapter=['compatible'=>true];$checks=0;define('WP_ROCKET_VERSION','3.24');
 function add_action(...$args){}function add_filter(...$args){}function __($s,$domain=''){return $s;}
 function esc_attr($s){return htmlspecialchars((string)$s,ENT_QUOTES);}function esc_html($s){return esc_attr($s);}
 function esc_html__($s,$domain=''){return esc_html($s);}
 function check($ok,$message){++$GLOBALS['checks'];if(!$ok)throw new \RuntimeException('STATUS: '.$message);}
 $root=is_file(__DIR__.'/../includes/status.php')?dirname(__DIR__):dirname(__DIR__).'/church-website-connector';
+require $root.'/includes/object-cache-status.php';
 require $root.'/includes/maintenance.php';require $root.'/includes/status.php';
 use ChurchWebsiteConnector\Maintenance as M;use ChurchWebsiteConnector\Status as S;
 foreach([false,true] as $bound){foreach([false,true] as $provider_ready){foreach([false,true] as $bridge){foreach([false,true] as $codex){
@@ -42,6 +65,41 @@ $base=['dependencies'=>['wordpress_abilities'=>true,'generatepress_ai_version'=>
  'used_css'=>['enabled'=>true,'ready'=>true,'current_user_can_clear'=>true,'legacy_helpers_active'=>[],'message'=>'Ready'],
  'integrations'=>[['integration'=>'ws-form','label'=>'WS Form Pro','enabled'=>true,'compatible'=>true,'installed_version'=>'1.12.20','supported_versions'=>'>=1.12.20 <1.13']]];
 check(count(array_filter(S\rows($base),fn($r)=>$r['level']!=='green'))===0,'All ready requirements and helpers are green');
+// Read fresh provider state without invoking any cache key or configuration operations.
+function check_cache_state(string $colour, string $message): void {
+    $row = \ChurchWebsiteConnector\ObjectCacheStatus\status();
+    check($row['level'] === $colour && str_contains($row['message'], $message), 'Cache result: '.$message);
+    check(!str_contains(json_encode($row), 'SECRET'), 'Cache status does not leak provider data');
+}
+check_cache_state('green', 'Redis Object Cache (Redis)');
+$wp_object_cache->connected = false;
+check_cache_state('red', 'Connection failed');
+$wp_object_cache->connected = 'SECRET';
+check_cache_state('yellow', 'could not be verified');
+$wp_object_cache->connected = true;
+check_cache_state('green', 'Redis Object Cache (Redis)');
+$external = false;
+check_cache_state('yellow', 'No persistent object cache');
+$external = true;
+$wp_object_cache = null;
+check_cache_state('yellow', 'could not be verified');
+$wp_object_cache = new class {
+    public function redis_status(): never { throw new RuntimeException('Unknown drop-in must not be called'); }
+};
+check_cache_state('yellow', 'could not be verified');
+$wp_object_cache = new \ObjectCachePro\Caches\ArrayObjectCache();
+check_cache_state('yellow', 'request memory only');
+$wp_object_cache = new \ObjectCachePro\Caches\RedisObjectCache();
+foreach (['SECRET', false, null, new RuntimeException('SECRET')] as $reply) {
+    $wp_object_cache->reply = $reply;
+    check_cache_state('yellow', 'could not be verified');
+}
+foreach (['PONG', '+PONG', true] as $reply) {
+    $wp_object_cache->reply = $reply;
+    check_cache_state('green', 'Object Cache Pro (Redis)');
+}
+check($wp_object_cache->commands === array_fill(0, 7, 'PING'), 'Only one read-only ping per status display');
+$wp_object_cache = new WP_Object_Cache();
 foreach(['wordpress_abilities','generatepress_ai_version','generatepress_license_cached_active','generateblocks_version'] as $key){$s=$base;$s['dependencies'][$key]=null;check(count(array_filter(S\rows($s),fn($r)=>$r['level']==='red'))>0,'A missing required dependency is red: '.$key);}
 $s=$base;$s['integrations'][0]['installed_version']=null;$s['integrations'][0]['compatible']=false;check(S\rows($s)['ws-form']['level']==='yellow','Enabled optional helper without its plugin is yellow');
 $s['integrations'][0]['enabled']=false;check(S\rows($s)['ws-form']['level']==='green'&&S\rows($s)['ws-form']['off'],'An intentional optional off choice is accurately labelled');

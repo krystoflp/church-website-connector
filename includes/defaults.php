@@ -1,12 +1,21 @@
 <?php
-/** Explicit administrator restoration of connector settings and update preferences. */
+/**
+ * Explicit administrator restoration of connector settings and update preferences.
+ *
+ * @package ChurchWebsiteConnector
+ */
+
 declare(strict_types=1);
 
 namespace ChurchWebsiteConnector\Defaults;
 
 use ChurchWebsiteConnector as Connector;
 
+use ChurchWebsiteConnector\AdminRequest;
+
 defined( 'ABSPATH' ) || exit;
+
+require_once __DIR__ . '/admin-request.php';
 
 const ACTION = 'church_connector_restore_defaults';
 
@@ -48,9 +57,14 @@ function flags(): array {
 	);
 }
 
-/** Validate before any mutation; opening settings and ordinary upgrades do not reset choices. */
-function restore_request( array $input ) {
-	if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+/**
+ * Validate the administrator, site and action nonce before restoring any settings.
+ *
+ * @param array $input Posted form fields, including the action and nonce.
+ * @return array|\WP_Error Enabled and blocked update choices, or the first refused operation.
+ */
+function restore_request( array $input ): array|\WP_Error {
+	if ( ! AdminRequest\is_post() ) {
 		return new \WP_Error( 'church_connector_defaults_method', __( 'Use Restore to defaults in ChurchWeb Connector settings.', 'church-website-connector' ), array( 'status' => 405 ) );
 	}
 	if ( ! is_user_logged_in() || ! current_user_can( 'manage_options' ) || ! current_user_can( 'update_plugins' ) || ! Connector\is_bound() ) {
@@ -118,8 +132,7 @@ function restore_request( array $input ) {
 function admin_post(): void {
 	$result = restore_request( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The method, permissions and action nonce are checked in restore_request().
 	if ( is_wp_error( $result ) ) {
-		$data = $result->get_error_data();
-		wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => is_array( $data ) ? ( $data['status'] ?? 400 ) : 400 ) );
+		wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => (int) AdminRequest\error_status( $result ) ) );
 	}
 	set_transient( 'church_connector_defaults_result_' . get_current_user_id(), $result, 5 * MINUTE_IN_SECONDS );
 	wp_safe_redirect( admin_url( 'options-general.php?page=church-website-connector' ) );

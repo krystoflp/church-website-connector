@@ -17,7 +17,13 @@ function allow_rocket_discovery( $wp ) {
 	if ( ! defined( 'WP_ROCKET_VERSION' ) || ! class_exists( '\GeneratePress_AI_OAuth' ) ) {
 		return;
 	}
-	$path      = wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH );
+	$request = wp_unslash( $_SERVER['REQUEST_URI'] ?? '' );
+	if ( ! is_string( $request ) ) {
+		return;
+	}
+	// Leave query parsing to WordPress. Never resolve or decode the request path.
+	$target    = explode( '?', $request, 2 )[0];
+	$path      = wp_parse_url( $target, PHP_URL_PATH );
 	$root      = rtrim( (string) wp_parse_url( \ChurchWebsiteConnector\bound_site(), PHP_URL_PATH ), '/' );
 	$documents = array(
 		$root . '/.well-known/oauth-protected-resource'    => 'protected-resource',
@@ -25,7 +31,7 @@ function allow_rocket_discovery( $wp ) {
 		$root . '/.well-known/oauth-authorization-server'  => 'authorization-server',
 		$root . '/.well-known/oauth-authorization-server/' => 'authorization-server',
 	);
-	if ( ! is_string( $path ) || ! isset( $documents[ $path ] ) ) {
+	if ( ! is_string( $path ) || ! isset( $documents[ $path ] ) || ! \ChurchWebsiteConnector\site_uri_matches( $target, $path ) ) {
 		return;
 	}
 	if ( ( $wp->query_vars['mcp_oauth_discovery'] ?? '' ) !== $documents[ $path ] ) {
@@ -42,10 +48,12 @@ add_action( 'parse_request', __NAMESPACE__ . '\\allow_rocket_discovery', -1 );
  * authorization flow still checks the redirect, PKCE, consent and permissions.
  */
 function trust_official_codex( array $publishers ): array {
-	if ( ! \ChurchWebsiteConnector\feature_enabled( 'codex' ) ) { return $publishers; }
+	if ( ! \ChurchWebsiteConnector\feature_enabled( 'codex' ) ) {
+		return $publishers;
+	}
 	$publishers['church-website-connector-codex'] = array(
 		'client_ids' => array( 'https://chatgpt.com/oauth/codex/client.json' ),
-		'host' => 'chatgpt.com',
+		'host'       => 'chatgpt.com',
 	);
 	return $publishers;
 }

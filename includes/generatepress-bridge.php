@@ -130,6 +130,26 @@ function connection_ready(): bool {
 	}
 }
 
+/**
+ * Skip an incomplete or incompatible registration without hiding other tools.
+ *
+ * @param mixed $ability Entry from the live WordPress registry.
+ */
+function public_ability( mixed $ability ): bool {
+	if ( ! is_object( $ability ) || ! method_exists( $ability, 'get_meta' ) ) {
+		return false;
+	}
+	try {
+		if ( ! ( new \ReflectionMethod( $ability, 'get_meta' ) )->isPublic() ) {
+			return false;
+		}
+		$meta = $ability->get_meta();
+		return is_array( $meta ) && is_array( $meta['mcp'] ?? null ) && true === ( $meta['mcp']['public'] ?? null );
+	} catch ( \Throwable $exception ) {
+		return false;
+	}
+}
+
 /** Use the provider's public extension filter; retain each native callback. */
 function ability_ids( $ids ) {
 	if ( ! is_array( $ids ) || ! \ChurchWebsiteConnector\feature_enabled( 'generatepress_bridge' ) || ! environment_ready() ) {
@@ -137,12 +157,7 @@ function ability_ids( $ids ) {
 	}
 	$registered = function_exists( 'wp_get_abilities' ) ? wp_get_abilities() : array();
 	foreach ( ABILITIES as $name ) {
-		$ability = $registered[ $name ] ?? null;
-		if ( ! is_object( $ability ) || ! method_exists( $ability, 'get_meta' ) ) {
-			continue;
-		}
-		$meta = $ability->get_meta();
-		if ( is_array( $meta ) && ( $meta['mcp']['public'] ?? null ) === true && ! in_array( $name, $ids, true ) ) {
+		if ( ! in_array( $name, $ids, true ) && public_ability( $registered[ $name ] ?? null ) ) {
 			$ids[] = $name;
 		}
 	}

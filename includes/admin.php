@@ -1,9 +1,17 @@
 <?php
+/**
+ * Render connection status and handle administrator actions for the current installation.
+ *
+ * @package ChurchWebsiteConnector
+ */
+
 declare(strict_types=1);
 
 namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
+
+require_once __DIR__ . '/admin-request.php';
 
 function admin_menu(): void {
 	$page = add_options_page( 'ChurchWeb Connector', 'ChurchWeb Connector', 'manage_options', 'church-website-connector', __NAMESPACE__ . '\\admin_page' );
@@ -13,11 +21,17 @@ function admin_menu(): void {
 }
 
 function plugin_links( array $links ): array {
-	array_unshift( $links, '<a href="' . esc_url( admin_url( 'options-general.php?page=church-website-connector' ) ) . '">Settings</a>' );
+	array_unshift( $links, '<a href="' . esc_url( admin_url( 'options-general.php?page=church-website-connector' ) ) . '">' . esc_html__( 'Settings', 'church-website-connector' ) . '</a>' );
 	return $links;
 }
 
-function status_permission( $input = null ) {
+/**
+ * Restrict local connection diagnostics to a signed-in administrator.
+ *
+ * @param mixed $input Optional ability argument. Authority comes from the current account.
+ * @return true|\WP_Error Access decision for the current request.
+ */
+function status_permission( $input = null ): true|\WP_Error {
 	return is_user_logged_in() && current_user_can( 'manage_options' ) ? true
 		: new \WP_Error( 'church_connector_forbidden', 'An administrator must read connection status.', array( 'status' => 403 ) );
 }
@@ -90,8 +104,11 @@ function rocket_notice_dismissed(): bool {
 
 /** Dismissing a notice never changes readiness, feature settings or other users. */
 function dismiss_rocket_notice(): void {
-	if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+	if ( ! AdminRequest\is_post() ) {
 		wp_send_json_error( array( 'message' => 'Use a POST request.' ), 405 );
+	}
+	if ( ! is_string( $_POST['nonce'] ?? null ) ) {
+		wp_send_json_error( array( 'message' => __( 'Reload the page and try again.', 'church-website-connector' ) ), 403 );
 	}
 	check_ajax_referer( ROCKET_NOTICE, 'nonce' );
 	if ( ! current_user_can( 'manage_options' ) ) {
@@ -127,7 +144,8 @@ function dependency_notice(): void {
 		unset( $issues['wp_rocket'] );
 	}
 	if ( ! $issues ) {
-		return; }
+		return;
+	}
 	echo '<div class="notice notice-warning"><p><strong>ChurchWeb Connector needs setup</strong></p><ul>';
 	foreach ( $issues as $issue ) {
 		echo '<li>' . esc_html( $issue['message'] ) . ' <a' . ( 'Open GeneratePress AI setup' === $issue['action'] ? ' class="button button-primary"' : '' ) . ' href="' . esc_url( $issue['url'] ) . '">' . esc_html( $issue['action'] ) . '</a></li>';
@@ -143,8 +161,13 @@ function connection_details(): array {
 	);
 }
 
-/** Local checks only. No licence key, token, password or user audit data is returned. */
-function connection_status( $input = array() ) {
+/**
+ * Report local readiness without licence keys, tokens, passwords or user audit data.
+ *
+ * @param mixed $input Optional ability argument. The current installation supplies the facts.
+ * @return array|\WP_Error Local status or an administrator access refusal.
+ */
+function connection_status( $input = array() ): array|\WP_Error {
 	$permission = status_permission();
 	if ( is_wp_error( $permission ) ) {
 		return $permission;
@@ -228,6 +251,9 @@ function mcp_connection_status( $input = array() ) {
 	$status['serious_issues']         = array_keys(
 		array_filter( Status\rows( $status ), static fn( array $row ): bool => 'red' === $row['level'] )
 	);
+	if ( 'red' === ObjectCacheStatus\status()['level'] ) {
+		$status['serious_issues'][] = 'persistent_object_cache';
+	}
 	return $status;
 }
 
@@ -273,7 +299,13 @@ function register_category(): void {
 	}
 }
 
-/** A shortcut is available only for a recognised active configuration on a genuine move. */
+/**
+ * Bind the confirmation nonce to both the saved and proposed installation addresses.
+ *
+ * @param array $saved   Previously saved feature choices and binding.
+ * @param array $current Configured WordPress and home addresses.
+ * @return string Empty when reconfirmation is unavailable.
+ */
 function rebind_action( array $saved, array $current ): string {
 	$previous = array_intersect_key( $saved, $current );
 	if ( 1 !== ( $saved['schema'] ?? null ) || true !== ( $saved['enabled'] ?? false ) || is_multisite()
@@ -307,27 +339,40 @@ function render_rebind( array $saved ): void {
 	echo '</tbody></table><p>Confirming resumes the saved helpers here. Previous Used CSS grants are cleared and the current eligible administrator can regain access.</p>';
 	wp_nonce_field( $action, 'church_connector_rebind_nonce' );
 	echo '<input type="hidden" name="action" value="church_connector_save"><input type="hidden" name="confirm_saved" value="1">';
-	submit_button( 'Confirm this address and keep my settings', 'primary' );
+	submit_button( __( 'Confirm this address and keep my settings', 'church-website-connector' ), 'primary' );
 	echo '</form>';
 }
 
+/**
+ * Bind a settings submission to the reviewed options and installation addresses.
+ *
+ * @return void Redirects on success and stops on a refused or conflicting save.
+ */
 function admin_save(): void {
 	if ( ! current_user_can( 'manage_options' ) ) {
-		wp_die( 'An administrator must change connection settings.', '', array( 'response' => 403 ) );
+		wp_die( esc_html__( 'An administrator must change connection settings.', 'church-website-connector' ), '', array( 'response' => 403 ) );
 	}
+	$nonce_field = isset( $_POST['confirm_saved'] ) ? 'church_connector_rebind_nonce' : '_wpnonce';
+	AdminRequest\require_form( is_string( $_POST[ $nonce_field ] ?? null ) );
 	$stored = get_option( SETTINGS, null );
 	$review = settings_review_action( $stored, current_identity() );
 	if ( isset( $_POST['confirm_saved'] ) ) {
 		$flags  = is_array( $stored ) ? $stored : array();
 		$action = rebind_action( $flags, current_identity() );
 		if ( '' === $action ) {
-			wp_die( 'Reload ChurchWeb Connector settings to review the current address.', '', array( 'response' => 409 ) );
+			wp_die( esc_html__( 'Reload ChurchWeb Connector settings to review the current address.', 'church-website-connector' ), '', array( 'response' => 409 ) );
 		}
 		check_admin_referer( $action, 'church_connector_rebind_nonce' );
 	} else {
-		$submitted_review = isset( $_POST['church_connector_review'] ) && is_string( $_POST['church_connector_review'] ) ? sanitize_text_field( wp_unslash( $_POST['church_connector_review'] ) ) : $review;
+		$submitted_review = $review;
+		if ( isset( $_POST['church_connector_review'] ) ) {
+			$submitted_review = is_string( $_POST['church_connector_review'] ) ? sanitize_text_field( wp_unslash( $_POST['church_connector_review'] ) ) : '';
+			if ( $submitted_review !== $_POST['church_connector_review'] ) {
+				$submitted_review = '';
+			}
+		}
 		if ( ! preg_match( '/\Achurch_connector_save_[a-f0-9]{64}\z/', $submitted_review ) ) {
-			wp_die( 'Reload ChurchWeb Connector settings to review the current choices.', '', array( 'response' => 403 ) );
+			wp_die( esc_html__( 'Reload ChurchWeb Connector settings to review the current choices.', 'church-website-connector' ), '', array( 'response' => 403 ) );
 		}
 		check_admin_referer( $submitted_review );
 		$review = $submitted_review;
@@ -345,15 +390,27 @@ function admin_save(): void {
 			esc_html( $result->get_error_message() ),
 			'ChurchWeb Connector',
 			array(
-				'response'  => $result->get_error_data()['status'] ?? 400,
+				'response'  => (int) AdminRequest\error_status( $result ),
 				'back_link' => true,
 			)
 		);
 	}
-	wp_safe_redirect( admin_url( 'options-general.php?page=church-website-connector&saved=1' ) );
+	$url     = admin_url( 'options-general.php?page=church-website-connector' );
+	$receipt = wp_generate_uuid4();
+	if ( set_transient( 'church_connector_settings_result_' . get_current_user_id(), $receipt, 5 * MINUTE_IN_SECONDS ) ) {
+		$url = add_query_arg( 'saved', $receipt, $url );
+	}
+	wp_safe_redirect( $url );
 	exit;
 }
 
+/**
+ * Render a labelled, read-only text field with an escaped value.
+ *
+ * @param string $id    Unique control ID.
+ * @param string $label Visible label.
+ * @param string $value Plain text to copy.
+ */
 function field( string $id, string $label, string $value ): void {
 	echo '<p><label for="' . esc_attr( $id ) . '"><strong>' . esc_html( $label ) . '</strong></label><br>';
 	echo '<input class="large-text" id="' . esc_attr( $id ) . '" type="text" readonly value="' . esc_attr( $value ) . '"></p>';
@@ -404,7 +461,7 @@ function setup_prompt( array $status ): string {
 
 function admin_page(): void {
 	if ( is_wp_error( status_permission() ) ) {
-		wp_die( 'An administrator must open this page.', '', array( 'response' => 403 ) );
+		wp_die( esc_html__( 'An administrator must open this page.', 'church-website-connector' ), '', array( 'response' => 403 ) );
 	}
 	$status          = connection_status();
 	$stored          = get_option( SETTINGS, null );
@@ -424,8 +481,12 @@ function admin_page(): void {
 	Maintenance\render_summary( $status );
 	echo '<p>Connect your assistant to this website using the setup selected below. Reuse an existing connection for this website where available; a new connection needs native website sign-in and your consent.</p>';
 	echo '<p><strong>Site Address:</strong> ' . esc_html( $review_identity['home'] ) . '<br><strong>WordPress Address:</strong> ' . esc_html( $review_identity['wordpress'] ) . '</p>';
-	if ( isset( $_GET['saved'] ) && '1' === $_GET['saved'] ) {
-		echo '<div class="notice notice-success"><p>Website settings saved.</p></div>';
+	if ( isset( $_GET['saved'] ) ) {
+		$key     = 'church_connector_settings_result_' . get_current_user_id();
+		$receipt = get_transient( $key );
+		if ( is_string( $receipt ) && $receipt === $_GET['saved'] && delete_transient( $key ) ) {
+			echo '<div class="notice notice-success"><p>' . esc_html__( 'Website settings saved.', 'church-website-connector' ) . '</p></div>';
+		}
 	}
 	if ( ! $status['enabled_on_current_site'] ) {
 		echo '<div class="notice notice-warning"><p>The helpers are paused or this website address has changed. Review the settings below and save to enable them on this website.</p></div>';
@@ -471,15 +532,20 @@ function admin_page(): void {
 		'generatepress_bridge' => 'Use one GeneratePress connection for the enabled connector and WP Rocket tools',
 	);
 	foreach ( $options as $key => $label ) {
-		$description = 'codex' === $key ? ' aria-describedby="cwc-codex-access"' : ( 'generatepress_bridge' === $key ? ' aria-describedby="cwc-gp-bridge-access"' : '' );
-		echo '<p><label><input type="checkbox" name="' . esc_attr( $key ) . '" value="1"' . $description . checked( true === ( $saved[ $key ] ?? in_array( $key, array( 'rest_tools', 'yoast_duplicate_post' ), true ) ), true, false ) . '> ' . esc_html( $label ) . '</label></p>';
+		echo '<p><label><input type="checkbox" name="' . esc_attr( $key ) . '" value="1"';
+		if ( 'codex' === $key ) {
+			echo ' aria-describedby="cwc-codex-access"';
+		} elseif ( 'generatepress_bridge' === $key ) {
+			echo ' aria-describedby="cwc-gp-bridge-access"';
+		}
+		echo checked( true === ( $saved[ $key ] ?? in_array( $key, array( 'rest_tools', 'yoast_duplicate_post' ), true ) ), true, false ) . '> ' . esc_html( $label ) . '</label></p>';
 	}
 	Configuration\render();
 	echo '</fieldset>';
 	echo '<p id="cwc-codex-access">Optional alternative connection only: this permits Codex sign-in directly through WP Rocket. It adds no tools to the single GeneratePress connection. This helper applies to WP Rocket’s native client trust checks. The primary GeneratePress connection uses GeneratePress’s own sign-in. The official Codex identity represents the shared application. It does not grant access to everyone using Codex or restrict access to a particular person, device, project or chat. Each connection needs an authorised WordPress account and native sign-in/consent. Other chats with access to your authorised connection can use its permissions.</p>';
 	echo '<p id="cwc-gp-bridge-access">The single GeneratePress method is enabled on a fresh installation. This checkbox shows the saved choice and takes effect when changed and saved. Existing websites retain their saved choice during updates. GeneratePress AI keys do not expire: protect them in your client’s secure credential store and revoke unused connections in Settings → GeneratePress AI. Enabling this adds the fixed connector and WP Rocket tool list to every authorised GeneratePress AI client on this website, including existing connections. Review those connections first. Native WordPress permissions and operation checks still apply. Disabling this checkbox removes the extra tools; it does not revoke native keys. Supported: GeneratePress AI 1.0.x.</p>';
 	echo '<p>Saving applies these choices to the website address shown above. If the address changed, previous helper-specific clearing grants are removed and only the current eligible administrator is granted access again. The official Codex client still uses native sign-in, permission checks and your consent. To revoke existing connections, use the providers’ own connection controls; switching off a helper does not revoke previously issued access.</p>';
-	submit_button( 'Save website settings' );
+	submit_button( __( 'Save website settings', 'church-website-connector' ) );
 	echo '</form></section><h2>' . ( $mcp_disabled ? 'Choose a connection for WordPress and plugin tools' : ( $bridge_selected ? 'Use the primary GeneratePress connection' : 'Set up the website connections' ) ) . '</h2>';
 	echo $mcp_disabled ? '<p>' . esc_html( $status['primary_connection']['message'] ) . '</p>' : ( $bridge_selected
 		? '<p>Use the GeneratePress address below as the single primary connection for GeneratePress, enabled connector features (including PDF uploads when enabled) and WP Rocket tools. Reuse an existing connection for this website where possible. Its native key stays valid until revoked; keep it in your client’s secure credential store. The WP Rocket address is an alternative for clients using a separate WP Rocket connection.</p>'

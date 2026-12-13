@@ -2,9 +2,9 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 1.21.0
+ * Version: 2.0.0
  * Requires at least: 7.2
- * Requires PHP: 8.3
+ * Requires PHP: 8.5
  * Author: Church Website Toolkit
  * License: GPL-2.0-or-later
  * Text Domain: church-website-connector
@@ -17,12 +17,32 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '1.21.0';
+const VERSION  = '2.0.0';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
 	$value = get_option( SETTINGS, array() );
 	return is_array( $value ) ? $value : array();
+}
+
+/**
+ * Cross-check a configured HTTPS address or an origin-form discovery path.
+ * Compare bytes first. Quote non-URI path bytes only for the RFC parser so
+ * existing WordPress directory names keep their exact reviewed spelling.
+ *
+ * @param string      $input Original address or request path without the query.
+ * @param string      $path  Path extracted by WordPress.
+ * @param string|null $host  Validated site hostname, absent for request paths.
+ * @return bool
+ */
+function site_uri_matches( string $input, string $path, ?string $host = null ): bool {
+	$origin = null === $host ? '' : 'https://' . $host;
+	if ( $origin . $path !== $input ) {
+		return false;
+	}
+	$raw = preg_replace_callback( '#%(?![a-fA-F0-9]{2})|[^a-zA-Z0-9._~!$&\'()*+,;=:@%/-]+#', static fn( $bytes ) => rawurlencode( $bytes[0] ), $path );
+	$uri = \Uri\Rfc3986\Uri::parse( $origin . $raw );
+	return $uri && $uri->getRawHost() === $host && $uri->getRawPath() === $raw;
 }
 
 /** Accept canonical HTTPS WordPress addresses; never use HTTP_HOST or request input. */
@@ -41,7 +61,7 @@ function valid_address( string $url ): bool {
 	if ( '' !== $path && ( '/' !== $path[0] || preg_match( '~(?:^|/)(?:\.|\.\.)(?:/|$)~', rawurldecode( $path ) ) || str_contains( rawurldecode( $path ), '\\' ) ) ) {
 		return false;
 	}
-	return 'https://' . $parts['host'] . $path === $url && untrailingslashit( $url ) === $url;
+	return untrailingslashit( $url ) === $url && site_uri_matches( $url, $path, $parts['host'] );
 }
 
 function current_identity(): array {
@@ -346,6 +366,7 @@ require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/plugin-inventory.php';
 require_once __DIR__ . '/includes/updates.php';
 require_once __DIR__ . '/includes/connector-update-tools.php';
+require_once __DIR__ . '/includes/object-cache-status.php';
 require_once __DIR__ . '/includes/maintenance.php';
 require_once __DIR__ . '/includes/defaults.php';
 require_once __DIR__ . '/includes/status.php';

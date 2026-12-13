@@ -201,6 +201,98 @@ foreach ( array(
 	guard_ok( guard_apply( $p, 'apply-draft-publish', 'confirm_publish' ) );
 	guard_assert( $file['link_url'] === $url && $file['media_library_pdf']['sha256'] === hash_file( 'sha256', get_attached_file( $current['id'] ) ) && get_post_status( $fixture_id ) === 'publish' && get_post( $fixture_id )->post_content === $before, 'Valid ' . $label . ' publishes with the reviewed PDF bytes and original markup' );
 }
+// Browser resolution depends on the exact public directory, including its trailing slash.
+$base = 'https://connector.example/parish/news/weekly/';
+$approved = 'https://connector.example/parish/files/Minutes.pdf';
+$relative = '../../files/Minutes.pdf#page=7';
+$matcher = static fn( $value, $from ) => \ChurchWebsiteConnector\PostFiles\matches_pdf_url( $value, $approved, $from );
+guard_assert( $matcher( $relative, $base ) && ! $matcher( $relative, untrailingslashit( $base ) ) && ! $matcher( $relative, $base . 'more/' ), 'The same reference matches only the reviewed public directory' );
+foreach ( array( '', '#page=7', '../../files/minutes.pdf', '../../files/%4Dinutes.pdf', '../../files%2FMinutes.pdf', '../../files/Minutes.pdf?x', '%2e%2e/../files/Minutes.pdf', '..\\../files/Minutes.pdf', " \t" . $relative, '//other.example/parish/files/Minutes.pdf' ) as $bad_url ) {
+	guard_assert( ! $matcher( $bad_url, $base ), 'Ambiguous, indirect and different file paths stay refused' );
+}
+global $wp_rewrite;
+$structure = get_option( 'permalink_structure' );
+$wp_rewrite->set_permalink_structure( '/%postname%/' );
+flush_rewrite_rules( false );
+$relative = '..' . $path . '#page=7';
+$links = str_replace( $url, $relative, $link . $button . $embed );
+$values = array( 'href' => $relative, 'textLinkHref' => $relative ) + $current;
+$document = guard_block( $values, $links );
+foreach ( array( 'page', 'post' ) as $kind ) {
+	$doc_id = guard_draft( $kind, $document );
+	wp_update_post( array( 'ID' => $doc_id, 'post_title' => 'Relative document ' . $kind ) );
+	$draft_url = get_preview_post_link( $doc_id );
+	$p = guard_ok( guard_publish_preview( $doc_id ) );
+	$public = $p['post']['document_base'];
+	guard_assert( $public !== $draft_url && str_ends_with( $public, '/' ) && $p['post']['file_blocks'][0]['media_library_pdf']['url'] === $url, 'Relative attributes and HTML use the proposed public permalink' );
+	$saved_doc = guard_ok( guard_apply( $p, 'apply-draft-publish', 'confirm_publish' ) );
+	guard_assert( $saved_doc['verified'] && get_permalink( $doc_id ) === $public && get_post( $doc_id )->post_content === $document, 'All relative targets and fragments survived native publication' );
+	if ( 'page' === $kind ) {
+		$live_doc = $doc_id;
+		$revision = _wp_put_post_revision( get_post( $live_doc ) );
+		wp_update_post( array( 'ID' => $live_doc, 'post_content' => 'Interim content' ) );
+		$restore = guard_ok( guard_call( 'preview-revision-restore', guard_state( $live_doc ) + array( 'revision_id' => $revision ) ) );
+		guard_assert( $public === $restore['post']['document_base'], 'Restoration uses the current receiving page' );
+		guard_ok( guard_apply( $restore, 'apply-revision-restore', 'confirm_restore' ) );
+	}
+}
+$shared = wp_insert_post( wp_slash( array( 'post_type' => 'wp_block', 'post_status' => 'publish', 'post_title' => 'Relative document', 'post_content' => $document ) ) );
+$reference = get_comment_delimited_block_content( 'core/block', array( 'ref' => $shared ), '' );
+$incoming = guard_draft( 'page', $reference );
+$transfer = static fn() => guard_call( 'preview-page-body-transfer', guard_state( $live_doc ) + array( 'source_id' => $incoming, 'source_state_hash' => guard_state( $incoming )['state_hash'] ) );
+$preview = guard_ok( $transfer() );
+guard_assert( $preview['post']['document_base'] === get_permalink( $live_doc ) && $preview['post']['document_base'] !== get_permalink( $incoming ), 'Shared content uses the live destination during transfer' );
+guard_ok( guard_apply( $preview, 'apply-post-edit' ) );
+guard_assert( get_post( $live_doc )->post_content === $reference && get_post( $shared )->post_content === $document, 'Transfer keeps the pattern and its original destinations' );
+$child = guard_draft( 'page', $reference );
+wp_update_post( array( 'ID' => $child, 'post_parent' => $live_doc, 'post_title' => 'Deeper page' ) );
+guard_assert( guard_error( guard_publish_preview( $child ), 'pattern_file' ), 'The same pattern resolves to a different file one level deeper' );
+$text_upload = wp_upload_bits( 'agenda.txt', null, 'Agenda for review' );
+$text_id = wp_insert_attachment( array( 'post_title' => 'Agenda', 'post_mime_type' => 'text/plain', 'post_status' => 'inherit' ), $text_upload['file'] );
+$text_relative = '..' . wp_parse_url( wp_get_attachment_url( $text_id ), PHP_URL_PATH );
+$text_link = '<a href="' . $text_relative . '">Agenda</a>';
+$text_page = guard_draft( 'page', guard_block( array( 'id' => $text_id, 'href' => $text_relative ), $text_link ) );
+wp_update_post( array( 'ID' => $text_page, 'post_title' => 'Document review' ) );
+$text_preview = guard_ok( guard_publish_preview( $text_page ) );
+$verified_text = $text_preview['post']['file_blocks'][0]['media_library_document'];
+guard_assert( $verified_text['attachment_id'] === $text_id && hash( 'sha256', 'Agenda for review' ) === $verified_text['sha256'], 'A relative non-PDF document also requires its exact local attachment and bytes' );
+file_put_contents( $text_upload['file'], 'Different agenda' );
+guard_assert( is_wp_error( guard_apply( $text_preview, 'apply-draft-publish', 'confirm_publish' ) ) && 'draft' === get_post_status( $text_page ), 'A document changed in place needs fresh approval' );
+guard_assert( guard_error( guard_publish_preview( guard_draft( 'page', guard_block( array(), $text_link ) ) ), 'file_reference' ), 'An unbound relative document cannot be verified by filename' );
+$doc_id = guard_draft( 'page', $document );
+wp_update_post( array( 'ID' => $doc_id, 'post_title' => 'Relative document post' ) );
+guard_assert( is_wp_error( guard_publish_preview( $doc_id ) ), 'An existing post owns the proposed page address' );
+wp_update_post( array( 'ID' => $doc_id, 'post_title' => 'Reviewed directory' ) );
+guard_assert( is_wp_error( guard_call( 'preview-publication-schedule', guard_state( $doc_id ) + array( 'date_local' => $future_local ) ) ) && ! wp_next_scheduled( 'publish_future_post', array( $doc_id ) ), 'A later cron run cannot inherit approval for a directory-dependent link' );
+$p = guard_ok( guard_publish_preview( $doc_id ) );
+$change_slug = static function ( $data, $input ) use ( $doc_id ) {
+	if ( $doc_id === (int) ( $input['ID'] ?? 0 ) ) {
+		$data['post_name'] = 'changed-during-write';
+	}
+	return $data;
+};
+add_filter( 'wp_insert_post_data', $change_slug, 10, 2 );
+guard_assert( is_wp_error( guard_apply( $p, 'apply-draft-publish', 'confirm_publish' ) ) && 'draft' === get_post_status( $doc_id ), 'The prepared native slug must still produce the approved destination' );
+remove_filter( 'wp_insert_post_data', $change_slug );
+$p = guard_ok( guard_publish_preview( $doc_id ) );
+$wp_rewrite->set_permalink_structure( '/%postname%' );
+flush_rewrite_rules( false );
+guard_assert( is_wp_error( guard_apply( $p, 'apply-draft-publish', 'confirm_publish' ) ) && 'draft' === get_post_status( $doc_id ), 'Even a base change reaching the same file invalidates approval' );
+$wp_rewrite->set_permalink_structure( '/%postname%/' );
+flush_rewrite_rules( false );
+$p = guard_ok( guard_publish_preview( $doc_id ) );
+$after_route = static function ( $permalink, $id ) use ( $doc_id ) {
+	return $id === $doc_id && 'publish' === get_post_status( $id ) ? home_url( '/changed-after-save/' ) : $permalink;
+};
+add_filter( 'page_link', $after_route, 10, 2 );
+try {
+	$result = guard_apply( $p, 'apply-draft-publish', 'confirm_publish' );
+	guard_assert( guard_error( $result, 'post_read_back' ) && 'publish' === get_post_status( $doc_id ), 'A changed permalink after storage is never reported as a verified publication' );
+} finally {
+	remove_filter( 'page_link', $after_route, 10 );
+}
+$wp_rewrite->set_permalink_structure( $structure );
+flush_rewrite_rules( false );
 $fixture_page = guard_draft( 'page', guard_block( $current, $wrong ) );
 guard_assert( guard_error( guard_publish_preview( $fixture_page ), 'pdf_target' ), 'Immediate page publication rejects a mismatched PDF' );
 guard_assert( guard_error( guard_call( 'preview-publication-schedule', guard_state( $fixture_page ) + array( 'date_local' => $future_local ) ), 'pdf_target' ) && ! wp_next_scheduled( 'publish_future_post', array( $fixture_page ) ), 'Scheduling a mismatched page creates no event' );
@@ -491,6 +583,13 @@ function guard_date_preview( $id, $date ) {
 }
 
 // Exercise the poster workflow with the empty settings a native draft insert can store.
+$poster_attrs = array( 'id' => 1, 'sizeSlug' => 'full', 'linkDestination' => 'media' );
+$poster_markup = '<figure class="wp-block-image size-full"><a href="https://connector.example/poster.png"><img src="https://connector.example/poster.png" class="wp-image-1" alt="Poster"></a></figure>';
+$poster_block = get_comment_delimited_block_content( 'core/image', $poster_attrs, $poster_markup );
+guard_assert( null !== \ChurchWebsiteConnector\PostDetails\saved_poster( $poster_block, $poster_attrs ), 'One linked core Image can be reviewed' );
+foreach ( array( '', $poster_markup, $poster_block . $poster_block ) as $invalid_poster ) {
+	guard_assert( null === \ChurchWebsiteConnector\PostDetails\saved_poster( $invalid_poster, $poster_attrs ), 'Poster review requires exactly one parsed Image block' );
+}
 $events = guard_ok( wp_insert_term( 'Poster events', 'category' ) )['term_id'];
 $upload = wp_upload_bits( 'events-poster.png', null, file_get_contents( ABSPATH . 'wp-includes/images/w-logo-blue-white-bg.png' ) );
 $poster = guard_ok(

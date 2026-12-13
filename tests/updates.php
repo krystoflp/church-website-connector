@@ -47,7 +47,7 @@ $checks = 0;
 function check( $condition, $message ) { global $checks; ++$checks; if ( ! $condition ) { throw new RuntimeException( 'UPDATER CHECK FAILED: ' . $message ); } }
 function response( $data ) { return [ 'response' => [ 'code' => 200 ], 'body' => json_encode( $data ) ]; }
 function fixture( $version = '1.5.1' ) {
-    $metadata = [ 'version' => $version, 'requires' => '7.2', 'requires_php' => '8.3', 'tested' => '7.2', 'sha256' => hash( 'sha256', 'tested-package' ) ];
+    $metadata = [ 'version' => $version, 'requires' => '7.2', 'requires_php' => '8.5', 'tested' => '7.2', 'sha256' => hash( 'sha256', 'tested-package' ) ];
     $release = [ 'tag_name' => 'v' . $version, 'draft' => false, 'prerelease' => false, 'published_at' => '2026-11-13T12:00:00Z', 'html_url' => U\REPOSITORY . '/releases/tag/v' . $version, 'body' => '<script>unsafe</script> Release notes', 'assets' => [] ];
     foreach ( [ 'zip', 'json' ] as $extension ) {
         $release['assets'][] = [ 'name' => U\SLUG . '-' . $version . '.' . $extension, 'state' => 'uploaded', 'browser_download_url' => U\asset_url( $version, $extension ) ];
@@ -70,7 +70,7 @@ check( $GLOBALS['filters']['update_plugins_github.com'][1] === 4 && $GLOBALS['fi
 fixture();
 $offer = U\update_offer( false, [ 'UpdateURI' => U\REPOSITORY ], U\plugin_file(), [] );
 check( $offer['version'] === '1.5.1' && $offer['package'] === U\asset_url( '1.5.1', 'zip' ), 'Published release becomes a native update offer' );
-check( $offer['requires'] === '7.2' && $offer['requires_php'] === '8.3' && $offer['tested'] === '7.2', 'Compatibility metadata is preserved' );
+check( $offer['requires'] === '7.2' && $offer['requires_php'] === '8.5' && $offer['tested'] === '7.2', 'Compatibility metadata is preserved' );
 check( ! isset( $offer['autoupdate'] ) && $offer['disable_autoupdate'] === false, 'Core opt-in controls compatible automatic installation' );
 check( count( $GLOBALS['requests'] ) === 2, 'One release lookup and one metadata lookup' );
 U\release(); U\release( '1.5.1' );
@@ -81,7 +81,12 @@ foreach ( $GLOBALS['requests'] as [ $url, $args ] ) {
     check( ! isset( $args['headers']['Authorization'] ) && ! str_contains( json_encode( $args ), 'site_url' ), 'No credentials or website identity in requests' );
     check( $args['timeout'] === 10 && $args['limit_response_size'] === 262144, 'Remote fetch is bounded' );
 }
-check( ! U\compatible( ['requires'=>'99.0','requires_php'=>'8.3'] ), 'Incompatible WordPress requirement rejected' );
+foreach ( [ 'stable_version', 'compatible' ] as $predicate ) {
+    $reflection = new ReflectionFunction( 'ChurchWebsiteConnector\\Updates\\' . $predicate );
+    check( count( $reflection->getAttributes( NoDiscard::class ) ) === 1, 'Updater decisions must not be discarded' );
+}
+check( U\compatible( ['requires'=>'7.2','requires_php'=>'8.5'] ), 'The supported PHP branch meets the native minimum' );
+check( ! U\compatible( ['requires'=>'99.0','requires_php'=>'8.5'] ), 'Incompatible WordPress requirement rejected' );
 check( ! U\compatible( ['requires'=>'7.2','requires_php'=>'99.0'] ), 'Incompatible PHP requirement rejected' );
 $GLOBALS['wp_version'] = '7.1.5';
 check( ! U\compatible( $offer ), 'The release is incompatible below WordPress 7.2' );
