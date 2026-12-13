@@ -32,7 +32,7 @@ if ( 'read_back' === $phase ) {
 	file_put_contents( '/reports/github-updates.json', wp_json_encode( $report ) );
 	return;
 }
-$metadata = [ 'version' => '__FUTURE_VERSION__', 'requires' => '7.2', 'requires_php' => '8.3', 'tested' => '7.2', 'sha256' => hash_file( 'sha256', $zip ) ];
+$metadata = [ 'version' => '__FUTURE_VERSION__', 'requires' => '7.2', 'requires_php' => '8.5', 'tested' => '7.2', 'sha256' => hash_file( 'sha256', $zip ) ];
 if ( is_file( '/update-fixtures/candidate.json' ) ) {
 	$metadata = json_decode( file_get_contents( '/update-fixtures/candidate.json' ), true, 512, JSON_THROW_ON_ERROR );
 }
@@ -277,7 +277,7 @@ delete_site_transient( 'update_plugins' ); wp_update_plugins();
 $updates = get_site_transient( 'update_plugins' );
 updater_check( isset( $updates->response[ $plugin ] ) && $updates->response[ $plugin ]->new_version === '__FUTURE_VERSION__', 'Core update check discovers a newer published release' );
 $offer = $updates->response[ $plugin ];
-updater_check( $offer->package === U\asset_url( '__FUTURE_VERSION__', 'zip' ) && $offer->requires_php === '8.3' && $offer->requires === $minimum_wordpress, 'Core receives exact package and compatibility requirements' );
+updater_check( $offer->package === U\asset_url( '__FUTURE_VERSION__', 'zip' ) && $offer->requires_php === '8.5' && $offer->requires === $minimum_wordpress, 'Core receives exact package and compatibility requirements' );
 updater_check( ! isset( $offer->autoupdate ), 'Offer does not force automatic updates' );
 updater_check( get_option( ChurchWebsiteConnector\SETTINGS ) === $settings_before && get_site_option( 'auto_update_plugins', [] ) === $auto_before, 'Update discovery preserves settings and automatic update preferences' );
 // Exercise the immediate check with real WordPress permissions, nonces and transients.
@@ -365,7 +365,7 @@ U\check_now();
 // Cached exact-version data cannot conceal a changed or incompatible latest release.
 $metadata['requires_php'] = '99.0';
 updater_check( U\check_now()['status'] === 'incompatible' && get_site_transient('update_plugins')->response[$plugin]->disable_autoupdate, 'Manual check re-fetches metadata and reports incompatible update' );
-$metadata['requires_php'] = '8.3';
+$metadata['requires_php'] = '8.5';
 U\check_now();
 $updates = get_site_transient('update_plugins'); unset( $updates->response['other/other.php'] ); $updates->translations = []; set_site_transient('update_plugins',$updates);
 $details = plugins_api( 'plugin_information', (object) [ 'slug' => U\SLUG ] );

@@ -28,7 +28,9 @@ namespace {
  ob_start();C\dependency_notice();$html=ob_get_clean();check(str_contains($html,'id="cwc-rocket-notice"')&&str_contains($html,'is-dismissible')&&str_contains($html,'fixture-nonce'),'Missing Rocket warning is visible and dismissible');
  check(str_contains($html,'GeneratePress AI'),'Other dependency warning is initially visible');$before=$meta;
  foreach(['GET','PUT'] as $method){$_SERVER['REQUEST_METHOD']=$method;try{C\dismiss_rocket_notice();}catch(\RuntimeException $e){check($e->getMessage()==='denied 405'&&$meta===$before,'Only POST can dismiss');}}
- $_SERVER['REQUEST_METHOD']='POST';$nonce=false;try{C\dismiss_rocket_notice();}catch(\RuntimeException $e){check($e->getMessage()==='nonce rejected'&&$meta===$before,'Forged dismissal cannot save');}$nonce=true;
+ $_SERVER['REQUEST_METHOD']='POST';$_POST['nonce']=[];
+ try { C\dismiss_rocket_notice(); throw new \RuntimeException('Malformed nonce accepted'); } catch (\RuntimeException $e) { check('denied 403'===$e->getMessage() && $meta===$before,'Array nonce rejected before native verification'); }
+ $_POST['nonce']='fixture-nonce';$nonce=false;try{C\dismiss_rocket_notice();}catch(\RuntimeException $e){check($e->getMessage()==='nonce rejected'&&$meta===$before,'Forged dismissal cannot save');}$nonce=true;
  $admin=false;try{C\dismiss_rocket_notice();}catch(\RuntimeException $e){check($e->getMessage()==='denied 403'&&$meta===$before,'Non-administrator cannot save');}$admin=true;
  $save=false;try{C\dismiss_rocket_notice();}catch(\RuntimeException $e){check($e->getMessage()==='denied 500'&&$meta===$before,'Storage failure is reported');}$save=true;
  try{C\dismiss_rocket_notice();}catch(\RuntimeException $e){check($e->getMessage()==='saved','Valid administrator dismissal saved');}

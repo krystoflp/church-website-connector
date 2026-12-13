@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -14,6 +15,29 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SLUG = 'church-website-connector'
+
+
+def latest_php():
+    """Resolve only the stable 8.5 branch, even after later branches ship."""
+    with urlopen('https://www.php.net/releases/index.php?json&version=8.5', timeout=30) as response:
+        version = json.load(response)['version']
+    if not re.fullmatch(r'8\.5\.\d+', version):
+        raise ValueError('Unexpected PHP release from php.net')
+    return version
+
+
+def check_php(version):
+    # Release runs set this once for all private test processes.
+    expected = os.environ.get('CWC_PHP_PATCH')
+    if not re.fullmatch(r'8\.5\.\d+', version) or (expected and version != expected):
+        raise ValueError(f"Expected PHP {expected or '8.5.x'}, got {version}")
+
+
+def check_diagnostics(output):
+    """Catch plain PHP CLI messages and HTML-formatted Playground diagnostics."""
+    diagnostic = re.search(r'(?:PHP )?(?:<b>)?(?:Deprecated|Notice|Warning|Fatal error|Parse error)(?:</b>)?:[^\n]*', output)
+    if diagnostic:
+        raise RuntimeError(diagnostic[0][:500])
 
 
 def latest_wordpress():
@@ -46,11 +70,12 @@ def upgrade_steps(tests, version, future):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--php-version', choices=['8.3', '8.5'], default='8.3')
+    parser.add_argument('--php-version', choices=['8.5'], default='8.5')
     parser.add_argument('--cli', default='wp-playground-cli')
     parser.add_argument('--editor-chrome', help='Check saved PDF blocks in this Chrome or Chromium executable')
     args = parser.parse_args()
     wp = latest_wordpress()
+    os.environ['CWC_PHP_PATCH'] = latest_php()
     header = (ROOT / (SLUG + '.php')).read_text()
     version = re.search(r"const VERSION\s*=\s*'(\d+\.\d+\.\d+)';", header)[1]
     prefix, patch = version.rsplit('.', 1)
@@ -91,11 +116,14 @@ if ( true !== ChurchWebsiteConnector\configure( $flags ) ) {
         blueprint['steps'].extend(upgrade_steps(tests, version, future))
         path = tmp / 'blueprint.json'
         path.write_text(json.dumps(blueprint))
-        subprocess.run([args.cli, 'run-blueprint', '--wp=' + wp, '--php=' + args.php_version,
+        result = subprocess.run([args.cli, 'run-blueprint', '--wp=' + wp, '--php=' + args.php_version,
                         '--site-url=https://connector.example', '--define-bool', 'WP_DEBUG', 'true',
                         '--define-bool', 'WP_DEBUG_DISPLAY', 'true', '--define-bool', 'WP_DISABLE_FATAL_ERROR_HANDLER', 'true',
                         '--mount=' + str(reports) + ':/reports', '--mount=' + str(updates) + ':/update-fixtures',
-                        '--blueprint=' + str(path), '--blueprint-may-read-adjacent-files'], check=True, timeout=300)
+                        '--blueprint=' + str(path), '--blueprint-may-read-adjacent-files'], capture_output=True, text=True, timeout=300)
+        check_diagnostics(result.stdout + result.stderr)
+        if result.returncode:
+            raise RuntimeError((result.stdout + result.stderr)[-5000:])
         if args.editor_chrome:
             subprocess.run([sys.executable, str(tests / 'validate-file-editor.py'),
                             str(Path.home() / '.wordpress-playground' / f'{wp}.zip'),
@@ -108,7 +136,8 @@ if ( true !== ChurchWebsiteConnector\configure( $flags ) ) {
             return parts if len(parts) == 3 else parts + ['0']
         if version_parts(install['wordpress']) != version_parts(wp):
             raise ValueError(f"Requested WordPress {wp}, booted {install['wordpress']}")
-        if not (install['php'].startswith(args.php_version + '.') and install['admin_html_rendered'] and install['zip_sha256'] == digest
+        check_php(install['php'])
+        if not (install['minimum_php_header'] == metadata['requires_php'] == '8.5' and install['admin_html_rendered'] and install['zip_sha256'] == digest
                 and install['minimum_wp_header'] == metadata['requires'] == '7.2' and install['older_wordpress_rejected']
                 and report('discussion')['checks'] and status['anonymous_status_denied'] and admin['read_only_views'] and admin['admin_permissions']
                 and updater['native_upgrade_completed'] and updater['tampered_package_rejected'] and updater['verified_after_shutdown']

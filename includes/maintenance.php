@@ -48,6 +48,31 @@ function initial_auto_update( string $file ): void {
 	update_option( $markers[ $file ], in_array( $file, (array) get_site_option( 'auto_update_plugins', array() ), true ) ? 'enabled' : 'failed', false );
 }
 
+/**
+ * WordPress passes null through the plugin filter when no policy overrides the preference.
+ *
+ * @param mixed $forced    Native auto_update_plugin filter result.
+ * @param bool  $selected  Saved preference.
+ * @param bool  $available Whether WordPress permits automatic plugin updates.
+ * @param mixed $marker    Recorded first-install attempt.
+ */
+function policy_status( mixed $forced, bool $selected, bool $available, mixed $marker ): array {
+	return array(
+		'policy'  => match ( $forced ) {
+			true => 'enabled',
+			false => 'disabled',
+			default => 'default',
+		},
+		'message' => match ( true ) {
+			! $available, false === $forced => __( 'Blocked by website update policy', 'church-website-connector' ),
+			true === $forced => __( 'Enabled by website update policy', 'church-website-connector' ),
+			$selected => __( 'Enabled', 'church-website-connector' ),
+			null === $forced && in_array( $marker, array( 'blocked', 'failed', 'attempted' ), true ) => __( 'Disabled; the initial preference could not be enabled. Review Installed Plugins.', 'church-website-connector' ),
+			default => __( 'Disabled', 'church-website-connector' ),
+		},
+	);
+}
+
 /** Read preference and policy separately; do not claim that an installation is guaranteed. */
 function auto_status( string $file ): array {
 	update_api();
@@ -62,30 +87,20 @@ function auto_status( string $file ): array {
 			'new_version' => '',
 		)
 	);
-	$message   = $selected ? __( 'Enabled', 'church-website-connector' ) : __( 'Disabled', 'church-website-connector' );
-	if ( ! $available || false === $forced ) {
-		$message = __( 'Blocked by website update policy', 'church-website-connector' );
-	} elseif ( true === $forced ) {
-		$message = __( 'Enabled by website update policy', 'church-website-connector' );
-	}
-	$markers = array(
+	$markers   = array(
 		Updates\plugin_file()                    => 'church_connector_auto_default_connector',
 		Connector\AdapterSetup\PLUGIN_FILE       => 'church_connector_auto_default_adapter',
 		Connector\GeneratePressSetup\PLUGIN_FILE => 'church_connector_auto_default_generatepress',
 	);
-	$marker  = get_option( $markers[ $file ] ?? 'church_connector_unknown_auto_default', '' );
-	if ( ! $selected && $available && null === $forced && in_array( $marker, array( 'blocked', 'failed', 'attempted' ), true ) ) {
-		$message = __( 'Disabled; the initial preference could not be enabled. Review Installed Plugins.', 'church-website-connector' );
-	}
+	$marker    = get_option( $markers[ $file ] ?? 'church_connector_unknown_auto_default', '' );
+	$status    = policy_status( $forced, $selected, (bool) $available, $marker );
 	if ( Connector\AdapterSetup\PLUGIN_FILE === $file && defined( 'WP_PLUGIN_DIR' ) && ! is_file( WP_PLUGIN_DIR . '/' . $file ) ) {
-		$message = Connector\AdapterSetup\status()['available'] ? __( 'Managed by the plugin providing the adapter', 'church-website-connector' ) : __( 'Not installed separately yet', 'church-website-connector' );
+		$status['message'] = Connector\AdapterSetup\status()['available'] ? __( 'Managed by the plugin providing the adapter', 'church-website-connector' ) : __( 'Not installed separately yet', 'church-website-connector' );
 	}
 	return array(
 		'selected'  => $selected,
 		'available' => $available,
-		'policy'    => true === $forced ? 'enabled' : ( false === $forced ? 'disabled' : 'default' ),
-		'message'   => $message,
-	);
+	) + $status;
 }
 
 /** Report the enabled route to connector tools for new Codex MCP connections. */
@@ -248,33 +263,39 @@ function render_summary( array $status ): void {
 	$result  = match ( $updates['result'] ) {
 		'success' => __( 'Successful', 'church-website-connector' ), 'failed' => __( 'Failed; last successful check shown below', 'church-website-connector' ), default => __( 'Not checked yet', 'church-website-connector' ) };
 	$installed_row = __( 'Installed connector', 'church-website-connector' );
+	$cache_row     = __( 'Persistent object cache', 'church-website-connector' );
 	list( $installed_level, $installed_badge, $installed_text ) = installed_version_status( $updates );
-	$rows = array(
+	$connector_auto = auto_status( Updates\plugin_file() );
+	$adapter_auto   = auto_status( Connector\AdapterSetup\PLUGIN_FILE );
+	$provider_auto  = auto_status( Connector\GeneratePressSetup\PLUGIN_FILE );
+	$cache          = Connector\ObjectCacheStatus\status();
+	$rows           = array(
 		$installed_row => $installed_text,
 		__( 'Latest known stable release', 'church-website-connector' ) => $updates['latest'] ?? ( 'failed' === $updates['result'] ? __( 'Unavailable', 'church-website-connector' ) : __( 'Not checked yet', 'church-website-connector' ) ),
-		__( 'Connector automatic updates', 'church-website-connector' ) => auto_status( Updates\plugin_file() )['message'],
-		__( 'MCP Adapter automatic updates', 'church-website-connector' ) => auto_status( Connector\AdapterSetup\PLUGIN_FILE )['message'],
-		__( 'GeneratePress AI automatic updates', 'church-website-connector' ) => auto_status( Connector\GeneratePressSetup\PLUGIN_FILE )['message'],
+		__( 'Connector automatic updates', 'church-website-connector' ) => $connector_auto['message'],
+		__( 'MCP Adapter automatic updates', 'church-website-connector' ) => $adapter_auto['message'],
+		__( 'GeneratePress AI automatic updates', 'church-website-connector' ) => $provider_auto['message'],
 		__( 'Last release check', 'church-website-connector' ) => format_time( $updates['last_attempt'] ) . ' — ' . $result,
 		__( 'Last successful release check', 'church-website-connector' ) => format_time( $updates['last_success'] ),
 		__( 'WordPress and plugin tools through MCP', 'church-website-connector' ) => $status['primary_connection']['label'],
 		__( 'MCP Adapter setup', 'church-website-connector' ) => Connector\AdapterSetup\presentation()['message'],
+		$cache_row     => $cache['message'],
 	);
 	echo '<section aria-labelledby="cwc-summary"><h3 id="cwc-summary">' . esc_html__( 'Connector status', 'church-website-connector' ) . '</h3><table class="widefat striped"><caption class="screen-reader-text">' . esc_html__( 'Connector and update status', 'church-website-connector' ) . '</caption><tbody>';
-	$auto_level = static function ( string $file ): string {
-		$auto = auto_status( $file );
+	$auto_level = static function ( array $auto ): string {
 		return ! $auto['available'] || 'disabled' === $auto['policy'] ? 'red' : ( $auto['selected'] || 'enabled' === $auto['policy'] ? 'green' : 'yellow' );
 	};
 	$levels     = array(
 		$installed_row => $installed_level,
 		__( 'Latest known stable release', 'church-website-connector' ) => $updates['latest'] ? 'green' : 'yellow',
-		__( 'Connector automatic updates', 'church-website-connector' ) => $auto_level( Updates\plugin_file() ),
-		__( 'MCP Adapter automatic updates', 'church-website-connector' ) => $auto_level( Connector\AdapterSetup\PLUGIN_FILE ),
-		__( 'GeneratePress AI automatic updates', 'church-website-connector' ) => $auto_level( Connector\GeneratePressSetup\PLUGIN_FILE ),
+		__( 'Connector automatic updates', 'church-website-connector' ) => $auto_level( $connector_auto ),
+		__( 'MCP Adapter automatic updates', 'church-website-connector' ) => $auto_level( $adapter_auto ),
+		__( 'GeneratePress AI automatic updates', 'church-website-connector' ) => $auto_level( $provider_auto ),
 		__( 'Last release check', 'church-website-connector' ) => 'failed' === $updates['result'] ? 'red' : ( 'success' === $updates['result'] ? 'green' : 'yellow' ),
 		__( 'Last successful release check', 'church-website-connector' ) => $updates['last_success'] ? 'green' : 'yellow',
 		__( 'WordPress and plugin tools through MCP', 'church-website-connector' ) => $status['primary_connection']['level'],
 		__( 'MCP Adapter setup', 'church-website-connector' ) => Connector\AdapterSetup\status()['level'],
+		$cache_row     => $cache['level'],
 	);
 	$badges     = array(
 		'green'  => __( 'OK', 'church-website-connector' ),
@@ -282,7 +303,11 @@ function render_summary( array $status ): void {
 	);
 	foreach ( $rows as $label => $value ) {
 		$level = $levels[ $label ] ?? 'green';
-		$badge = $installed_row === $label ? $installed_badge : ( $badges[ $level ] ?? '' );
+		$badge = match ( $label ) {
+			$installed_row => $installed_badge,
+			$cache_row     => 'yellow' === $level ? $badges['yellow'] : '',
+			default        => $badges[ $level ] ?? '',
+		};
 		echo '<tr><th scope="row">' . esc_html( $label ) . '</th><td>' . Connector\Status\badge( $level, $badge ) . '<span' . ( __( 'MCP Adapter setup', 'church-website-connector' ) === $label ? ' data-cwc-adapter-message' : '' ) . '>' . esc_html( $value ) . '</span></td></tr>';
 	}
 	echo '</tbody></table><p>' . esc_html__( 'Automatic updates follow WordPress scheduling, compatibility checks and hosting policy. Connection status is local readiness, not proof of client sign-in.', 'church-website-connector' ) . '</p>';
@@ -441,21 +466,25 @@ function recent_changes() {
 function activity_page(): void {
 	$rows = recent_changes();
 	if ( is_wp_error( $rows ) ) {
-		wp_die( esc_html( $rows->get_error_message() ), '', array( 'response' => 403 ) ); }
+		wp_die( esc_html( $rows->get_error_message() ), '', array( 'response' => 403 ) );
+	}
 	echo '<div class="wrap"><h1>' . esc_html__( 'Recent connector changes', 'church-website-connector' ) . '</h1><p>' . esc_html__( 'Up to 50 recent recorded changes, newest first. These are connector operations, not a complete WordPress activity log. Existing retention limits apply. Times use the website timezone. Content, URLs, code and form responses are omitted.', 'church-website-connector' ) . '</p><table class="widefat striped"><caption class="screen-reader-text">' . esc_html__( 'Recorded connector changes', 'church-website-connector' ) . '</caption><thead><tr>';
 	foreach ( array( 'Time', 'WordPress account', 'Helper', 'Operation', 'Item ID', 'Result' ) as $label ) {
-		echo '<th scope="col">' . esc_html( $label ) . '</th>'; }
+		echo '<th scope="col">' . esc_html( $label ) . '</th>';
+	}
 	echo '</tr></thead><tbody>';
 	foreach ( $rows as $row ) {
 		$user    = get_user_by( 'id', $row['user_id'] );
 		$account = $user ? $user->display_name . ' (#' . $row['user_id'] . ')' : '#' . $row['user_id'];
 		echo '<tr>';
 		foreach ( array( format_time( $row['timestamp'] ), $account, $row['source'], str_replace( '_', ' ', $row['operation'] ), $row['item_id'] ? $row['item_id'] : '—', str_replace( '_', ' ', $row['result'] ) ) as $value ) {
-			echo '<td>' . esc_html( (string) $value ) . '</td>'; }
+			echo '<td>' . esc_html( (string) $value ) . '</td>';
+		}
 		echo '</tr>';
 	}
 	if ( ! $rows ) {
-		echo '<tr><td colspan="6">' . esc_html__( 'No connector changes have been recorded yet.', 'church-website-connector' ) . '</td></tr>'; }
+		echo '<tr><td colspan="6">' . esc_html__( 'No connector changes have been recorded yet.', 'church-website-connector' ) . '</td></tr>';
+	}
 	echo '</tbody></table><p><a href="' . esc_url( admin_url( 'options-general.php?page=church-website-connector' ) ) . '">' . esc_html__( 'ChurchWeb Connector settings', 'church-website-connector' ) . '</a></p></div>';
 }
 

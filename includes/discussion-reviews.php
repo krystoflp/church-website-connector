@@ -1,5 +1,7 @@
 <?php
 /** Read-only classic WooCommerce product reviews. WordPress prepares and paginates the comments query. */
+declare(strict_types=1);
+
 defined( 'ABSPATH' ) || exit;
 
 if ( post_password_required() || ! have_comments() ) {

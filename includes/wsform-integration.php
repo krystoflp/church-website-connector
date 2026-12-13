@@ -1,44 +1,129 @@
 <?php
-/** WS Form Pro design operations behind the connector's authenticated REST/preview API. */
+/**
+ * WS Form Pro design operations behind the connector's authenticated REST/preview API.
+ *
+ * @package ChurchWebsiteConnector
+ */
+
 declare(strict_types=1);
+
 namespace ChurchWebsiteConnector\Integrations\Forms;
+
 use ChurchWebsiteConnector\Integrations as I;
+
 defined( 'ABSPATH' ) || exit;
-const SETTINGS = [ 'label_render_off', 'submit_on_enter', 'invalid_field_focus' ];
-function definition(): array { return [ 'label' => 'WS Form Pro', 'constant' => 'WS_FORM_VERSION', 'minimum' => '1.12.20', 'before' => '1.13', 'tested' => '1.12.20 Pro', 'interfaces' => [ '\\WS_Form_Common::can_user' ], 'operations' => [ 'create', 'update', 'publish', 'unpublish', 'add_field', 'update_field', 'delete_field', 'add_section', 'update_section', 'delete_section', 'add_tab', 'update_tab', 'delete_tab' ] ]; }
-function model( int $id = 0 ): \WS_Form_Form { $model = new \WS_Form_Form(); $model->id = $id; return $model; }
+const SETTINGS = array( 'label_render_off', 'submit_on_enter', 'invalid_field_focus' );
+
+require_once __DIR__ . '/enum-ws-form-node-kind.php';
+require_once __DIR__ . '/enum-ws-form-operation.php';
+
+function definition(): array {
+	return array(
+		'label'      => 'WS Form Pro',
+		'constant'   => 'WS_FORM_VERSION',
+		'minimum'    => '1.12.20',
+		'before'     => '1.13',
+		'tested'     => '1.12.20 Pro',
+		'interfaces' => array( '\\WS_Form_Common::can_user' ),
+		'operations' => array_column( Operation::cases(), 'value' ),
+	);
+}
+
+function model( int $id = 0 ): \WS_Form_Form {
+	$model     = new \WS_Form_Form();
+	$model->id = $id;
+	return $model;
+}
+
 function ai( int $id = 0 ): \WS_Form_Form_AI {
-    if ( ! class_exists( '\\WS_Form_Form_AI' ) && defined( 'WS_FORM_PLUGIN_DIR_PATH' ) ) { require_once WS_FORM_PLUGIN_DIR_PATH . 'includes/core/class-ws-form-form-ai.php'; }
-    $ai = new \WS_Form_Form_AI(); $ai->id = $id; return $ai;
+	if ( ! class_exists( '\\WS_Form_Form_AI' ) && defined( 'WS_FORM_PLUGIN_DIR_PATH' ) ) {
+		require_once WS_FORM_PLUGIN_DIR_PATH . 'includes/core/class-ws-form-form-ai.php';
+	}
+	$ai     = new \WS_Form_Form_AI();
+	$ai->id = $id;
+	return $ai;
 }
+
 function permission( string $operation = 'read' ) {
-    $caps = match ( $operation ) { 'create' => [ 'read_form', 'create_form', 'edit_form' ], 'publish', 'unpublish' => [ 'read_form', 'publish_form' ], 'read' => [ 'read_form' ], default => [ 'read_form', 'edit_form' ] };
-    foreach ( $caps as $cap ) { if ( ! \WS_Form_Common::can_user( $cap ) ) { return I\error( 'forbidden', 'WS Form does not grant the required ' . $cap . ' permission to this account.', 403 ); } } return true;
+	$caps = match ( $operation ) {
+		'create' => array( 'read_form', 'create_form', 'edit_form' ), 'publish', 'unpublish' => array( 'read_form', 'publish_form' ), 'read' => array( 'read_form' ), default => array( 'read_form', 'edit_form' ) };
+	foreach ( $caps as $cap ) {
+		if ( ! \WS_Form_Common::can_user( $cap ) ) {
+			return I\error( 'forbidden', 'WS Form does not grant the required ' . $cap . ' permission to this account.', 403 );
+		}
+	}
+	return true;
 }
+
 function schema(): array {
-    $toggle = [ 'type' => 'boolean' ];
-    return [ 'update' => [ 'label' => [ 'type' => 'string', 'minLength' => 1, 'maxLength' => 300 ], 'design' => [ 'type' => 'object', 'description' => 'The id, label and groups/sections/fields design returned by get-integration-item. Existing item IDs, types and structure must be preserved; use the dedicated structural operations to add/remove items. Actions and conditionals are not accepted.' ], 'settings' => [ 'type' => 'object', 'properties' => array_fill_keys( SETTINGS, $toggle ), 'additionalProperties' => false ] ],
+	$toggle = array( 'type' => 'boolean' );
+	return array(
+		'update'      => array(
+			'label'    => array(
+				'type'      => 'string',
+				'minLength' => 1,
+				'maxLength' => 300,
+			),
+			'design'   => array(
+				'type'        => 'object',
+				'description' => 'The id, label and groups/sections/fields design returned by get-integration-item. Existing item IDs, types and structure must be preserved; use the dedicated structural operations to add/remove items. Actions and conditionals are not accepted.',
+			),
+			'settings' => array(
+				'type'                 => 'object',
+				'properties'           => array_fill_keys( SETTINGS, $toggle ),
+				'additionalProperties' => false,
+			),
+		),
 		'create'      => array(
 			'design' => array(
 				'type'        => 'object',
 				'description' => 'A labelled draft with up to 20 tabs, 100 sections and 100 requested fields, subject to the native limit. Give each tab, section and field a label. Omit existing IDs, actions and conditionals. WS Form appends its standard consent checkbox and Submit button.',
 			),
 		),
-        'structure' => [ 'id' => 'ID of the existing field, section or tab', 'parent_id' => 'Existing section ID for add_field; existing tab ID for add_section', 'label' => 'Label text', 'type' => 'Native field type for add_field', 'meta' => 'Only native WS Form AI editable field properties; use field_meta below', 'before_id' => 'Optional existing sibling to insert before' ],
-        'field_meta' => I\status( 'ws-form' )['compatible'] ? field_meta_schema() : [],
-        'settings' => array_fill_keys( SETTINGS, $toggle ), 'submissions' => 'Unavailable. No submission, export, resend, credential, licence, notification-action or global WS Form option endpoint is exposed.' ];
+		'structure'   => array(
+			'id'        => 'ID of the existing field, section or tab',
+			'parent_id' => 'Existing section ID for add_field; existing tab ID for add_section',
+			'label'     => 'Label text',
+			'type'      => 'Native field type for add_field',
+			'meta'      => 'Only native WS Form AI editable field properties; use field_meta below',
+			'before_id' => 'Optional existing sibling to insert before',
+		),
+		'field_meta'  => I\status( 'ws-form' )['compatible'] ? field_meta_schema() : array(),
+		'settings'    => array_fill_keys( SETTINGS, $toggle ),
+		'submissions' => 'Unavailable. No submission, export, resend, credential, licence, notification-action or global WS Form option endpoint is exposed.',
+	);
 }
+
 function field_meta_schema(): array {
-    $out = [];
-    foreach ( ai()->get_field_meta_keys_editable() as $key => $spec ) {
-        $type = match ( $spec['type'] ?? 'string' ) { 'boolean' => 'boolean', 'integer' => 'integer', 'float' => 'number', 'array' => 'array', 'object' => 'object', default => 'string' };
-        $out[ $key ] = [ 'type' => $type, 'description' => $spec['description'] ?? '' ]; if ( $key === 'required' ) { $out[$key]['enum'] = [ '', 'on' ]; } if ( $type === 'string' ) { $out[ $key ]['maxLength'] = 10000; }
-    }
-    $out['widths'] = [ 'type' => [ 'object', 'array' ] ];
-    return $out;
+	$out = array();
+	foreach ( ai()->get_field_meta_keys_editable() as $key => $spec ) {
+		$type = match ( $spec['type'] ?? 'string' ) {
+			'boolean' => 'boolean', 'integer' => 'integer', 'float' => 'number', 'array' => 'array', 'object' => 'object', default => 'string' };
+		$out[ $key ] = array(
+			'type'        => $type,
+			'description' => $spec['description'] ?? '',
+		);
+		if ( 'required' === $key ) {
+			$out[ $key ]['enum'] = array( '', 'on' );
+		}
+		if ( 'string' === $type ) {
+			$out[ $key ]['maxLength'] = 10000;
+		}
+	}
+	$out['widths'] = array( 'type' => array( 'object', 'array' ) );
+	return $out;
 }
-function json_array( $object ): array { return json_decode( (string) wp_json_encode( $object ), true, 20, JSON_THROW_ON_ERROR ); }
-function design( int $id ): array { $value = json_array( ai( $id )->form_get() ); unset( $value['actions'], $value['conditionals'] ); return $value; }
+
+function json_array( mixed $data ): array {
+	return json_decode( (string) wp_json_encode( $data ), true, 20, JSON_THROW_ON_ERROR );
+}
+
+function design( int $id ): array {
+	$value = json_array( ai( $id )->form_get() );
+	unset( $value['actions'], $value['conditionals'] );
+	return $value;
+}
+
 /** Include native actions and conditionals, excluding the editor's own view preferences. */
 function publication_hash( array $form ): ?string {
 	if ( ! isset( $form['label'], $form['groups'], $form['meta'] ) || ! is_array( $form['groups'] ) || ! is_array( $form['meta'] ) ) {
@@ -50,7 +135,10 @@ function publication_hash( array $form ): ?string {
 }
 
 function read( array $target ) {
-    $ok = permission(); if ( is_wp_error( $ok ) ) { return $ok; }
+	$ok = permission();
+	if ( is_wp_error( $ok ) ) {
+		return $ok;
+	}
 	if ( 0 === $target['id'] ) {
 		return array(
 			'data'  => array(
@@ -60,10 +148,21 @@ function read( array $target ) {
 			'state' => array( 'create', I\status( 'ws-form' )['installed_version'], creation_defaults(), creation_field_limit() ),
 		);
 	}
-    $raw = model( $target['id'] )->db_read( true, true ); $raw_array = json_array( $raw );
-    if ( (int) ( $raw_array['id'] ?? 0 ) !== $target['id'] || ( $raw_array['status'] ?? '' ) === 'trash' ) { return I\error( 'missing', 'Choose an existing form outside Trash.', 404 ); }
-    $settings = []; foreach ( SETTINGS as $key ) { $settings[ $key ] = in_array( $raw_array['meta'][ $key ] ?? '', [ true, 1, '1', 'on' ], true ); }
-    $state = $raw_array; foreach ( array_keys( $state ) as $key ) { if ( str_starts_with( $key, 'count_' ) ) { unset( $state[ $key ] ); } }
+	$raw       = model( $target['id'] )->db_read( true, true );
+	$raw_array = json_array( $raw );
+	if ( (int) ( $raw_array['id'] ?? 0 ) !== $target['id'] || ( $raw_array['status'] ?? '' ) === 'trash' ) {
+		return I\error( 'missing', 'Choose an existing form outside Trash.', 404 );
+	}
+	$settings = array();
+	foreach ( SETTINGS as $key ) {
+		$settings[ $key ] = in_array( $raw_array['meta'][ $key ] ?? '', array( true, 1, '1', 'on' ), true );
+	}
+	$state = $raw_array;
+	foreach ( array_keys( $state ) as $key ) {
+		if ( str_starts_with( $key, 'count_' ) ) {
+			unset( $state[ $key ] );
+		}
+	}
 	$auto_publish = (bool) \WS_Form_Common::option_get( 'publish_auto', false );
 	// WS Form applies this option only to forms that are already published.
 	if ( 'publish' === $raw_array['status'] ) {
@@ -93,7 +192,7 @@ function read( array $target ) {
 		}
 	}
 	return array(
-		'data'  => array(
+		'data'          => array(
 			'label'                 => $raw_array['label'],
 			'status'                => $raw_array['status'],
 			'design'                => design( $target['id'] ),
@@ -101,11 +200,12 @@ function read( array $target ) {
 			'auto_publish'          => $auto_publish,
 			'auto_publish_conflict' => $pending ?? false,
 		),
-		'state' => $state,
-		'raw'   => $raw,
+		'state'         => $state,
+		'raw'           => $raw,
 		'pending_areas' => $differences ?? array(),
 	);
 }
+
 /** Emit structural nodes in their native order, with explicit parents for paged reviews. */
 function design_nodes( array $design ): \Generator {
 	foreach ( $design['groups'] as $tab ) {
@@ -176,7 +276,10 @@ function design_page( array $data, int $requested ): array|\WP_Error {
 }
 
 function listing( int $page, int $limit ) {
-    $ok = permission(); if ( is_wp_error( $ok ) ) { return $ok; }
+	$ok = permission();
+	if ( is_wp_error( $ok ) ) {
+		return $ok;
+	}
 	$rows = model()->db_read_all( '', "status <> 'trash'", 'id ASC', (string) $limit, (string) ( ( $page - 1 ) * $limit ), false, false, 'id,label,status' );
 	$out  = array();
 	foreach ( $rows as $row ) {
@@ -188,37 +291,73 @@ function listing( int $page, int $limit ) {
 	}
 	return $out;
 }
+
 function meta( $values, bool $creating = false ) {
-    if ( ! is_array( $values ) || ( $values !== [] && array_is_list( $values ) ) || ! I\bounded_json( $values ) ) { return I\error( 'meta', 'Use a bounded object of editable field properties.' ); }
-    $schema = field_meta_schema();
-    $widths = $values['widths'] ?? null; unset( $values['widths'], $schema['widths'] );
-    if ( $widths !== null ) { ai()->breakpoint_widths_parse( [ 'widths' => $widths ] ); }
-    foreach ( $values as $key => &$value ) { if ( ( $schema[$key]['type'] ?? '' ) === 'boolean' && in_array( $value, [ 'on', '' ], true ) ) { $value = $value === 'on'; } } unset( $value );
-    if ( $creating ) {
-        foreach ( ai()->get_field_meta_keys() as $key => $spec ) { if ( ! isset( $schema[ $key ] ) && in_array( $key, [ 'required', 'placeholder', 'help', 'default_value', 'options' ], true ) ) { $schema[ $key ] = [ 'type' => match ( $spec['type'] ?? 'string' ) { 'boolean' => 'boolean', 'integer' => 'integer', 'array' => 'array', 'object' => 'object', default => 'string' } ]; } }
-    }
-    if ( $values === [] ) { return $widths === null ? [] : [ 'widths' => $widths ]; }
-    $valid = I\validate_fields( $values, $schema ); if ( is_wp_error( $valid ) ) { return $valid; }
-    $normalised = ai()->field_meta_sanitize( $values, ! $creating );
-    if ( $widths !== null ) { $normalised['widths'] = $widths; }
-    return $normalised;
+	if ( ! is_array( $values ) || ( array() !== $values && array_is_list( $values ) ) || ! I\bounded_json( $values ) ) {
+		return I\error( 'meta', 'Use a bounded object of editable field properties.' );
+	}
+	$schema = field_meta_schema();
+	$widths = $values['widths'] ?? null;
+	unset( $values['widths'], $schema['widths'] );
+	if ( null !== $widths ) {
+		ai()->breakpoint_widths_parse( array( 'widths' => $widths ) );
+	}
+	foreach ( $values as $key => &$value ) {
+		if ( ( $schema[ $key ]['type'] ?? '' ) === 'boolean' && in_array( $value, array( 'on', '' ), true ) ) {
+			$value = 'on' === $value;
+		}
+	} unset( $value );
+	if ( $creating ) {
+		foreach ( ai()->get_field_meta_keys() as $key => $spec ) {
+			if ( ! isset( $schema[ $key ] ) && in_array( $key, array( 'required', 'placeholder', 'help', 'default_value', 'options' ), true ) ) {
+				$schema[ $key ] = array(
+					'type' => match ( $spec['type'] ?? 'string' ) {
+						'boolean' => 'boolean', 'integer' => 'integer', 'array' => 'array', 'object' => 'object', default => 'string' },
+				);
+			}
+		}
+	}
+	if ( array() === $values ) {
+		return null === $widths ? array() : array( 'widths' => $widths );
+	}
+	$valid = I\validate_fields( $values, $schema );
+	if ( is_wp_error( $valid ) ) {
+		return $valid;
+	}
+	$normalised = ai()->field_meta_sanitize( $values, ! $creating );
+	if ( null !== $widths ) {
+		$normalised['widths'] = $widths;
+	}
+	return $normalised;
 }
+
 function validate_design( $value, bool $creating, ?array $original = null ) {
-    if ( ! is_array( $value ) || array_diff( array_keys( $value ), [ 'id', 'label', 'groups' ] ) || ! is_string( $value['label'] ?? null ) || $value['label'] === '' || strlen( $value['label'] ) > 300 || ! is_array( $value['groups'] ?? null ) || ! array_is_list( $value['groups'] ) || count( $value['groups'] ) < 1 || count( $value['groups'] ) > 20 ) { return I\error( 'design', 'Use the documented form label and groups design, without actions, conditionals or arbitrary metadata.' ); }
-    if ( $creating && ! empty( $value['id'] ) ) { return I\error( 'design', 'A new form must not refer to an existing form ID.' ); }
-    $value['label'] = sanitize_text_field( $value['label'] );
+	if ( ! is_array( $value ) || array_diff( array_keys( $value ), array( 'id', 'label', 'groups' ) ) || ! is_string( $value['label'] ?? null ) || '' === $value['label'] || strlen( $value['label'] ) > 300 || ! is_array( $value['groups'] ?? null ) || ! array_is_list( $value['groups'] ) || count( $value['groups'] ) < 1 || count( $value['groups'] ) > 20 ) {
+		return I\error( 'design', 'Use the documented form label and groups design, without actions, conditionals or arbitrary metadata.' );
+	}
+	if ( $creating && ! empty( $value['id'] ) ) {
+		return I\error( 'design', 'A new form must not refer to an existing form ID.' );
+	}
+	$value['label'] = sanitize_text_field( $value['label'] );
 	if ( $creating && '' === $value['label'] ) {
 		return I\error( 'design', 'Give the new form a label.' );
 	}
 	// Whole-design updates must preserve the original structure, including native controls.
 	$field_limit   = $creating ? creation_field_limit() : count( nodes( $original ?? array( 'groups' => array() ), 'field' ) );
 	$section_limit = $creating ? 100 : count( nodes( $original ?? array( 'groups' => array() ), 'section' ) );
-    $sections = 0; $fields = 0; $ids = [];
-    foreach ( $value['groups'] as &$group ) {
-        if ( ! is_array( $group ) || array_diff( array_keys( $group ), [ 'id', 'label', 'sections' ] ) || ! is_string( $group['label'] ?? null ) || strlen( $group['label'] ) > 300 || ! is_array( $group['sections'] ?? null ) || ! array_is_list( $group['sections'] ) || ! $group['sections'] ) { return I\error( 'design', 'Use a labelled tab containing sections.' ); }
-        $group['label'] = sanitize_text_field( $group['label'] );
-        $valid = node_id( $group, $creating, 'tab', $ids ); if ( is_wp_error( $valid ) ) { return $valid; }
-        foreach ( $group['sections'] as &$section ) {
+	$sections      = 0;
+	$fields        = 0;
+	$ids           = array();
+	foreach ( $value['groups'] as &$group ) {
+		if ( ! is_array( $group ) || array_diff( array_keys( $group ), array( 'id', 'label', 'sections' ) ) || ! is_string( $group['label'] ?? null ) || strlen( $group['label'] ) > 300 || ! is_array( $group['sections'] ?? null ) || ! array_is_list( $group['sections'] ) || ! $group['sections'] ) {
+			return I\error( 'design', 'Use a labelled tab containing sections.' );
+		}
+		$group['label'] = sanitize_text_field( $group['label'] );
+		$valid          = node_id( $group, $creating, 'tab', $ids );
+		if ( is_wp_error( $valid ) ) {
+			return $valid;
+		}
+		foreach ( $group['sections'] as &$section ) {
 			if ( ++$sections > $section_limit ) {
 				return I\error( 'design', sprintf( 'This design supports up to %d sections.', $section_limit ) );
 			}
@@ -228,10 +367,15 @@ function validate_design( $value, bool $creating, ?array $original = null ) {
 				|| ( isset( $section['meta'] ) && ( ! is_array( $section['meta'] ) || array_diff( array_keys( $section['meta'] ), array( 'widths' ) ) ) ) ) {
 				return I\error( 'design', 'Use labelled sections with fields and optional native breakpoint widths.' );
 			}
-            $section['label'] = sanitize_text_field( $section['label'] );
-            if ( isset( $section['meta']['widths'] ) ) { ai()->breakpoint_widths_parse( $section['meta'] ); }
-            $valid = node_id( $section, $creating, 'section', $ids ); if ( is_wp_error( $valid ) ) { return $valid; }
-            foreach ( $section['fields'] as &$field ) {
+			$section['label'] = sanitize_text_field( $section['label'] );
+			if ( isset( $section['meta']['widths'] ) ) {
+				ai()->breakpoint_widths_parse( $section['meta'] );
+			}
+			$valid = node_id( $section, $creating, 'section', $ids );
+			if ( is_wp_error( $valid ) ) {
+				return $valid;
+			}
+			foreach ( $section['fields'] as &$field ) {
 				if ( ++$fields > $field_limit ) {
 					return I\error( 'design', sprintf( 'This design supports up to %d fields on this installation.', $field_limit ) );
 				}
@@ -240,28 +384,69 @@ function validate_design( $value, bool $creating, ?array $original = null ) {
 					|| ! is_string( $field['type'] ?? null ) || ( $creating && ! in_array( $field['type'], ai()->get_field_type_ids(), true ) ) ) {
 					return I\error( 'design', 'Use labelled fields with native field types.' );
 				}
-                $field['label'] = sanitize_text_field( $field['label'] );
-                $valid = node_id( $field, $creating, 'field', $ids ); if ( is_wp_error( $valid ) ) { return $valid; }
-                if ( isset( $field['meta'] ) ) { $normalised = meta( $field['meta'], $creating ); if ( is_wp_error( $normalised ) ) { return $normalised; } $field['meta'] = $normalised; }
-            } unset( $field );
-        } unset( $section );
-    } unset( $group );
-    if ( $creating ) { unset( $value['id'] ); }
-    elseif ( $original === null || ! ai( (int) $original['id'] )->form_json_compare_structure( wp_json_encode( $original ), wp_json_encode( $value ) ) || ( $value['id'] ?? null ) !== $original['id'] ) { return I\error( 'structure', 'Keep the current form, tab, section and field IDs/types. Use a structural operation to add or remove an item.' ); }
-    return $value;
+				$field['label'] = sanitize_text_field( $field['label'] );
+				$valid          = node_id( $field, $creating, 'field', $ids );
+				if ( is_wp_error( $valid ) ) {
+					return $valid;
+				}
+				if ( isset( $field['meta'] ) ) {
+					$normalised = meta( $field['meta'], $creating );
+					if ( is_wp_error( $normalised ) ) {
+						return $normalised;
+					}
+					$field['meta'] = $normalised;
+				}
+			} unset( $field );
+		} unset( $section );
+	} unset( $group );
+	if ( $creating ) {
+		unset( $value['id'] );
+	} elseif ( null === $original || ! ai( (int) $original['id'] )->form_json_compare_structure( wp_json_encode( $original ), wp_json_encode( $value ) ) || ( $value['id'] ?? null ) !== $original['id'] ) {
+		return I\error( 'structure', 'Keep the current form, tab, section and field IDs/types. Use a structural operation to add or remove an item.' );
+	}
+		return $value;
 }
+
 function node_id( array &$node, bool $creating, string $kind, array &$seen ) {
 	if ( $creating && '' === $node['label'] ) {
 		return I\error( 'design', 'Give each new tab, section and field a label.' );
 	}
-    $id = $node['id'] ?? 0;
-    if ( ! is_int( $id ) || $id < 0 || ( $creating ? $id !== 0 : $id < 1 ) ) { return I\error( 'id', 'Use existing integer IDs when updating and no existing IDs when creating a form.' ); }
-    if ( $creating ) { unset( $node['id'] ); }
-    else { $key = $kind . ':' . $id; if ( isset( $seen[ $key ] ) ) { return I\error( 'id', 'Do not repeat a design item ID.' ); } $seen[ $key ] = true; } return true;
+	$id = $node['id'] ?? 0;
+	if ( ! is_int( $id ) || $id < 0 || ( $creating ? 0 !== $id : $id < 1 ) ) {
+		return I\error( 'id', 'Use existing integer IDs when updating and no existing IDs when creating a form.' );
+	}
+	if ( $creating ) {
+		unset( $node['id'] );
+	} else {
+		$key = $kind . ':' . $id;
+		if ( isset( $seen[ $key ] ) ) {
+			return I\error( 'id', 'Do not repeat a design item ID.' );
+		}
+		$seen[ $key ] = true;
+	}
+		return true;
 }
+
 function nodes( array $design, string $kind ): array {
-    $out = []; foreach ( $design['groups'] as $group ) { if ( $kind === 'tab' ) { $out[ $group['id'] ] = $group; } foreach ( $group['sections'] as $section ) { if ( $kind === 'section' ) { $out[ $section['id'] ] = $section; } foreach ( $section['fields'] as $field ) { if ( $kind === 'field' ) { $out[ $field['id'] ] = $field; } } } } return $out;
+	$out = array();
+	foreach ( $design['groups'] as $group ) {
+		if ( 'tab' === $kind ) {
+			$out[ $group['id'] ] = $group;
+		}
+		foreach ( $group['sections'] as $section ) {
+			if ( 'section' === $kind ) {
+				$out[ $section['id'] ] = $section;
+			}
+			foreach ( $section['fields'] as $field ) {
+				if ( 'field' === $kind ) {
+					$out[ $field['id'] ] = $field;
+				}
+			}
+		}
+	}
+	return $out;
 }
+
 /** Only explicit publication may release an earlier draft. */
 function edit_publication_conflict( array $item, string $operation ): bool {
 	return ! empty( $item['data']['auto_publish_conflict'] ) && ! in_array( $operation, array( 'publish', 'unpublish' ), true );
@@ -349,15 +534,45 @@ function choice_update_supported( array $grids ): true|\WP_Error {
 	return true;
 }
 
-function prepare( array $target, array $item, string $operation, array $changes ) {
-    $ok = permission( $operation ); if ( is_wp_error( $ok ) ) { return $ok; }
-    if ( ! empty( $item['data']['auto_publish'] ) && ( $item['data']['status'] ?? '' ) === 'publish' && ! \WS_Form_Common::can_user( 'publish_form' ) ) { return I\error( 'forbidden', 'Changing this automatically published form also requires publish_form permission.', 403 ); }
+/**
+ * Validate the form and structural IDs even when a helper is called directly.
+ *
+ * @param array $target    Internal form target.
+ * @param mixed $operation Public operation name.
+ * @param array $changes   Submitted or approved changes.
+ */
+function form_operation( array $target, mixed $operation, array $changes ): ?Operation {
+	$op = Operation::parse( $operation );
+	if ( null === $op || ! I\valid_target( $target ) || 'ws-form' !== $target['provider']
+		|| ( Operation::Create === $op ) !== ( 0 === $target['id'] ) || ! $op->valid_node_ids( $changes ) ) {
+		return null;
+	}
+	return $op;
+}
+
+function prepare( array $target, array $item, mixed $operation, array $changes ) {
+	$op = form_operation( $target, $operation, $changes );
+	if ( null === $op ) {
+		return I\error( 'operation', 'Choose a supported WS Form operation.' );
+	}
+	$ok = permission( $operation );
+	if ( is_wp_error( $ok ) ) {
+		return $ok;
+	}
+	if ( ! empty( $item['data']['auto_publish'] ) && ( $item['data']['status'] ?? '' ) === 'publish' && ! \WS_Form_Common::can_user( 'publish_form' ) ) {
+		return I\error( 'forbidden', 'Changing this automatically published form also requires publish_form permission.', 403 );
+	}
 	if ( edit_publication_conflict( $item, $operation ) ) {
 		return unpublished_changes_error( $item, $target['id'] );
 	}
-    if ( $operation === 'create' ) {
-        if ( array_keys( $changes ) !== [ 'design' ] ) { return I\error( 'fields', 'Create a form using only a design object.' ); }
-        $clean = validate_design( $changes['design'], true ); if ( is_wp_error( $clean ) ) { return $clean; }
+	if ( Operation::Create === $op ) {
+		if ( array_keys( $changes ) !== array( 'design' ) ) {
+			return I\error( 'fields', 'Create a form using only a design object.' );
+		}
+		$clean = validate_design( $changes['design'], true );
+		if ( is_wp_error( $clean ) ) {
+			return $clean;
+		}
 		return array(
 			'changes' => array( 'design' => $clean ),
 			'diff'    => array(
@@ -368,9 +583,11 @@ function prepare( array $target, array $item, string $operation, array $changes 
 			),
 			'warning' => 'Creates a draft including the standard WS Form consent checkbox and Submit button shown in the design. Publishing requires a separate approval.',
 		);
-    }
-    if ( in_array( $operation, [ 'publish', 'unpublish' ], true ) ) {
-        if ( $changes ) { return I\error( 'fields', 'Publishing operations do not accept design changes.' ); }
+	}
+	if ( Operation::Publish === $op || Operation::Unpublish === $op ) {
+		if ( $changes ) {
+			return I\error( 'fields', 'Publishing operations do not accept design changes.' );
+		}
 		$publication = array(
 			'before' => array(
 				'status'     => $item['data']['status'],
@@ -379,7 +596,7 @@ function prepare( array $target, array $item, string $operation, array $changes 
 			'after'  => 'Remove the published form; retain its draft design',
 		);
 		$warning     = 'Unpublishing removes the visitor-facing form and keeps its draft.';
-		if ( 'publish' === $operation ) {
+		if ( Operation::Publish === $op ) {
 			$publication['after']  = 'Publish the current draft design';
 			$publication['review'] = array(
 				'form_id'           => $target['id'],
@@ -396,44 +613,116 @@ function prepare( array $target, array $item, string $operation, array $changes 
 			'diff'    => array( 'publication' => $publication ),
 			'warning' => $warning,
 		);
-    }
+	}
 	$publication = 'publish' === $item['data']['status'] && $item['data']['auto_publish']
 		? 'Applying this edit immediately publishes the reviewed change to the current public form.'
 		: 'Applying this edit saves the draft design only.';
-    if ( $operation === 'update' ) {
-        if ( ! $changes || array_diff( array_keys( $changes ), [ 'label', 'design', 'settings' ] ) ) { return I\error( 'fields', 'Update label, design or the documented form settings.' ); }
-        $clean = [];
-        if ( isset( $changes['label'] ) ) { $valid = I\validate_fields( [ 'label' => $changes['label'] ], schema()['update'] ); if ( is_wp_error( $valid ) ) { return $valid; } $clean['label'] = sanitize_text_field( $changes['label'] ); }
-        if ( isset( $changes['design'] ) ) { $valid = validate_design( $changes['design'], false, $item['data']['design'] ); if ( is_wp_error( $valid ) ) { return $valid; } if ( isset( $clean['label'] ) && $valid['label'] !== $clean['label'] ) { return I\error( 'label', 'The top-level label and design label must agree.' ); } $clean['design'] = $valid; }
+	if ( Operation::Update === $op ) {
+		if ( ! $changes || array_diff( array_keys( $changes ), array( 'label', 'design', 'settings' ) ) ) {
+			return I\error( 'fields', 'Update label, design or the documented form settings.' );
+		}
+		$clean = array();
+		if ( isset( $changes['label'] ) ) {
+			$valid = I\validate_fields( array( 'label' => $changes['label'] ), schema()['update'] );
+			if ( is_wp_error( $valid ) ) {
+				return $valid;
+			}
+			$clean['label'] = sanitize_text_field( $changes['label'] );
+		}
+		if ( isset( $changes['design'] ) ) {
+			$valid = validate_design( $changes['design'], false, $item['data']['design'] );
+			if ( is_wp_error( $valid ) ) {
+				return $valid;
+			}
+			if ( isset( $clean['label'] ) && $valid['label'] !== $clean['label'] ) {
+				return I\error( 'label', 'The top-level label and design label must agree.' );
+			}
+			$clean['design'] = $valid;
+		}
 		if ( isset( $clean['design'] ) ) {
 			$checked = review_choice_edits( $clean['design'], $item['data']['design'], choice_grids( $item ) );
 			if ( is_wp_error( $checked ) ) {
 				return $checked;
 			}
 		}
-        if ( isset( $changes['settings'] ) ) { if ( ! is_array( $changes['settings'] ) ) { return I\error( 'settings', 'Use a settings object.' ); } $valid = I\validate_fields( $changes['settings'], schema()['settings'] ); if ( is_wp_error( $valid ) ) { return $valid; } $clean['settings'] = array_replace( $item['data']['settings'], $valid ); }
+		if ( isset( $changes['settings'] ) ) {
+			if ( ! is_array( $changes['settings'] ) ) {
+				return I\error( 'settings', 'Use a settings object.' );
+			}
+			$valid = I\validate_fields( $changes['settings'], schema()['settings'] );
+			if ( is_wp_error( $valid ) ) {
+				return $valid;
+			}
+			$clean['settings'] = array_replace( $item['data']['settings'], $valid );
+		}
 		return array(
 			'changes' => $clean,
 			'diff'    => I\diff( $item['data'], $clean ),
 			'warning' => $publication,
 		);
-    }
-    [ $action, $kind ] = explode( '_', $operation, 2 );
-    $schema = [ 'id' => [ 'type' => 'integer', 'minimum' => 1 ], 'parent_id' => [ 'type' => 'integer', 'minimum' => 1 ], 'before_id' => [ 'type' => 'integer', 'minimum' => 0 ], 'label' => [ 'type' => 'string', 'minLength' => 1, 'maxLength' => 300 ], 'type' => [ 'type' => 'string', 'enum' => ai()->get_field_type_ids() ], 'meta' => [ 'type' => 'object' ] ];
-    $allowed = $action === 'add' ? ( $kind === 'tab' ? [ 'label', 'before_id' ] : [ 'parent_id', 'label', 'before_id', ...( $kind === 'field' ? [ 'type', 'meta' ] : [] ) ] ) : ( $action === 'delete' ? [ 'id' ] : [ 'id', 'label', ...( $kind === 'field' ? [ 'meta' ] : [] ) ] );
-    $valid = I\validate_fields( $changes, array_intersect_key( $schema, array_flip( $allowed ) ) ); if ( is_wp_error( $valid ) ) { return $valid; }
-    if ( $action === 'add' && ( ! isset( $valid['label'] ) || ( $kind !== 'tab' && ! isset( $valid['parent_id'] ) ) || ( $kind === 'field' && ! isset( $valid['type'] ) ) ) ) { return I\error( 'fields', 'The structural addition requires its label, parent and field type where applicable.' ); }
-    if ( isset( $valid['label'] ) ) { $valid['label'] = sanitize_text_field( $valid['label'] ); }
-    $all = nodes( $item['data']['design'], $kind );
-    if ( $action !== 'add' && ! isset( $all[ $valid['id'] ?? 0 ] ) ) { return I\error( 'parent', 'The target item must belong to this form.' ); }
-    if ( $action === 'add' && $kind !== 'tab' && ! isset( nodes( $item['data']['design'], $kind === 'field' ? 'section' : 'tab' )[ $valid['parent_id'] ] ) ) { return I\error( 'parent', 'Choose a parent that belongs to this form.' ); }
-    if ( ! empty( $valid['before_id'] ) ) {
-        $siblings = $kind === 'tab' ? $all : nodes( [ 'groups' => $kind === 'section' ? [ nodes( $item['data']['design'], 'tab' )[ $valid['parent_id'] ] ] : [ [ 'sections' => [ nodes( $item['data']['design'], 'section' )[ $valid['parent_id'] ] ] ] ] ], $kind );
-        if ( ! isset( $siblings[ $valid['before_id'] ] ) ) { return I\error( 'parent', 'The insertion sibling must belong to the same parent.' ); }
-    }
-    if ( $action === 'update' && ! isset( $valid['label'] ) && empty( $valid['meta'] ) ) { return I\error( 'fields', 'Supply a label or editable field metadata for this update.' ); }
-    if ( isset( $valid['meta'] ) ) { $clean_meta = meta( $valid['meta'], $action === 'add' ); if ( is_wp_error( $clean_meta ) ) { return $clean_meta; } $valid['meta'] = $clean_meta; }
-	if ( 'update_field' === $operation && isset( $valid['meta']['options'] ) ) {
+	}
+	$node    = $op->node_kind();
+	$kind    = $node->value;
+	$action  = $op->verb();
+	$schema  = array(
+		'id'        => array(
+			'type'    => 'integer',
+			'minimum' => 1,
+		),
+		'parent_id' => array(
+			'type'    => 'integer',
+			'minimum' => 1,
+		),
+		'before_id' => array(
+			'type'    => 'integer',
+			'minimum' => 0,
+		),
+		'label'     => array(
+			'type'      => 'string',
+			'minLength' => 1,
+			'maxLength' => 300,
+		),
+		'type'      => array(
+			'type' => 'string',
+			'enum' => ai()->get_field_type_ids(),
+		),
+		'meta'      => array( 'type' => 'object' ),
+	);
+	$allowed = 'add' === $action ? ( 'tab' === $kind ? array( 'label', 'before_id' ) : array( 'parent_id', 'label', 'before_id', ...( 'field' === $kind ? array( 'type', 'meta' ) : array() ) ) ) : ( 'delete' === $action ? array( 'id' ) : array( 'id', 'label', ...( 'field' === $kind ? array( 'meta' ) : array() ) ) );
+	$valid   = I\validate_fields( $changes, array_intersect_key( $schema, array_flip( $allowed ) ) );
+	if ( is_wp_error( $valid ) ) {
+		return $valid;
+	}
+	if ( 'add' === $action && ( ! isset( $valid['label'] ) || ( 'tab' !== $kind && ! isset( $valid['parent_id'] ) ) || ( 'field' === $kind && ! isset( $valid['type'] ) ) ) ) {
+		return I\error( 'fields', 'The structural addition requires its label, parent and field type where applicable.' );
+	}
+	if ( isset( $valid['label'] ) ) {
+		$valid['label'] = sanitize_text_field( $valid['label'] );
+	}
+	$all = nodes( $item['data']['design'], $kind );
+	if ( 'add' !== $action && ! isset( $all[ $valid['id'] ?? 0 ] ) ) {
+		return I\error( 'parent', 'The target item must belong to this form.' );
+	}
+	if ( 'add' === $action && 'tab' !== $kind && ! isset( nodes( $item['data']['design'], 'field' === $kind ? 'section' : 'tab' )[ $valid['parent_id'] ] ) ) {
+		return I\error( 'parent', 'Choose a parent that belongs to this form.' );
+	}
+	if ( ! empty( $valid['before_id'] ) ) {
+		$siblings = $node->siblings( $item['data']['design'], $valid['parent_id'] ?? 0 );
+		if ( ! in_array( $valid['before_id'], array_column( $siblings, 'id' ), true ) ) {
+			return I\error( 'parent', 'The insertion sibling must belong to the same parent.' );
+		}
+	}
+	if ( 'update' === $action && ! isset( $valid['label'] ) && empty( $valid['meta'] ) ) {
+		return I\error( 'fields', 'Supply a label or editable field metadata for this update.' );
+	}
+	if ( isset( $valid['meta'] ) ) {
+		$clean_meta = meta( $valid['meta'], 'add' === $action );
+		if ( is_wp_error( $clean_meta ) ) {
+			return $clean_meta;
+		}
+		$valid['meta'] = $clean_meta;
+	}
+	if ( Operation::UpdateField === $op && isset( $valid['meta']['options'] ) ) {
 		if ( I\canonical( $valid['meta']['options'] ) === I\canonical( $all[ $valid['id'] ]['meta']['options'] ?? null ) ) {
 			unset( $valid['meta']['options'] );
 		} else {
@@ -455,8 +744,16 @@ function prepare( array $target, array $item, string $operation, array $changes 
 		'warning' => 'delete' === $action ? $publication . ' Removing this item may also change WS Form actions or conditional rules that refer to it.' : $publication,
 	);
 }
-/** Veto an unreviewed visitor-facing snapshot at WS Form's native database write. */
-function publish_reviewed( $form, array $item ) {
+
+/**
+ * Veto an unreviewed visitor snapshot at the native database write.
+ *
+ * @param object $form Native WS Form model being published.
+ * @param array  $item Approved draft state and previous publication details.
+ * @return true|\WP_Error Native completion or a refusal including any recovery failure.
+ * @throws \Throwable When the provider fails independently of the snapshot veto.
+ */
+function publish_reviewed( $form, array $item ): true|\WP_Error {
 	global $wpdb;
 	$expected = publication_hash( $item['state'] );
 	$stack    = array();
@@ -481,11 +778,13 @@ function publish_reviewed( $form, array $item ) {
 		// An empty query makes wpdb return false and lets the vendor handle its failed write
 		// after WordPress has left the filter. No unreviewed version or post-publication event.
 		try {
-			if ( $pending && null !== $expected && publication_hash( json_array( $pending ) ) === $expected ) {
-				return $query;
-			}
-		} catch ( \Throwable $exception ) {
-			// An extension supplied a snapshot we cannot verify.
+			$verified = $pending && null !== $expected && publication_hash( json_array( $pending ) ) === $expected;
+		} catch ( \Throwable ) {
+			// A snapshot supplied by an extension could not be serialised. Veto the native write.
+			$verified = false;
+		}
+		if ( $verified ) {
+			return $query;
 		}
 		$stopped = true;
 		return '';
@@ -532,10 +831,20 @@ function publish_reviewed( $form, array $item ) {
 	return I\error( 'stale', 'The native form changed during publication. Review its current design before publishing.', 409 );
 }
 
-function write( array $target, array $item, string $operation, array $changes ) {
-    $check = permission( $operation ); if ( is_wp_error( $check ) ) { return $check; }
-    if ( ! empty( $item['data']['auto_publish'] ) && ( $item['data']['status'] ?? '' ) === 'publish' && ! \WS_Form_Common::can_user( 'publish_form' ) ) { return I\error( 'forbidden', 'Automatic publication requires publish_form permission.', 403 ); }
-	if ( 'create' === $operation ) {
+function write( array $target, array $item, mixed $operation, array $changes ) {
+	$op = form_operation( $target, $operation, $changes );
+	if ( null === $op || ( Operation::Create === $op && ! is_array( $changes['design'] ?? null ) )
+		|| ( $changes && ( Operation::Publish === $op || Operation::Unpublish === $op ) ) ) {
+		return I\error( 'operation', 'Choose a supported WS Form operation and target.' );
+	}
+	$check = permission( $operation );
+	if ( is_wp_error( $check ) ) {
+		return $check;
+	}
+	if ( ! empty( $item['data']['auto_publish'] ) && ( $item['data']['status'] ?? '' ) === 'publish' && ! \WS_Form_Common::can_user( 'publish_form' ) ) {
+		return I\error( 'forbidden', 'Automatic publication requires publish_form permission.', 403 );
+	}
+	if ( Operation::Create === $op ) {
 		return create_form( $target, $changes['design'] );
 	}
 	// Claiming an approval runs hooks, including the native editor's first publication.
@@ -556,7 +865,7 @@ function write( array $target, array $item, string $operation, array $changes ) 
 		'id'                      => $id,
 		'native_result_read_back' => true,
 	);
-	if ( 'unpublish' === $operation ) {
+	if ( Operation::Unpublish === $op ) {
 		$form->db_draft();
 		if ( 'draft' !== $form->db_read()->status || false !== $form->db_read_published() ) {
 			return I\error( 'readback', 'WS Form did not unpublish the form.', 502 );
@@ -564,7 +873,7 @@ function write( array $target, array $item, string $operation, array $changes ) 
 		return $success;
 	}
 	$expected = $item;
-	if ( 'publish' !== $operation ) {
+	if ( Operation::Publish !== $op ) {
 		$expected = save_reviewed_edit( $target, $item, $operation, $changes );
 		if ( is_wp_error( $expected ) ) {
 			return $expected;
@@ -586,7 +895,7 @@ function write( array $target, array $item, string $operation, array $changes ) 
 	}
 	$result = publish_reviewed( $form, $expected );
 	if ( is_wp_error( $result ) ) {
-		if ( 'publish' !== $operation ) {
+		if ( Operation::Publish !== $op ) {
 			return I\error( 'readback', 'WS Form saved the draft edit but refused its automatic publication. Inspect the draft and the visitor copy.', 502 );
 		}
 		return $result;
@@ -600,9 +909,10 @@ function write( array $target, array $item, string $operation, array $changes ) 
 }
 
 /** Compare untouched native values, including data hidden from the simplified editor. */
-function review_saved_scope( array $before, array $after, string $operation, array $changes ): bool {
+function review_saved_scope( array $before, array $after, mixed $operation, array $changes ): bool {
+	$op    = Operation::parse( $operation );
 	$edits = array();
-	if ( 'update' === $operation ) {
+	if ( Operation::Update === $op ) {
 		$edits['form'][ $before['state']['id'] ] = array(
 			'label' => ( $changes['label'] ?? $changes['design']['label'] ?? $before['data']['label'] ) !== $before['data']['label'],
 			'meta'  => $changes['settings'] ?? array(),
@@ -623,22 +933,22 @@ function review_saved_scope( array $before, array $after, string $operation, arr
 			}
 		}
 	} else {
-		list( $verb, $kind ) = explode( '_', $operation, 2 );
-		$id                  = $changes['id'] ?? null;
+		$node = $op?->node_kind();
+		if ( null === $node || ! $op->valid_node_ids( $changes ) ) {
+			return false;
+		}
+		$verb = $op->verb();
+		$kind = $node->value;
+		$id   = $changes['id'] ?? null;
 		if ( 'add' === $verb ) {
 			$new = array_diff_key( nodes( $after['data']['design'], $kind ), nodes( $before['data']['design'], $kind ) );
 			if ( 1 !== count( $new ) ) {
 				return false;
 			}
 			$id       = array_key_first( $new );
-			$design   = $after['data']['design'];
-			$siblings = match ( $kind ) {
-				'tab'     => $design['groups'],
-				'section' => nodes( $design, 'tab' )[ $changes['parent_id'] ]['sections'] ?? array(),
-				'field'   => nodes( $design, 'section' )[ $changes['parent_id'] ]['fields'] ?? array(),
-			};
-			$ids   = array_column( $siblings, 'id' );
-			$index = array_search( $id, $ids, true );
+			$siblings = $node->siblings( $after['data']['design'], $changes['parent_id'] ?? 0 );
+			$ids      = array_column( $siblings, 'id' );
+			$index    = array_search( $id, $ids, true );
 			if ( false === $index || ( $ids[ $index + 1 ] ?? 0 ) !== ( $changes['before_id'] ?? 0 ) ) {
 				return false;
 			}
@@ -731,11 +1041,16 @@ function save_reviewed_edit( array $target, array $item, string $operation, arra
 	}
 }
 
-function write_draft( array $target, array $item, string $operation, array $changes ) {
+function write_draft( array $target, array $item, mixed $operation, array $changes ) {
+	$op = form_operation( $target, $operation, $changes );
+	if ( null === $op || Operation::Create === $op || Operation::Publish === $op || Operation::Unpublish === $op ) {
+		return I\error( 'operation', 'Choose a supported WS Form draft edit.' );
+	}
+	$node = $op->node_kind();
 	$id   = $target['id'];
 	$ai   = ai( $id );
 	$form = model( $id );
-	if ( 'update' === $operation ) {
+	if ( Operation::Update === $op ) {
 		if ( isset( $changes['design'] ) ) {
 			$preserved = choice_grids( $item );
 			$design    = review_choice_edits( $changes['design'], $item['data']['design'], $preserved );
@@ -749,53 +1064,86 @@ function write_draft( array $target, array $item, string $operation, array $chan
 			}
 			$ai->form_update_json( wp_json_encode( $design ) );
 		}
-        if ( isset( $changes['label'] ) || isset( $changes['settings'] ) ) {
-            $raw = $form->db_read( true, false );
-            if ( isset( $changes['label'] ) ) { $raw->label = $changes['label']; }
-            // Preserve all untouched form metadata and action settings server-side.
-            foreach ( $changes['settings'] ?? [] as $key => $value ) { $raw->meta->{$key} = $value ? 'on' : ''; }
-            $form->db_update_from_object( $raw, false, false, false ); $form->db_checksum();
-        }
+		if ( isset( $changes['label'] ) || isset( $changes['settings'] ) ) {
+			$raw = $form->db_read( true, false );
+			if ( isset( $changes['label'] ) ) {
+				$raw->label = $changes['label'];
+			}
+			// Preserve all untouched form metadata and action settings server-side.
+			foreach ( $changes['settings'] ?? array() as $key => $value ) {
+				$raw->meta->{$key} = $value ? 'on' : '';
+			}
+			$form->db_update_from_object( $raw, false, false, false );
+			$form->db_checksum();
+		}
 	} else {
-        $label = $changes['label'] ?? ( str_starts_with( $operation, 'update_' ) ? ( nodes( $item['data']['design'], explode( '_', $operation, 2 )[1] )[ $changes['id'] ]['label'] ?? '' ) : '' ); $meta = $changes['meta'] ?? []; $node_id = $changes['id'] ?? 0; $before = $changes['before_id'] ?? 0;
-        match ( $operation ) {
-            'add_field' => add_field( $ai, $changes['parent_id'], $label, $changes['type'], $meta, $before ),
-            'update_field' => $ai->field_update( $node_id, $label, $meta ),
-            'add_section' => $ai->section_add( $changes['parent_id'], $label, $before ),
-            'update_section' => $ai->section_update( $node_id, $label ),
-            'delete_section' => $ai->section_delete( $node_id ),
-            'add_tab' => $ai->tab_add( $label, $before ),
-            'update_tab' => $ai->tab_update( $node_id, $label ),
-            'delete_tab' => $ai->tab_delete( $node_id ),
-            'delete_field' => delete_field( $id, $node_id ),
-        };
-    }
-    $after = read( array_replace( $target, [ 'id' => $id ] ) ); if ( is_wp_error( $after ) ) { return $after; }
-    if ( isset( $changes['label'] ) && $operation === 'update' && $after['data']['label'] !== $changes['label'] ) { return I\error( 'readback', 'The form label did not match the approved value.', 502 ); }
-    if ( $operation === 'update' ) {
+		$label   = $changes['label'] ?? ( 'update' === $op->verb() ? ( nodes( $item['data']['design'], $node->value )[ $changes['id'] ]['label'] ?? '' ) : '' );
+		$meta    = $changes['meta'] ?? array();
+		$node_id = $changes['id'] ?? 0;
+		$before  = $changes['before_id'] ?? 0;
+		match ( $op ) {
+			Operation::AddField => add_field( $ai, $changes['parent_id'], $label, $changes['type'], $meta, $before ),
+			Operation::UpdateField => $ai->field_update( $node_id, $label, $meta ),
+			Operation::AddSection => $ai->section_add( $changes['parent_id'], $label, $before ),
+			Operation::UpdateSection => $ai->section_update( $node_id, $label ),
+			Operation::DeleteSection => $ai->section_delete( $node_id ),
+			Operation::AddTab => $ai->tab_add( $label, $before ),
+			Operation::UpdateTab => $ai->tab_update( $node_id, $label ),
+			Operation::DeleteTab => $ai->tab_delete( $node_id ),
+			Operation::DeleteField => delete_field( $id, $node_id ),
+		};
+	}
+	$after = read( array_replace( $target, array( 'id' => $id ) ) );
+	if ( is_wp_error( $after ) ) {
+		return $after;
+	}
+	if ( isset( $changes['label'] ) && Operation::Update === $op && $after['data']['label'] !== $changes['label'] ) {
+		return I\error( 'readback', 'The form label did not match the approved value.', 502 );
+	}
+	if ( Operation::Update === $op ) {
 		if ( isset( $preserved ) && I\fingerprint( $preserved ) !== I\fingerprint( array_intersect_key( choice_grids( $after ), $preserved ) ) ) {
 			return I\error( 'readback', 'Other native option rows changed while WS Form saved the design. Inspect the saved form.', 502 );
 		}
-        foreach ( $changes['settings'] ?? [] as $key => $value ) { if ( $after['data']['settings'][$key] !== $value ) { return I\error( 'readback', 'An approved form setting was not saved.', 502 ); } }
-        if ( isset( $changes['design'] ) && ! design_matches( $changes['design'], $after['data']['design'] ) ) { return I\error( 'readback', 'The saved design differs from the approved design. Inspect before retrying.', 502 ); }
-    }
-    if ( str_contains( $operation, '_' ) ) {
-        [ $action, $kind ] = explode( '_', $operation, 2 );
-        $before_nodes = nodes( $item['data']['design'], $kind ); $after_nodes = nodes( $after['data']['design'], $kind );
-        if ( $action === 'delete' && isset( $after_nodes[$changes['id']] ) ) { return I\error( 'readback', 'The form design item was not removed.', 502 ); }
-        if ( $action === 'update' ) { $actual = $after_nodes[$changes['id']] ?? []; }
-        elseif ( $action === 'add' ) {
-            $new = array_diff_key( $after_nodes, $before_nodes );
-            if ( count( $new ) !== 1 ) { return I\error( 'readback', 'WS Form did not return one new design item.', 502 ); }
-            $actual = reset( $new );
-        }
-        if ( $action !== 'delete' ) {
-            foreach ( [ 'label', 'type' ] as $key ) { if ( isset( $changes[$key] ) && ( $actual[$key] ?? null ) !== $changes[$key] ) { return I\error( 'readback', 'A design item did not match the approved value.', 502 ); } }
-            if ( isset( $changes['meta'] ) && ! meta_matches( $changes['meta'], $actual['meta'] ?? [] ) ) { return I\error( 'readback', 'An approved field property was not saved.', 502 ); }
-        }
-    }
+		foreach ( $changes['settings'] ?? array() as $key => $value ) {
+			if ( $after['data']['settings'][ $key ] !== $value ) {
+				return I\error( 'readback', 'An approved form setting was not saved.', 502 );
+			}
+		}
+		if ( isset( $changes['design'] ) && ! design_matches( $changes['design'], $after['data']['design'] ) ) {
+			return I\error( 'readback', 'The saved design differs from the approved design. Inspect before retrying.', 502 );
+		}
+	}
+	if ( null !== $node ) {
+		$action       = $op->verb();
+		$kind         = $node->value;
+		$before_nodes = nodes( $item['data']['design'], $kind );
+		$after_nodes  = nodes( $after['data']['design'], $kind );
+		if ( 'delete' === $action && isset( $after_nodes[ $changes['id'] ] ) ) {
+			return I\error( 'readback', 'The form design item was not removed.', 502 );
+		}
+		if ( 'update' === $action ) {
+			$actual = $after_nodes[ $changes['id'] ] ?? array();
+		} elseif ( 'add' === $action ) {
+			$new = array_diff_key( $after_nodes, $before_nodes );
+			if ( count( $new ) !== 1 ) {
+				return I\error( 'readback', 'WS Form did not return one new design item.', 502 );
+			}
+			$actual = array_first( $new );
+		}
+		if ( 'delete' !== $action ) {
+			foreach ( array( 'label', 'type' ) as $key ) {
+				if ( isset( $changes[ $key ] ) && ( $actual[ $key ] ?? null ) !== $changes[ $key ] ) {
+							return I\error( 'readback', 'A design item did not match the approved value.', 502 );
+				}
+			}
+			if ( isset( $changes['meta'] ) && ! meta_matches( $changes['meta'], $actual['meta'] ?? array() ) ) {
+				return I\error( 'readback', 'An approved field property was not saved.', 502 );
+			}
+		}
+	}
 	return $after;
 }
+
 function creation_field_limit(): int {
 	$ai = ai();
 	return max( 0, min( 100, (int) apply_filters( 'wsf_create_from_json_max_fields', $ai::CREATE_FROM_JSON_MAX_FIELDS ) ) );
@@ -830,8 +1178,24 @@ function creation_layout( array $design ): array {
 	return $design;
 }
 
-/** Create one native draft and retain its real ID even if a later native hook fails. */
-function create_form( array $target, array $design ) {
+/**
+ * Read the status again after native import and editor callbacks.
+ *
+ * @param \WS_Form_Form $form Native model for the new form.
+ * @phpstan-impure
+ */
+function still_draft( \WS_Form_Form $form ): bool {
+	return 'draft' === ( $form->db_read()->status ?? '' );
+}
+
+/**
+ * Create one draft and report its allocated ID if a subsequent native step fails.
+ *
+ * @param array $target Validated creation target without a native form ID.
+ * @param array $design Approved layout with temporary field references.
+ * @return array|\WP_Error Verified draft or a recovery message safe to show to the client.
+ */
+function create_form( array $target, array $design ): array|\WP_Error {
 	$expected    = creation_layout( $design );
 	$import      = $design;
 	$field_count = 0;
@@ -851,26 +1215,30 @@ function create_form( array $target, array $design ) {
 	}
 
 	$form        = model();
+	$failure     = static function ( string $reason ) use ( $form ): \WP_Error {
+		$hint = $form->id ? sprintf( 'Inspect WS Form ID %d before creating another form. ', $form->id ) : '';
+		return I\error( 'create', $hint . $reason, 502 );
+	};
 	$form->label = $design['label'];
 	try {
 		$id = (int) $form->db_create( false );
-		if ( $id < 1 || 'draft' !== ( $form->db_read()->status ?? '' ) ) {
-			throw new \RuntimeException( 'WS Form could not initialise the draft.' );
+		if ( $id < 1 || ! still_draft( $form ) ) {
+			return $failure( 'WS Form could not initialise the draft.' );
 		}
 		$target['id'] = $id;
 		$ai           = ai( $id );
 		$ai->form_create_json( wp_json_encode( $import ) );
 		$after = I\read( $target );
 		if ( is_wp_error( $after ) || 'draft' !== $after['data']['status'] || ! design_matches( $expected, $after['data']['design'], false ) ) {
-			throw new \RuntimeException( 'The saved draft layout differs from the approved layout or could not be read.' );
+			return $failure( 'The saved draft layout differs from the approved layout or could not be read.' );
 		}
 
 		$edited = false;
 		foreach ( $editor_meta as list( $group_index, $section_index, $field_index, $meta ) ) {
 			$field = $after['data']['design']['groups'][ $group_index ]['sections'][ $section_index ]['fields'][ $field_index ];
 			if ( ! meta_matches( $meta, $field['meta'] ?? array() ) ) {
-				if ( 'draft' !== ( $form->db_read()->status ?? '' ) ) {
-					throw new \RuntimeException( 'WS Form changed the draft’s publication status during creation.' );
+				if ( ! still_draft( $form ) ) {
+					return $failure( 'WS Form changed the draft’s publication status during creation.' );
 				}
 				$ai->field_update( $field['id'], '', $meta );
 				$edited = true;
@@ -880,11 +1248,11 @@ function create_form( array $target, array $design ) {
 			$after = I\read( $target );
 		}
 		if ( is_wp_error( $after ) || 'draft' !== $after['data']['status'] || false !== $form->db_read_published() || ! design_matches( $expected, $after['data']['design'] ) ) {
-			throw new \RuntimeException( 'The saved draft differs from the approved design or could not be read.' );
+			return $failure( 'The saved draft differs from the approved design or could not be read.' );
 		}
-	} catch ( \Throwable $error ) {
-		$message = $form->id ? sprintf( 'Inspect WS Form ID %d before creating another form. ', $form->id ) : '';
-		return I\error( 'create', $message . $error->getMessage(), 502 );
+	} catch ( \Throwable ) {
+		// Keep the recovery ID, but never forward a vendor exception containing private form data.
+		return $failure( 'WS Form could not complete draft creation. Check the native form list before retrying.' );
 	}
 	return array(
 		'id'                      => $id,
@@ -894,23 +1262,36 @@ function create_form( array $target, array $design ) {
 }
 
 function delete_field( int $form_id, int $id ) {
-    $field = new \WS_Form_Field(); $field->id = $id; $field->form_id = $form_id; $result = $field->db_delete(); $field->db_checksum(); return $result;
+	$field          = new \WS_Form_Field();
+	$field->id      = $id;
+	$field->form_id = $form_id;
+	$result         = $field->db_delete();
+	$field->db_checksum();
+	return $result;
 }
 
 /** Compare the approved editable subset; native unedited defaults may be present. */
 function meta_matches( array $expected, array $actual ): bool {
-    foreach ( $expected as $key => $value ) {
-        if ( $key === 'widths' ) {
-            $wanted = ai()->breakpoint_widths_parse( [ 'widths' => $value ] ) ?? [];
-            $saved = ai()->breakpoint_widths_parse( [ 'widths' => $actual[$key] ?? [] ] ) ?? [];
-            foreach ( $wanted as $breakpoint => $width ) { if ( $width !== null && ( $saved[$breakpoint] ?? null ) !== $width ) { return false; } }
+	foreach ( $expected as $key => $value ) {
+		if ( 'widths' === $key ) {
+			$wanted = ai()->breakpoint_widths_parse( array( 'widths' => $value ) ) ?? array();
+			$saved  = ai()->breakpoint_widths_parse( array( 'widths' => $actual[ $key ] ?? array() ) ) ?? array();
+			foreach ( $wanted as $breakpoint => $width ) {
+				if ( null !== $width && ( $saved[ $breakpoint ] ?? null ) !== $width ) {
+					return false;
+				}
+			}
 		} elseif ( 'step' === $key && is_numeric( $value ) && is_numeric( $actual[ $key ] ?? null ) ) {
 			if ( (float) $actual[ $key ] !== (float) $value ) {
 				return false;
 			}
-        } elseif ( I\canonical( $actual[$key] ?? null ) !== I\canonical( $value ) ) { return false; }
-    } return true;
+		} elseif ( I\canonical( $actual[ $key ] ?? null ) !== I\canonical( $value ) ) {
+			return false;
+		}
+	}
+	return true;
 }
+
 function design_matches( array $expected, array $actual, bool $check_meta = true ): bool {
 	foreach ( array( 'id', 'label', 'type' ) as $key ) {
 		if ( isset( $expected[ $key ] ) && ( $actual[ $key ] ?? null ) !== $expected[ $key ] ) {
@@ -938,6 +1319,6 @@ function design_matches( array $expected, array $actual, bool $check_meta = true
 
 /** 1.12.20 needs an empty initial label to load native field defaults correctly. */
 function add_field( \WS_Form_Form_AI $ai, int $section, string $label, string $type, array $meta, int $before ) {
-    $created = $ai->field_add( $section, '', $type, $meta, $before );
-    return $ai->field_update( (int) $created->id, $label, [] );
+	$created = $ai->field_add( $section, '', $type, $meta, $before );
+	return $ai->field_update( (int) $created->id, $label, array() );
 }

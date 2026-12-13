@@ -65,14 +65,18 @@ function clear_public_files( string $host, string $path ) {
 	}
 
 	$filesystem = rocket_direct_filesystem();
+	$files      = array();
 	foreach ( new \FilesystemIterator( $dir ) as $file ) {
 		$name = $file->getFilename();
-		if ( ! preg_match( '/\A(?:index(?:-[-a-zA-Z0-9_]*)?\.html(?:_gzip)?|\.mobile-active|\.no-webp)\z/', $name ) ) {
+		if ( ! UsedCss\public_cache_file( $name ) ) {
 			continue;
 		}
 		if ( $file->isLink() || ! $file->isFile() ) {
 			return new \WP_Error( 'church_connector_cache_directory', __( 'A page cache entry is not a regular file. Check the page cache directory.', 'church-website-connector' ), array( 'status' => 409 ) );
 		}
+		$files[] = $file;
+	}
+	foreach ( $files as $file ) {
 		if ( ! $filesystem->delete( $file->getPathname(), false, 'f' ) && file_exists( $file->getPathname() ) ) {
 			return new \WP_Error( 'church_connector_cache_incomplete', __( 'A page cache file could not be cleared. Check the page before retrying.', 'church-website-connector' ), array( 'status' => 503 ) );
 		}
@@ -111,9 +115,7 @@ function clear( $input ) {
 	$url        = $input['url'] ?? null;
 	$parts      = is_string( $url ) ? wp_parse_url( $url ) : false;
 	$path       = is_array( $parts ) ? ( $parts['path'] ?? '/' ) : '';
-	if ( $input_site !== $site || ! $parts || ( $site !== $url && ! str_starts_with( $url, $site . '/' ) )
-		|| str_contains( $path, '//' ) || array_diff( array_keys( $parts ), array( 'scheme', 'host', 'path' ) ) || ! UsedCss\canonical_path_allowed( $path )
-		|| preg_match( '~%(?:2f|5c|25)|%(?![0-9a-f]{2})~i', $path ) || preg_match( '~[%*?#\\\\\x00-\x1f\x7f]~', rawurldecode( $path ) )
+	if ( $input_site !== $site || ! $parts || isset( $parts['query'] ) || ! UsedCss\public_cache_url( $url, $parts )
 		|| str_starts_with( trailingslashit( $url ), admin_url() ) || wp_login_url() === $url ) {
 		return new \WP_Error( 'church_connector_cache_url', __( 'Choose one public page address on the verified website.', 'church-website-connector' ), array( 'status' => 400 ) );
 	}

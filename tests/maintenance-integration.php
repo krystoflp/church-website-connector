@@ -18,6 +18,31 @@ $before=get_site_option('auto_update_plugins');M\initial_auto_update('other/othe
 delete_option($marker);wp_get_current_user()->add_cap('update_plugins',false);M\initial_auto_update($file);maintenance_check(get_option($marker)==='blocked'&&get_site_option('auto_update_plugins')===$before,'Missing update permission leaves preferences unchanged');wp_get_current_user()->remove_cap('update_plugins');M\initial_auto_update($file);maintenance_check(get_site_option('auto_update_plugins')===$before,'Permission failure does not cause a later silent opt-in');
 delete_option($marker);$deny=static fn()=>false;add_filter('plugins_auto_update_enabled',$deny,20);M\initial_auto_update($file);maintenance_check(get_option($marker)==='blocked'&&get_site_option('auto_update_plugins')===$before,'Website update policy is respected');maintenance_check(M\auto_status($file)['message']==='Blocked by website update policy','Blocked policy is explained');remove_filter('plugins_auto_update_enabled',$deny,20);
 $force=static fn($decision,$item)=>$item->plugin===$file?false:$decision;add_filter('auto_update_plugin',$force,20,2);delete_option($marker);M\initial_auto_update($file);maintenance_check(get_option($marker)==='blocked'&&get_site_option('auto_update_plugins')===$before,'Per-plugin policy is respected');remove_filter('auto_update_plugin',$force,20);
+foreach ([
+    [null, 'default', 'Disabled; the initial preference could not be enabled. Review Installed Plugins.'],
+    [true, 'enabled', 'Enabled by website update policy'],
+    [false, 'disabled', 'Blocked by website update policy'],
+    ['false', 'default', 'Disabled'],
+] as [$decision, $policy, $message]) {
+    $filter = static fn() => $decision;
+    add_filter('auto_update_plugin', $filter, PHP_INT_MAX);
+    try {
+        $status = M\auto_status($file);
+        maintenance_check($status['policy'] === $policy && $status['message'] === $message && !$status['selected'], 'Policy and saved preference stay distinct for '.var_export($decision, true));
+    } finally {
+        remove_filter('auto_update_plugin', $filter, PHP_INT_MAX);
+    }
+}
+foreach ([0, 1] as $flag) {
+    $availability = static fn() => $flag;
+    add_filter('plugins_auto_update_enabled', $availability, PHP_INT_MAX);
+    try {
+        $status = M\auto_status($file);
+        maintenance_check($status['available'] === $flag && (0 === $flag) === ('Blocked by website update policy' === $status['message']), 'Integer availability filters retain their original value and truthiness');
+    } finally {
+        remove_filter('plugins_auto_update_enabled', $availability, PHP_INT_MAX);
+    }
+}
 if($original_marker===false){delete_option($marker);}else{update_option($marker,$original_marker,false);}update_site_option('auto_update_plugins',$auto);remove_filter('plugins_auto_update_enabled',$allow);
 
 $stored_update=get_option(U\CHECK_STATUS,false);update_option(U\CHECK_STATUS,['last_attempt'=>time(),'last_success'=>time()-60,'latest'=>'1.7.3','result'=>'failed','secret'=>'DO-NOT-COPY-SECRET'],false);
@@ -54,6 +79,25 @@ maintenance_check(!is_wp_error($status) && $status['current_site_url'] === C\bou
 maintenance_check($status['connector_auto_updates'] === ['selected' => in_array($file, $auto, true), 'available' => true, 'policy' => 'default'], 'Native status reports the actual saved preference and policy');
 maintenance_check($status['github_update_check'] === M\update_status() && $status['github_update_check']['last_success'] === $recorded['last_success'] && $status['github_update_check']['last_attempt'] === $recorded['last_attempt'], 'Failed check preserves the previous successful check time');
 maintenance_check(!str_contains(wp_json_encode($status), 'DO-NOT-COPY-SECRET') && in_array('adapter', $status['serious_issues'], true), 'Native diagnostics omit private stored fields and include serious readiness codes');
+$policy_reads = [];
+$decision = false;
+$observe_policy = static function ($value, $item) use (&$policy_reads, &$decision, $file) {
+    $policy_reads[] = $item->plugin;
+    return $file === $item->plugin ? $decision : $value;
+};
+add_filter('auto_update_plugin', $observe_policy, 100, 2);
+foreach ([false, true] as $decision) {
+    $policy_reads = [];
+    ob_start();
+    M\render_summary($status);
+    $rendered = ob_get_clean();
+    maintenance_check($policy_reads === [$file, C\AdapterSetup\PLUGIN_FILE, C\GeneratePressSetup\PLUGIN_FILE], 'One policy evaluation per summary row on every render');
+    $colour = $decision ? 'green' : 'red';
+    $message = $decision ? 'Enabled by website update policy' : 'Blocked by website update policy';
+    maintenance_check(1 === preg_match('~<th scope="row">Connector automatic updates</th><td>(.*?)</td>~s', $rendered, $row)
+        && str_contains($row[1], 'cwc-status-' . $colour) && str_contains($row[1], $message), 'Current policy controls both badge and message');
+}
+remove_filter('auto_update_plugin', $observe_policy, 100);
 add_filter('auto_update_plugin', '__return_true');
 maintenance_check($ability->execute([])['connector_auto_updates']['policy'] === 'enabled', 'Native status reports a forced opt-in');
 remove_filter('auto_update_plugin', '__return_true');
@@ -83,7 +127,7 @@ try {
 	maintenance_check( ! is_wp_error( $inventory ) && C\bound_site() === $inventory['current_site_url'] && C\bound_site() === $inventory['bound_site_url'] && C\connection_details()['generatepress_mcp'] === $inventory['native_endpoint'], 'Native inventory returns the exact bound site and endpoint' );
 	maintenance_check( PHP_VERSION === $inventory['php_version'] && get_bloginfo( 'version' ) === $inventory['wordpress_version'], 'Inventory includes the actual PHP and WordPress versions' );
 	$plugins = array_column( $inventory['plugins'], null, 'plugin' );
-	maintenance_check( array( 'plugin' => $file, 'name' => 'ChurchWeb Connector', 'version' => C\VERSION, 'requires_php' => '8.3', 'activation' => 'active' ) === $plugins[ $file ], 'The active connector is reported with exactly the reviewed fields' );
+	maintenance_check( array( 'plugin' => $file, 'name' => 'ChurchWeb Connector', 'version' => C\VERSION, 'requires_php' => '8.5', 'activation' => 'active' ) === $plugins[ $file ], 'The active connector is reported with exactly the reviewed fields' );
 	maintenance_check( ! isset( $plugins['inventory-inactive-fixture.php'] ) && array( 'plugin' => 'inventory-mu-fixture.php', 'name' => 'Inventory MU Fixture', 'version' => null, 'requires_php' => null, 'activation' => 'must_use' ) === $plugins['inventory-mu-fixture.php'], 'Inventory omits inactive plugins and reports unknown must-use plugin versions' );
 	maintenance_check( ! str_contains( wp_json_encode( $inventory ), 'DO-NOT-COPY-SECRET' ), 'Inventory does not disclose other plugin headers' );
 	maintenance_check( $active_before === get_option( 'active_plugins' ) && $recorded === get_option( U\CHECK_STATUS ), 'Inventory preserves plugin activation and GitHub check times' );
@@ -104,7 +148,7 @@ remove_filter('pre_http_request', $no_http, 100);
 $report=M\diagnostic_report();$json=wp_json_encode($report);
 maintenance_check(!is_wp_error($report)&&$report['connector']===C\VERSION&&$report['updates']['result']==='failed','Report includes selected current technical status');
 maintenance_check(!str_contains($json,'DO-NOT-COPY-SECRET')&&!str_contains($json,'connector.example')&&!str_contains($json,'user_id')&&!str_contains($json,'display_name'),'Diagnostics exclude unapproved stored fields, URLs, activity and account data');
-maintenance_check(M\version('8.3.secret')===null&&M\version('1.7.3')==='1.7.3','Diagnostic versions accept only version numbers');
+maintenance_check(M\version('8.5.secret')===null&&M\version('1.7.3')==='1.7.3','Diagnostic versions accept only version numbers');
 $health=M\site_health(['existing'=>['keep'=>true]]);maintenance_check(isset($health['church-website-connector'])&&$health['existing']===['keep'=>true]&&!str_contains(wp_json_encode($health),'DO-NOT-COPY-SECRET'),'Site Health uses the same safe report and preserves other sections');
 $history=M\recent_changes();maintenance_check(count($history)===50&&$history[0]['timestamp']>=$history[49]['timestamp'],'Recent changes are bounded and newest first');maintenance_check(!str_contains(wp_json_encode($history),'DO-NOT-COPY-SECRET'),'History normalisation excludes stored URLs, values and code');
 $network=static function(){throw new RuntimeException('Dashboard must not make an external request');};add_filter('pre_http_request',$network,100);

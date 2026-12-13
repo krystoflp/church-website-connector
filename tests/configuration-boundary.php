@@ -31,6 +31,13 @@ namespace {
     $legacy=['schema'=>1,'enabled'=>true]+\ChurchWebsiteConnector\current_identity();
     $GLOBALS['settings']=$legacy;
     verify(C\imagify_mime_types($mimes)===$expected,'An older same-address installation continues excluding PDFs before review');
+    foreach (['home', 'wordpress'] as $field) {
+        foreach (['https://connector.example:443', 'https://connector.example/wp', 'https://connector.example/a/..'] as $replacement) {
+            $changed = array_replace($legacy, [$field=>$replacement]);
+            $GLOBALS['settings'] = $changed;
+            verify(C\imagify_mime_types($mimes)===$mimes && $GLOBALS['settings']===$changed, 'Legacy exclusion requires both exact saved addresses');
+        }
+    }
     foreach (['binding_hash'=>'', 'reviewed_addresses'=>'', 'grant_cleanup_pending'=>true, 'home'=>'https://other.example','wordpress'=>'https://other.example','enabled'=>false,'schema'=>2,'imagify_pdf_protection'=>false] as $key=>$moved) {
         $GLOBALS['settings']=array_merge($legacy,[$key=>$moved]);
         verify(C\imagify_mime_types($mimes)===$mimes,'Does not resume a disabled, changed, or partially reviewed configuration: '.$key);

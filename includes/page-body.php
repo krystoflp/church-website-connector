@@ -69,14 +69,14 @@ function plan( array $state, array $input ): array|\WP_Error {
 	if ( strlen( $page->post_content ) + strlen( $draft->post_content ) > 64000 || ! wp_revisions_enabled( $page ) ) {
 		return RestTools\error( 'page_body_review', 'Page revisions must be enabled and the two bodies must fit the 64,000-byte revision comparison.', 409 );
 	}
-	$files = PostTools\review_files( $source );
+	$files = PostTools\review_files( $source, $page, array( 'post_content' => $draft->post_content ) );
 	if ( is_wp_error( $files ) ) {
 		// A draft file correction belongs to the source page, which has its own approval.
 		return RestTools\error( 'page_body_files', 'A file or synced pattern in the draft needs review. Correct the source draft and preview the transfer again.', 409 );
 	}
 	$review = $state['review'];
 	unset( $review['synced_patterns'], $review['pattern_review_issue'] );
-	$review           = array_replace( $review, array_intersect_key( $files, array_flip( array( 'file_blocks', 'synced_patterns' ) ) ) );
+	$review           = array_replace( $review, array_intersect_key( $files, array_flip( array( 'file_blocks', 'synced_patterns', 'document_base' ) ) ) );
 	$review['change'] = array(
 		'public_url'            => get_permalink( $page ),
 		'changes_live_page'     => true,
@@ -113,7 +113,7 @@ function recovery_revision( \WP_Post $page ): int|\WP_Error {
 				'name'           => $page->ID . '-revision-v1',
 			)
 		);
-		$revision  = reset( $revisions );
+		$revision  = array_first( $revisions );
 		if ( $revision && revision_matches( $revision->ID, $page ) ) {
 			return $revision->ID;
 		}

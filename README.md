@@ -61,9 +61,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Requires PHP 8.3+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
+Version 2.0.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
+
+Upgrade PHP before installing 2.0.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with
@@ -129,12 +131,12 @@ licence keys, vendor fixtures or client data here.
 
 Run `php tests/updates.php`, `php tests/integrations.php`,
 `php tests/adapter-setup.php` and `node tests/setup-client.js`, lint the PHP
-files on PHP 8.3, and run `python3 scripts/build.py` to produce a deterministic ZIP, release
+files on PHP 8.5, and run `python3 scripts/build.py` to produce a deterministic ZIP, release
 metadata and checksum in `dist/`. GitHub runs the portable checks and a required isolated WordPress check on
 pull requests, on main and on release dispatches. The isolated check installs
-the ZIP on the latest stable WordPress with PHP 8.3 and 8.5. It exercises administrator
+the ZIP on the latest stable WordPress with PHP 8.5. It exercises administrator
 settings, single-page cache boundaries, permissions, the native upgrade and rejection of a damaged package.
-Licensed integration tests run separately in the maintained development toolkit.
+All production PHP files must pass WordPress-Core. PHP warnings, notices and deprecations fail the portable tests. Licensed integration tests run separately in the maintained development toolkit.
 
 To publish, dispatch **Check and release** on main and select **Publish the tested
 version as a stable release**. Both test jobs must pass. The publisher verifies

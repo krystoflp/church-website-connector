@@ -1,12 +1,21 @@
 <?php
-/** Administrator browser setup of the separate licensed plugin. */
+/**
+ * Administrator browser setup of the separate licensed plugin.
+ *
+ * @package ChurchWebsiteConnector
+ */
+
 declare(strict_types=1);
 
 namespace ChurchWebsiteConnector\GeneratePressSetup;
 
 use ChurchWebsiteConnector as Connector;
 
+use ChurchWebsiteConnector\AdminRequest;
+
 defined( 'ABSPATH' ) || exit;
+
+require_once __DIR__ . '/admin-request.php';
 
 const PLUGIN_FILE  = 'generatepress-ai/generatepress-ai.php';
 const STORE        = 'https://updates.generatepress.com/';
@@ -26,6 +35,17 @@ function owner_allowed( int $owner ): bool {
 	return Connector\is_bound() && $owner > 0 && user_can( $owner, 'manage_options' )
 		&& user_can( $owner, 'install_plugins' ) && user_can( $owner, 'activate_plugins' )
 		&& wp_is_file_mod_allowed( 'plugins' );
+}
+
+/**
+ * Hooks and vendor calls can change the account, binding or filesystem policy.
+ *
+ * @param int   $owner    Administrator who started this request.
+ * @param array $identity Original site identity.
+ * @phpstan-impure
+ */
+function setup_allowed( int $owner, array $identity ): bool {
+	return get_current_user_id() === $owner && Connector\current_identity() === $identity && owner_allowed( $owner );
 }
 
 /** Retire saved helper authorisations and expiry jobs after an upgrade. */
@@ -85,17 +105,17 @@ function supported_version( string $version ): bool {
 		&& version_compare( $version, '1.0.0', '>=' ) && version_compare( $version, '1.1.0', '<' );
 }
 
-/** Fixed HTTPS origin only; signed package addresses never leave this request. */
+/** Check the original signed URL without decoding or serialising its components. */
 function package_url( $url ): bool {
-	if ( ! is_string( $url ) ) {
+	if ( ! is_string( $url ) || preg_match( '/[\x00-\x20\x7f\\\\]/', $url ) ) {
 		return false;
 	}
-	$parts = wp_parse_url( $url );
-	return is_array( $parts ) && ( $parts['scheme'] ?? '' ) === 'https'
-		&& ( $parts['host'] ?? '' ) === 'updates.generatepress.com'
-		&& ! isset( $parts['user'] ) && ! isset( $parts['pass'] )
-		&& ! isset( $parts['port'] ) && ! isset( $parts['fragment'] )
-		&& ! preg_match( '/[\x00-\x20\\\\]/', $url );
+	// An integer port cannot distinguish :0443 from :443, or an empty port from an omitted one.
+	if ( 1 !== preg_match( '~\Ahttps://updates\.generatepress\.com(?::443)?(?:[/?]|\z)~', $url ) ) {
+		return false;
+	}
+	$uri = \Uri\Rfc3986\Uri::parse( $url );
+	return null !== $uri && null === $uri->getRawUserInfo() && null === $uri->getRawFragment();
 }
 
 /** Use the same EDD service and fixed product as GeneratePress AI itself. */
@@ -223,13 +243,20 @@ function check_archive( string $file ): bool {
 }
 
 /** Let WordPress unpack the ZIP, then verify headers before moving plugin files. */
-function install_release( array $release, array $identity ) {
+function install_release( array $release, array $identity ): true|\WP_Error {
+	$owner = get_current_user_id();
+	if ( ! setup_allowed( $owner, $identity ) ) {
+		return error( 'site_changed', __( 'The website or setup permissions changed. No plugin files were installed.', 'church-website-connector' ) );
+	}
+	if ( ! package_url( $release['url'] ?? null ) ) {
+		return error( 'package_origin', __( 'GeneratePress returned a package address outside the verified update service. No download was followed.', 'church-website-connector' ) );
+	}
 	$file = wp_tempnam( 'generatepress-ai.zip' );
 	if ( ! $file ) {
 		return error( 'temporary_file', __( 'WordPress could not create a temporary download file.', 'church-website-connector' ) );
 	}
-	$guard = static function ( $source ) use ( $release, $identity ) {
-		if ( ! Connector\is_bound() || Connector\current_identity() !== $identity || ! owner_allowed( get_current_user_id() ) ) {
+	$guard = static function ( $source ) use ( $release, $identity, $owner ) {
+		if ( ! setup_allowed( $owner, $identity ) ) {
 			return error( 'site_changed', __( 'The website or setup permissions changed. No plugin files were installed.', 'church-website-connector' ) );
 		}
 		$header = get_file_data(
@@ -244,8 +271,8 @@ function install_release( array $release, array $identity ) {
 		if ( 'generatepress-ai' !== basename( untrailingslashit( $source ) ) || ( $header['name'] ?? '' ) !== 'GeneratePress AI'
 			|| ! preg_match( '/\A[0-9]+(?:\.[0-9]+){1,3}\z/', $header['php'] ?? '' )
 			|| ! preg_match( '/\A[0-9]+(?:\.[0-9]+){1,3}\z/', $header['wp'] ?? '' )
-			|| ( $header['version'] ?? '' ) !== $release['version'] || version_compare( PHP_VERSION, $header['php'] ?? '999', '<' )
-			|| version_compare( get_bloginfo( 'version' ), $header['wp'] ?? '999', '<' ) ) {
+			|| ( $header['version'] ?? '' ) !== $release['version'] || version_compare( PHP_VERSION, $header['php'], '<' )
+			|| version_compare( get_bloginfo( 'version' ), $header['wp'], '<' ) ) {
 			return error( 'archive_identity', __( 'The downloaded package did not match the expected GeneratePress AI release.', 'church-website-connector' ) );
 		}
 		return $source;
@@ -281,9 +308,16 @@ function install_release( array $release, array $identity ) {
 	}
 }
 
-/** Install only a missing plugin; never overwrite an administrator's installation. */
-function run( string $key ) {
-	if ( ! owner_allowed( get_current_user_id() ) || ! is_user_logged_in() ) {
+/**
+ * Retain the initiating account and installation throughout native setup.
+ *
+ * @param string $key Validated licence key for the vendor request.
+ * @return array|\WP_Error Recorded outcome, or a refusal before setup could start.
+ */
+function run( string $key ): array|\WP_Error {
+	$owner    = get_current_user_id();
+	$identity = Connector\current_identity();
+	if ( ! setup_allowed( $owner, $identity ) || ! is_user_logged_in() ) {
 		return error( 'forbidden', __( 'This setup is no longer authorised on this website.', 'church-website-connector' ), 403 );
 	}
 	if ( 1 !== preg_match( '/\A[a-zA-Z0-9_-]{1,256}\z/', $key )
@@ -291,7 +325,8 @@ function run( string $key ) {
 		return error( 'managed_key', __( 'The supplied licence must match any licence already managed in the website configuration.', 'church-website-connector' ) );
 	}
 	$previous = get_option( LOCK, false );
-	if ( is_array( $previous ) && ( $previous['expires'] ?? PHP_INT_MAX ) < time() ) {
+	if ( is_array( $previous ) && is_int( $previous['expires'] ?? null ) && $previous['expires'] < time()
+		&& is_string( $previous['token'] ?? null ) && '' !== $previous['token'] ) {
 		Connector\RestTools\conditional_delete( LOCK, $previous );
 	}
 	$holder = array(
@@ -301,8 +336,7 @@ function run( string $key ) {
 	if ( ! add_option( LOCK, $holder, '', false ) ) {
 		return error( 'busy', __( 'GeneratePress AI setup is already running. Inspect its result before trying again.', 'church-website-connector' ), 409 );
 	}
-	$version  = '';
-	$identity = Connector\current_identity();
+	$version = '';
 	try {
 		$started = finish( 'running', __( 'GeneratePress AI setup started. Refresh to check the result before retrying an interrupted request.', 'church-website-connector' ) );
 		if ( get_option( STATE ) !== $started ) {
@@ -317,39 +351,57 @@ function run( string $key ) {
 			if ( 'direct' !== get_filesystem_method( array(), WP_PLUGIN_DIR ) ) {
 				return finish( 'failed', __( 'WordPress requires filesystem credentials. Install GeneratePress AI through Installed Plugins before retrying the licence form.', 'church-website-connector' ) );
 			}
+			if ( ! setup_allowed( $owner, $identity ) ) {
+				return finish( 'failed', __( 'The website or setup permissions changed. Review and authorise setup again.', 'church-website-connector' ) );
+			}
 			$release = release( $key );
 			if ( is_wp_error( $release ) && 'church_connector_gp_package_missing' === $release->get_error_code() ) {
+				if ( ! setup_allowed( $owner, $identity ) ) {
+					return finish( 'failed', __( 'The website or setup permissions changed. Review and authorise setup again.', 'church-website-connector' ) );
+				}
 				$activation = vendor_request( 'activate_license', $key );
 				if ( is_wp_error( $activation ) || empty( $activation['success'] ) || ( $activation['license'] ?? '' ) !== 'valid' ) {
 					$reason = is_wp_error( $activation ) ? 'license_unavailable' : ( $activation['error'] ?? $activation['license'] ?? '' );
 					return finish( 'failed', licence_failure( $reason ) );
 				}
 				$registered = true;
-				$release    = release( $key );
+				if ( ! setup_allowed( $owner, $identity ) ) {
+					return finish( 'failed', __( 'The licence registration completed but the website or setup permissions changed. Inspect the licence before trying again.', 'church-website-connector' ) );
+				}
+				$release = release( $key );
 			}
 			if ( is_wp_error( $release ) ) {
 				return finish( 'failed', $release->get_error_message() . ( $registered ? __( ' The licence registration completed; no automatic deactivation was attempted.', 'church-website-connector' ) : '' ) );
 			}
 			$version = $release['version'];
-			if ( Connector\current_identity() !== $identity || ! owner_allowed( get_current_user_id() ) ) {
+			if ( ! setup_allowed( $owner, $identity ) ) {
 				return finish( 'failed', __( 'The website or setup permissions changed. Review and authorise setup again.', 'church-website-connector' ) );
 			}
 			$installed = install_release( $release, $identity );
 			if ( is_wp_error( $installed ) ) {
 				return finish( 'failed', $installed->get_error_message() . ( $registered ? __( ' The licence registration completed; no automatic deactivation was attempted.', 'church-website-connector' ) : '' ), $version );
 			}
+			if ( ! setup_allowed( $owner, $identity ) ) {
+				return finish( 'failed', __( 'The website or setup permissions changed. Inspect the installed plugin before authorising setup again.', 'church-website-connector' ), $version );
+			}
 			Connector\Maintenance\initial_auto_update( PLUGIN_FILE );
 			$plugins = get_plugins();
 		}
-		if ( Connector\current_identity() !== $identity || ! owner_allowed( get_current_user_id() ) ) {
+		if ( ! setup_allowed( $owner, $identity ) ) {
 			return finish( 'failed', __( 'The website or setup permissions changed. Inspect the installed plugin before authorising setup again.', 'church-website-connector' ) );
 		}
 		$version = (string) ( $plugins[ PLUGIN_FILE ]['Version'] ?? '' );
 		if ( ! supported_version( $version ) || is_wp_error( validate_plugin_requirements( PLUGIN_FILE ) ) ) {
 			return finish( 'failed', __( 'The installed GeneratePress AI version needs a compatibility review before this setup can continue.', 'church-website-connector' ), $version );
 		}
+		if ( ! setup_allowed( $owner, $identity ) ) {
+			return finish( 'failed', __( 'The website or setup permissions changed. Review and authorise setup again.', 'church-website-connector' ), $version );
+		}
 		if ( ! is_plugin_active( PLUGIN_FILE ) && ( is_wp_error( activate_plugin( PLUGIN_FILE, '', false, false ) ) || ! is_plugin_active( PLUGIN_FILE ) ) ) {
 			return finish( 'failed', __( 'GeneratePress AI is installed but could not be activated. Review Installed Plugins.', 'church-website-connector' ), $version );
+		}
+		if ( ! setup_allowed( $owner, $identity ) ) {
+			return finish( 'failed', __( 'The website or setup permissions changed. Review and authorise setup again.', 'church-website-connector' ), $version );
 		}
 		if ( ! class_exists( '\GeneratePress_AI_License' ) ) {
 			require_once WP_PLUGIN_DIR . '/generatepress-ai/includes/class-license.php';
@@ -364,6 +416,9 @@ function run( string $key ) {
 				return finish( 'failed', __( 'GeneratePress AI already has a different licence that is valid or could not be conclusively checked. Its key and update preference were preserved. Review the licence in GeneratePress AI settings.', 'church-website-connector' ), $version );
 			}
 		}
+		if ( ! setup_allowed( $owner, $identity ) || ! is_plugin_active( PLUGIN_FILE ) ) {
+			return finish( 'failed', __( 'Setup permissions or activation changed. Inspect the plugin before trying again.', 'church-website-connector' ), $version );
+		}
 		$activation_result = null;
 		if ( $registered ) {
 			$active = $license->save_license_key( $key ) && $license->refresh();
@@ -372,6 +427,9 @@ function run( string $key ) {
 		} else {
 			$activation_result = $license->activate( $key );
 			$active            = true === $activation_result;
+		}
+		if ( ! setup_allowed( $owner, $identity ) || ! is_plugin_active( PLUGIN_FILE ) ) {
+			return finish( 'failed', __( 'Setup permissions or activation changed. Inspect the plugin before trying again.', 'church-website-connector' ), $version );
 		}
 		if ( ! $active ) {
 			$reason = is_wp_error( $activation_result ) && in_array( $activation_result->get_error_code(), array( 'license_unavailable', 'license_save_failed' ), true )
@@ -388,9 +446,14 @@ function run( string $key ) {
 	}
 }
 
-/** Require the administrator session, permissions and action nonce for setup. */
-function admin_request( array $input ) {
-	if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+/**
+ * Validate the browser request before sharing setup between AJAX and normal forms.
+ *
+ * @param array $input WordPress form fields. The licence stays local to the setup operation.
+ * @return array|\WP_Error Setup outcome without submitted credentials, or a refusal.
+ */
+function admin_request( array $input ): array|\WP_Error {
+	if ( ! AdminRequest\is_post() ) {
 		return error( 'method', __( 'Use the installation button in ChurchWeb Connector settings.', 'church-website-connector' ), 405 );
 	}
 	if ( ! is_user_logged_in() || ! owner_allowed( get_current_user_id() ) ) {
@@ -415,8 +478,7 @@ function admin_request( array $input ) {
 function admin_ajax(): void {
 	$result = admin_request( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The method, permissions and action nonce are checked in admin_request().
 	if ( is_wp_error( $result ) ) {
-		$data = $result->get_error_data();
-		wp_send_json_error( array( 'message' => $result->get_error_message() ), is_array( $data ) ? ( $data['status'] ?? 400 ) : 400 );
+		wp_send_json_error( array( 'message' => $result->get_error_message() ), AdminRequest\error_status( $result ) );
 	}
 	wp_send_json_success( $result );
 }
@@ -425,12 +487,11 @@ function admin_ajax(): void {
 function admin_post(): void {
 	$result = admin_request( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Validation is shared with the AJAX handler above.
 	if ( is_wp_error( $result ) ) {
-		$data = $result->get_error_data();
 		wp_die(
 			esc_html( $result->get_error_message() ),
 			'',
 			array(
-				'response'  => is_array( $data ) ? ( $data['status'] ?? 400 ) : 400,
+				'response'  => (int) AdminRequest\error_status( $result ),
 				'back_link' => true,
 			)
 		);

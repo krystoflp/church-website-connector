@@ -1,15 +1,23 @@
 <?php
+/**
+ * Validate REST-backed operations and protect the lifecycle of site-bound approvals.
+ *
+ * @package ChurchWebsiteConnector
+ */
+
 declare(strict_types=1);
 
 namespace ChurchWebsiteConnector\RestTools;
 
 defined( 'ABSPATH' ) || exit;
 
+require_once __DIR__ . '/enum-resource-kind.php';
+
 const PREVIEW_PREFIX = 'church_connector_rest_preview_';
-const LOCK_PREFIX = 'church_connector_rest_lock_';
-const AUDIT = 'church_connector_rest_audit';
-const EXPIRE_HOOK = 'church_connector_expire_rest_preview';
-const TTL = 900;
+const LOCK_PREFIX    = 'church_connector_rest_lock_';
+const AUDIT          = 'church_connector_rest_audit';
+const EXPIRE_HOOK    = 'church_connector_expire_rest_preview';
+const TTL            = 900;
 
 /** Recovery instructions also reach assistants whose MCP host only displays error text. */
 function workflow_error( string $prefix, string $code, string $message, int $status ): \WP_Error {
@@ -34,6 +42,15 @@ function private_reviews(): \WeakMap {
 	return $reviews ??= new \WeakMap();
 }
 
+/**
+ * Keep the detailed review in request memory and only the generic message in the error.
+ *
+ * @param string $code            Workflow error code.
+ * @param string $generic_message Message safe for adapter logging.
+ * @param string $private_message Recovery information for this account and site.
+ * @param array  $details         Private review payload, including the HTTP status.
+ * @return \WP_Error Original error used as the weak key for the private payload.
+ */
 function review_error( string $code, string $generic_message, string $private_message, array $details ): \WP_Error {
 	$error = new \WP_Error( $code, $generic_message, array( 'status' => $details['status'] ) );
 
@@ -46,7 +63,12 @@ function review_error( string $code, string $generic_message, string $private_me
 	return $error;
 }
 
-/** Only the signed-in caller on the same bound installation can receive its private review. */
+/**
+ * Release private recovery data only to the signed-in reviewer on the same bound installation.
+ *
+ * @param mixed $result Original error or a value from a different handler.
+ * @return array|null Private response, or null when the original result should stand.
+ */
 function review_response( $result ): ?array {
 	if ( ! is_wp_error( $result ) ) {
 		return null;
@@ -67,7 +89,14 @@ function review_details( \WP_Error $error ): array {
 	return review_response( $error )['data'] ?? (array) $error->get_error_data();
 }
 
-/** Adapter-supported failure result: deliver the review to the client without error logging. */
+/**
+ * Return review details through the adapter failure response without logging them.
+ *
+ * @param mixed $result    Native ability result.
+ * @param mixed $args      Adapter arguments, retained for hook compatibility.
+ * @param mixed $tool_name Registered tool identifier.
+ * @return mixed Structured failure for the reviewer, otherwise the original result.
+ */
 function mcp_review_result( $result, $args, $tool_name ) {
 	if ( ! is_string( $tool_name ) || ! str_starts_with( $tool_name, 'church-connector-' ) ) {
 		return $result;
@@ -80,7 +109,14 @@ function mcp_review_result( $result, $args, $tool_name ) {
 	) : $result;
 }
 
-/** Preserve the structured HTTP error for authenticated connector REST clients. */
+/**
+ * Keep the reviewed HTTP status when replacing a Connector REST error.
+ *
+ * @param mixed            $result  Native dispatch result.
+ * @param mixed            $handler WordPress route handler, retained for filter compatibility.
+ * @param \WP_REST_Request $request Authenticated request being filtered.
+ * @return mixed Private REST response or the original result.
+ */
 function rest_review_result( $result, $handler, $request ) {
 	if ( ! str_starts_with( $request->get_route(), '/church-connector/v1/' ) ) {
 		return $result;
@@ -114,21 +150,48 @@ function refreshed_error( \WP_Error $error, $next, array $saved, string $prefix 
 	return review_error( $error->get_error_code(), $fallback, $message, $data );
 }
 
-/** Replace precisely the reviewed preview, even when another tab is preparing a change. */
-function replace_saved_preview( string $name, array $previous, array $replacement ): bool {
+/**
+ * Compare stored bytes, even on case-insensitive WordPress installations.
+ *
+ * @param string $name        Non-autoloaded Connector option.
+ * @param string $previous    Exact database value at review.
+ * @param string $replacement New database representation.
+ * @return int|bool One row changed, zero on contention, or false on database failure.
+ */
+function replace_option_bytes( string $name, string $previous, string $replacement ): int|bool {
 	global $wpdb;
-	$changed = $wpdb->update(
-		$wpdb->options,
-		array( 'option_value' => maybe_serialize( $replacement ) ),
-		array(
-			'option_name'  => $name,
-			'option_value' => maybe_serialize( $previous ),
+	$changed = $wpdb->query(
+		$wpdb->prepare(
+			"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND HEX(option_value) = HEX(%s)",
+			$replacement,
+			$name,
+			$previous
 		)
 	);
 	wp_cache_delete( $name, 'options' );
-	return 1 === $changed;
+	return $changed;
 }
 
+/**
+ * Replace only the reviewed approval or job, even if another request is editing it.
+ *
+ * @param string $name        Option bound to the user or job.
+ * @param array  $previous    Original reviewed record.
+ * @param array  $replacement Replacement record, including its new review state.
+ * @return bool Whether this request replaced the original record.
+ */
+function replace_saved_preview( string $name, array $previous, array $replacement ): bool {
+	return 1 === replace_option_bytes( $name, maybe_serialize( $previous ), maybe_serialize( $replacement ) );
+}
+
+/**
+ * Remove the expiry event only after claiming the original approval.
+ *
+ * @param array  $saved  Stored preview including its token digest.
+ * @param string $prefix Workflow option prefix.
+ * @param string $hook   Matching expiry hook.
+ * @return bool Whether the current reviewer still owned the exact saved preview.
+ */
 function retire_preview( array $saved, string $prefix, string $hook ): bool {
 	$owner = get_current_user_id();
 	if ( ! conditional_delete( $prefix . $owner, $saved ) ) {
@@ -138,107 +201,180 @@ function retire_preview( array $saved, string $prefix, string $hook ): bool {
 	return true;
 }
 
-function permission( $input = null ) {
-    if ( ! is_user_logged_in() || ! \ChurchWebsiteConnector\feature_enabled( 'rest_tools' ) ) {
-        return error( 'forbidden', 'Sign in through the existing MCP connection and enable REST-backed tools for this website.', 403 );
-    }
-    if ( ! function_exists( 'rest_do_request' ) || ! class_exists( '\WP_REST_Request' ) ) {
-        return error( 'unavailable', 'The WordPress REST dispatcher is unavailable.', 503 );
-    }
-    return true;
+/**
+ * Check the connection before dispatch. Core still decides access to each object.
+ *
+ * @param mixed $input Optional ability argument. Authority comes from the current account.
+ * @return true|\WP_Error Access decision for the current request.
+ */
+function permission( $input = null ): true|\WP_Error {
+	if ( ! is_user_logged_in() || ! \ChurchWebsiteConnector\feature_enabled( 'rest_tools' ) ) {
+		return error( 'forbidden', 'Sign in through the existing MCP connection and enable REST-backed tools for this website.', 403 );
+	}
+	if ( ! function_exists( 'rest_do_request' ) || ! class_exists( '\WP_REST_Request' ) ) {
+		return error( 'unavailable', 'The WordPress REST dispatcher is unavailable.', 503 );
+	}
+	return true;
 }
 
-function fields( string $kind ): array {
-    return match ( $kind ) {
-        'post' => [ 'title', 'excerpt', 'slug', 'featured_media', 'categories', 'tags', 'comment_status', 'ping_status' ],
-        'page' => [ 'title', 'excerpt', 'slug', 'featured_media', 'parent', 'menu_order', 'comment_status', 'ping_status' ],
-        'media' => [ 'title', 'alt_text', 'caption', 'description' ],
-        default => [],
-    };
+function fields( mixed $kind ): array {
+	return ResourceKind::parse( $kind )?->fields() ?? array();
 }
 
-function route( string $kind, int $id ): string {
-    return '/wp/v2/' . match ( $kind ) { 'post' => 'posts', 'page' => 'pages', 'media' => 'media' } . '/' . $id;
+/**
+ * Build a core route only for a supported resource and a positive native integer.
+ *
+ * @param mixed $kind Requested resource kind.
+ * @param mixed $id   Requested object ID.
+ * @return string|\WP_Error Core item route or an invalid target error.
+ */
+function route( mixed $kind, mixed $id ): string|\WP_Error {
+	$resource = ResourceKind::parse( $kind );
+	if ( null === $resource || ! is_int( $id ) || $id < 1 ) {
+		return error( 'target', 'Choose kind post, page or media and a positive integer id.' );
+	}
+	return '/wp/v2/' . $resource->collection() . '/' . $id;
 }
 
+/**
+ * Check the connection, request keys and exact website address before a REST-backed operation.
+ *
+ * @param mixed $input Untrusted ability arguments.
+ * @param array $keys  Fields allowed by this operation.
+ * @return true|\WP_Error Whether the request may proceed to object-specific validation.
+ */
 function check_input( $input, array $keys ) {
-    $allowed = permission();
-    if ( is_wp_error( $allowed ) ) { return $allowed; }
-    if ( ! is_array( $input ) || array_diff( array_keys( $input ), $keys ) ) {
-        return error( 'input', 'Only the documented parameters are accepted.' );
-    }
-    if ( ( $input['site_url'] ?? null ) !== \ChurchWebsiteConnector\bound_site() ) {
-        return error( 'site', 'The request must identify this installation’s exact website address.', 403 );
-    }
-    return true;
+	$allowed = permission();
+	if ( is_wp_error( $allowed ) ) {
+		return $allowed;
+	}
+	if ( ! is_array( $input ) || array_diff( array_keys( $input ), $keys ) ) {
+		return error( 'input', 'Only the documented parameters are accepted.' );
+	}
+	if ( ( $input['site_url'] ?? null ) !== \ChurchWebsiteConnector\bound_site() ) {
+		return error( 'site', 'The request must identify this installation’s exact website address.', 403 );
+	}
+	return true;
 }
 
 function target( array $input ) {
-    $kind = $input['kind'] ?? null;
-    $id = $input['id'] ?? null;
-    if ( ! is_string( $kind ) || ! fields( $kind ) || ! is_int( $id ) || $id < 1 ) {
-        return error( 'target', 'Choose kind post, page or media and a positive integer id.' );
-    }
-    return [ 'kind' => $kind, 'id' => $id ];
+	$kind = $input['kind'] ?? null;
+	$id   = $input['id'] ?? null;
+	$path = route( $kind, $id );
+	if ( is_wp_error( $path ) ) {
+		return $path;
+	}
+	return array(
+		'kind' => $kind,
+		'id'   => $id,
+	);
 }
 
-/** Internal dispatch retains the authenticated user and core permission callbacks. */
-function dispatch( string $method, string $path, array $parameters = [], ?\WP_REST_Request &$request = null ) {
-    if ( ! in_array( $method, [ 'GET', 'POST' ], true ) || ! preg_match( '~\A/wp/v2/(posts|pages|media|categories|tags)/[1-9][0-9]*\z~', $path, $match ) ) {
-        return error( 'route', 'This REST operation is outside the fixed tool allowlist.', 403 );
-    }
-    if ( $method === 'POST' ) {
-        $kind = [ 'posts' => 'post', 'pages' => 'page', 'media' => 'media' ][ $match[1] ] ?? '';
-        if ( ! $kind || array_diff( array_keys( $parameters ), fields( $kind ) ) ) { return error( 'route', 'This REST write is outside the metadata allowlist.', 403 ); }
-    }
-    $request = new \WP_REST_Request( $method, $path );
-    if ( $method === 'GET' ) {
-        $request->set_query_params( $parameters );
-    } else {
-        $request->set_body_params( $parameters );
-    }
-    $response = rest_do_request( $request );
-    if ( is_wp_error( $response ) ) { return $response; }
-    $data = $response->get_data();
-    if ( $response->get_status() >= 400 ) {
-        return error( 'denied', is_array( $data ) && is_string( $data['message'] ?? null ) ? wp_strip_all_tags( $data['message'] ) : 'WordPress refused the REST operation.', $response->get_status() );
-    }
-    return is_array( $data ) ? $data : error( 'response', 'WordPress returned an unexpected response.', 502 );
+/**
+ * A replacement REST server may return a direct refusal or a malformed result.
+ * Keep native errors and HTTP refusals intact for each tool's own error mapping.
+ *
+ * @param mixed $response Result of the authenticated WordPress dispatch.
+ */
+function checked_response( mixed $response ): \WP_HTTP_Response|\WP_Error {
+	if ( is_wp_error( $response ) ) {
+		return $response;
+	}
+	if ( $response instanceof \WP_HTTP_Response && valid_response_status( $response->get_status() ) ) {
+		return $response;
+	}
+	return error( 'response', 'WordPress returned an unexpected REST response. Inspect the saved item before retrying.', 502 );
+}
+
+/**
+ * Custom servers can supply an invalid status. A redirect cannot confirm a save.
+ *
+ * @param mixed $status Native response status.
+ */
+function valid_response_status( mixed $status ): bool {
+	return is_int( $status ) && ( ( $status >= 200 && $status < 300 ) || ( $status >= 400 && $status < 600 ) );
+}
+
+/**
+ * Dispatch as the current account through core permission callbacks and the fixed route allowlist.
+ *
+ * @param string                $method     GET or POST.
+ * @param string                $path       Exact core item route.
+ * @param array                 $parameters Query or body fields to send.
+ * @param \WP_REST_Request|null $request    Receives the native request for write identity checks.
+ * @return array|\WP_Error Response data or the native or Connector refusal.
+ */
+function dispatch( string $method, string $path, array $parameters = array(), ?\WP_REST_Request &$request = null ): array|\WP_Error {
+	if ( ! in_array( $method, array( 'GET', 'POST' ), true ) || ! preg_match( '~\A/wp/v2/(posts|pages|media|categories|tags)/[1-9][0-9]*\z~', $path, $match ) ) {
+		return error( 'route', 'This REST operation is outside the fixed tool allowlist.', 403 );
+	}
+	if ( 'POST' === $method ) {
+		$resource = array_find( ResourceKind::cases(), static fn( ResourceKind $kind ) => $kind->collection() === $match[1] );
+		if ( null === $resource || array_diff( array_keys( $parameters ), $resource->fields() ) ) {
+			return error( 'route', 'This REST write is outside the metadata allowlist.', 403 );
+		}
+	}
+	$request = new \WP_REST_Request( $method, $path );
+	if ( 'GET' === $method ) {
+		$request->set_query_params( $parameters );
+	} else {
+		$request->set_body_params( $parameters );
+	}
+	$response = checked_response( rest_do_request( $request ) );
+	if ( is_wp_error( $response ) ) {
+		return $response;
+	}
+	$data = $response->get_data();
+	if ( $response->get_status() >= 400 ) {
+		return error( 'denied', is_array( $data ) && is_string( $data['message'] ?? null ) ? wp_strip_all_tags( $data['message'] ) : 'WordPress refused the REST operation.', $response->get_status() );
+	}
+	return is_array( $data ) ? $data : error( 'response', 'WordPress returned an unexpected response.', 502 );
 }
 
 function raw_text( mixed $value ): string {
-    return is_array( $value ) ? (string) ( $value['raw'] ?? '' ) : ( is_string( $value ) ? $value : '' );
+	return is_array( $value ) ? (string) ( $value['raw'] ?? '' ) : ( is_string( $value ) ? $value : '' );
 }
 
-/** Read the saved row in the same raw, typed representation WordPress uses in its post cache. */
+/**
+ * Read raw post fields from storage for comparison at the publication boundary.
+ *
+ * @param int $id Post being reviewed.
+ * @return \WP_Post|null Fresh row or null if absent or unreadable.
+ */
 function stored_post( int $id ): ?\WP_Post {
 	global $wpdb;
 	$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->posts} WHERE ID = %d", $id ) );
-	return $row ? new \WP_Post( sanitize_post( $row, 'raw' ) ) : null;
+	return $row && ! $wpdb->last_error ? new \WP_Post( sanitize_post( $row, 'raw' ) ) : null;
 }
 
-function read_item( string $kind, int $id, bool $for_publication_workflow = false, ?\WP_Post &$workflow_post = null ) {
+function read_item( mixed $kind, mixed $id, bool $for_publication_workflow = false, ?\WP_Post &$workflow_post = null ) {
+	$path = route( $kind, $id );
+	if ( is_wp_error( $path ) ) {
+		return $path;
+	}
 	if ( $for_publication_workflow ) {
 		// Native permission and REST callbacks must also see the saved post, including its author and status.
 		wp_cache_delete( $id, 'posts' );
 		$permission_post = get_post( $id );
 	}
-    // Check before dispatch too, including when callbacks are invoked directly.
-    if ( ! current_user_can( 'edit_post', $id ) ) {
-        return error( 'forbidden', 'Your WordPress account cannot edit this item.', 403 );
-    }
+	// Check before dispatch too, including when callbacks are invoked directly.
+	if ( ! current_user_can( 'edit_post', $id ) ) {
+		return error( 'forbidden', 'Your WordPress account cannot edit this item.', 403 );
+	}
 	$query = array( 'context' => 'edit' );
 	if ( $for_publication_workflow ) {
 		// Core renders shortcodes for content and runs excerpt filters even for excerpt.raw.
 		$query['_fields'] = implode( ',', array_merge( array( 'id', 'title.raw' ), array_diff( fields( $kind ), array( 'title', 'excerpt' ) ) ) );
 	}
-	$data = dispatch( 'GET', route( $kind, $id ), $query );
-    if ( is_wp_error( $data ) ) { return $data; }
+	$data = dispatch( 'GET', $path, $query );
+	if ( is_wp_error( $data ) ) {
+		return $data;
+	}
 	$post          = $for_publication_workflow ? stored_post( $id ) : get_post( $id );
-    $expected_type = $kind === 'media' ? 'attachment' : $kind;
-    if ( ! $post || $post->post_type !== $expected_type || ( $data['id'] ?? null ) !== $id || $post->post_status === 'trash' ) {
-        return error( 'target', 'The item does not match the requested kind or is in the trash.', 404 );
-    }
+	$expected_type = 'media' === $kind ? 'attachment' : $kind;
+	if ( ! $post || $post->post_type !== $expected_type || ( $data['id'] ?? null ) !== $id || 'trash' === $post->post_status ) {
+		return error( 'target', 'The item does not match the requested kind or is in the trash.', 404 );
+	}
 	if ( $for_publication_workflow ) {
 		if ( ! $permission_post || $permission_post->post_type !== $post->post_type || $permission_post->post_status !== $post->post_status || $permission_post->post_parent !== $post->post_parent
 			|| $permission_post->post_author !== $post->post_author || $permission_post->post_password !== $post->post_password ) {
@@ -249,20 +385,22 @@ function read_item( string $kind, int $id, bool $for_publication_workflow = fals
 			$data['excerpt'] = $post->post_excerpt;
 		}
 	}
-    $values = [];
-    foreach ( fields( $kind ) as $field ) {
-        if ( array_key_exists( $field, $data ) ) {
-            $values[ $field ] = in_array( $field, [ 'title', 'excerpt', 'caption', 'description' ], true ) ? raw_text( $data[ $field ] ) : $data[ $field ];
-        }
-    }
-    $snapshot = [
-        'kind' => $kind, 'id' => $id, 'status' => $post->post_status,
-        'modified_gmt' => $post->post_modified_gmt,
-        'fields' => $values,
-    ];
-    // Raw block content and password are hashed server-side, never returned.
+	$values = array();
+	foreach ( fields( $kind ) as $field ) {
+		if ( array_key_exists( $field, $data ) ) {
+			$values[ $field ] = in_array( $field, array( 'title', 'excerpt', 'caption', 'description' ), true ) ? raw_text( $data[ $field ] ) : $data[ $field ];
+		}
+	}
+	$snapshot = array(
+		'kind'         => $kind,
+		'id'           => $id,
+		'status'       => $post->post_status,
+		'modified_gmt' => $post->post_modified_gmt,
+		'fields'       => $values,
+	);
+	// Raw block content and password are hashed server-side, never returned.
 	$snapshot['state_hash'] = hash( 'sha256', wp_json_encode( array( $snapshot, metadata_columns( $post ), publication_event( $post ) ) ) );
-    return $snapshot;
+	return $snapshot;
 }
 
 function capabilities( $input = array() ) {
@@ -272,8 +410,8 @@ function capabilities( $input = array() ) {
 	}
 	return array(
 		'site_url'                 => \ChurchWebsiteConnector\bound_site(),
-		'resources'                => array_map( __NAMESPACE__ . '\\fields', array( 'post', 'page', 'media' ) ),
-		'resource_order'           => array( 'post', 'page', 'media' ),
+		'resources'                => array_map( static fn( ResourceKind $kind ) => $kind->fields(), ResourceKind::cases() ),
+		'resource_order'           => array_column( ResourceKind::cases(), 'value' ),
 		'preview_lifetime_seconds' => TTL,
 		'sign_in'                  => 'Existing MCP authentication; internal REST requests use the current WordPress user and native REST permission callbacks.',
 		'workflow'                 => 'Read item details, preview an allowed metadata update with its state_hash, then apply the owner-bound token after approval. One outstanding preview per user.',
@@ -282,12 +420,19 @@ function capabilities( $input = array() ) {
 }
 
 function get_item( $input ) {
-    $checked = check_input( $input, [ 'site_url', 'kind', 'id' ] );
-    if ( is_wp_error( $checked ) ) { return $checked; }
-    $target = target( $input );
-    if ( is_wp_error( $target ) ) { return $target; }
-    $result = read_item( $target['kind'], $target['id'] );
-    return is_wp_error( $result ) ? $result : [ 'site_url' => \ChurchWebsiteConnector\bound_site(), 'item' => $result ];
+	$checked = check_input( $input, array( 'site_url', 'kind', 'id' ) );
+	if ( is_wp_error( $checked ) ) {
+		return $checked;
+	}
+	$target = target( $input );
+	if ( is_wp_error( $target ) ) {
+		return $target;
+	}
+	$result = read_item( $target['kind'], $target['id'] );
+	return is_wp_error( $result ) ? $result : array(
+		'site_url' => \ChurchWebsiteConnector\bound_site(),
+		'item'     => $result,
+	);
 }
 
 function normalise_changes( array $item, mixed $changes ) {
@@ -301,45 +446,71 @@ function normalise_changes( array $item, mixed $changes ) {
 			return error( 'metadata_status', 'The publication event is missing or differs from the saved date. Review the schedule before editing metadata.', 409 );
 		}
 	}
-    if ( ! is_array( $changes ) || ! $changes || count( $changes ) > 10 || array_diff( array_keys( $changes ), fields( $item['kind'] ) ) ) {
-        return error( 'fields', 'Use only supported metadata fields for this kind of item.' );
-    }
-    $clean = [];
-    foreach ( $changes as $field => $value ) {
-        if ( ! array_key_exists( $field, $item['fields'] ) ) { return error( 'fields', 'This WordPress REST controller does not expose the requested field.' ); }
-        if ( in_array( $field, [ 'title', 'excerpt', 'slug', 'alt_text', 'caption', 'description' ], true ) ) {
-            $limit = in_array( $field, [ 'title', 'slug', 'alt_text' ], true ) ? 2000 : 10000;
-            if ( ! is_string( $value ) || strlen( $value ) > $limit ) { return error( 'value', 'Text fields must be strings within the documented length limit.' ); }
-            $value = $field === 'slug' ? sanitize_title( $value ) : ( in_array( $field, [ 'title', 'alt_text' ], true ) ? sanitize_text_field( $value ) : sanitize_textarea_field( $value ) );
-            if ( $field === 'slug' && $value === '' ) { return error( 'value', 'A slug cannot be empty.' ); }
-        } elseif ( in_array( $field, [ 'comment_status', 'ping_status' ], true ) ) {
-            if ( ! in_array( $value, [ 'open', 'closed' ], true ) ) { return error( 'value', 'Comment and ping status must be open or closed.' ); }
-        } elseif ( in_array( $field, [ 'categories', 'tags' ], true ) ) {
-            if ( ! is_array( $value ) || ! array_is_list( $value ) || count( $value ) > 50 ) { return error( 'value', 'Use a list of at most 50 existing term IDs.' ); }
-            $taxonomy = get_taxonomy( $field === 'categories' ? 'category' : 'post_tag' );
-            if ( ! $taxonomy || ! current_user_can( $taxonomy->cap->assign_terms ) ) { return error( 'forbidden', 'Your WordPress account cannot assign these terms.', 403 ); }
-            foreach ( $value as $term_id ) {
-                if ( ! is_int( $term_id ) || $term_id < 1 ) { return error( 'value', 'Term IDs must be positive integers.' ); }
-                $term = dispatch( 'GET', '/wp/v2/' . $field . '/' . $term_id );
-                if ( is_wp_error( $term ) ) { return $term; }
-            }
-            $value = array_values( array_unique( $value ) );
-            sort( $value );
-        } else {
-            if ( ! is_int( $value ) || ( $field !== 'menu_order' && $value < 0 ) || abs( $value ) > 2147483647 ) { return error( 'value', 'Use an integer in the supported range.' ); }
-            if ( $field === 'featured_media' && $value > 0 ) {
-                $media = dispatch( 'GET', '/wp/v2/media/' . $value );
-                if ( is_wp_error( $media ) ) { return $media; }
-                if ( ! str_starts_with( (string) ( $media['mime_type'] ?? '' ), 'image/' ) ) { return error( 'value', 'Featured media must be an existing image.' ); }
-            }
-            if ( $field === 'parent' && $value > 0 ) {
-                $parent = dispatch( 'GET', '/wp/v2/pages/' . $value, [ 'context' => 'edit' ] );
-                if ( is_wp_error( $parent ) ) { return $parent; }
-                if ( $value === $item['id'] || in_array( $item['id'], get_post_ancestors( $value ), true ) ) { return error( 'value', 'The parent would create a page hierarchy loop.' ); }
-            }
-        }
-        $clean[ $field ] = $value;
-    }
+	if ( ! metadata_fields_allowed( $item['kind'], $changes ) ) {
+		return error( 'fields', 'Use only supported metadata fields for this kind of item.' );
+	}
+	$clean = array();
+	foreach ( $changes as $field => $value ) {
+		if ( ! array_key_exists( $field, $item['fields'] ) ) {
+			return error( 'fields', 'This WordPress REST controller does not expose the requested field.' );
+		}
+		if ( in_array( $field, array( 'title', 'excerpt', 'slug', 'alt_text', 'caption', 'description' ), true ) ) {
+			$limit = in_array( $field, array( 'title', 'slug', 'alt_text' ), true ) ? 2000 : 10000;
+			if ( ! is_string( $value ) || strlen( $value ) > $limit ) {
+				return error( 'value', 'Text fields must be strings within the documented length limit.' );
+			}
+			$value = 'slug' === $field ? sanitize_title( $value ) : ( in_array( $field, array( 'title', 'alt_text' ), true ) ? sanitize_text_field( $value ) : sanitize_textarea_field( $value ) );
+			if ( 'slug' === $field && '' === $value ) {
+				return error( 'value', 'A slug cannot be empty.' );
+			}
+		} elseif ( in_array( $field, array( 'comment_status', 'ping_status' ), true ) ) {
+			if ( ! in_array( $value, array( 'open', 'closed' ), true ) ) {
+				return error( 'value', 'Comment and ping status must be open or closed.' );
+			}
+		} elseif ( in_array( $field, array( 'categories', 'tags' ), true ) ) {
+			if ( ! is_array( $value ) || ! array_is_list( $value ) || count( $value ) > 50 ) {
+				return error( 'value', 'Use a list of at most 50 existing term IDs.' );
+			}
+			$taxonomy = get_taxonomy( 'categories' === $field ? 'category' : 'post_tag' );
+			if ( ! $taxonomy || ! current_user_can( $taxonomy->cap->assign_terms ) ) {
+				return error( 'forbidden', 'Your WordPress account cannot assign these terms.', 403 );
+			}
+			foreach ( $value as $term_id ) {
+				if ( ! is_int( $term_id ) || $term_id < 1 ) {
+					return error( 'value', 'Term IDs must be positive integers.' );
+				}
+				$term = dispatch( 'GET', '/wp/v2/' . $field . '/' . $term_id );
+				if ( is_wp_error( $term ) ) {
+					return $term;
+				}
+			}
+			$value = array_values( array_unique( $value ) );
+			sort( $value );
+		} else {
+			if ( ! is_int( $value ) || ( 'menu_order' !== $field && $value < 0 ) || abs( $value ) > 2147483647 ) {
+				return error( 'value', 'Use an integer in the supported range.' );
+			}
+			if ( 'featured_media' === $field && $value > 0 ) {
+				$media = dispatch( 'GET', '/wp/v2/media/' . $value );
+				if ( is_wp_error( $media ) ) {
+					return $media;
+				}
+				if ( ! str_starts_with( (string) ( $media['mime_type'] ?? '' ), 'image/' ) ) {
+					return error( 'value', 'Featured media must be an existing image.' );
+				}
+			}
+			if ( 'parent' === $field && $value > 0 ) {
+				$parent = dispatch( 'GET', '/wp/v2/pages/' . $value, array( 'context' => 'edit' ) );
+				if ( is_wp_error( $parent ) ) {
+					return $parent;
+				}
+				if ( $value === $item['id'] || in_array( $item['id'], get_post_ancestors( $value ), true ) ) {
+					return error( 'value', 'The parent would create a page hierarchy loop.' );
+				}
+			}
+		}
+		$clean[ $field ] = $value;
+	}
 	if ( isset( $clean['parent'] ) && $clean['parent'] !== $item['fields']['parent'] && ! empty( $item['fields']['slug'] ) ) {
 		$clean['slug'] ??= $item['fields']['slug'];
 	}
@@ -347,7 +518,32 @@ function normalise_changes( array $item, mixed $changes ) {
 		$status        = in_array( $item['status'], array( 'draft', 'pending' ), true ) ? 'publish' : $item['status'];
 		$clean['slug'] = wp_unique_post_slug( $clean['slug'], $item['id'], $status, $item['kind'], $clean['parent'] ?? ( $item['fields']['parent'] ?? 0 ) );
 	}
-    return $clean;
+	return $clean;
+}
+
+/**
+ * Cross-check an already permitted absolute web URL. Never resolve or rewrite editor input here.
+ *
+ * @param string $value Original web address.
+ * @param array  $parts Components checked by the calling field.
+ */
+function browser_url( string $value, array $parts ): bool {
+	$url = \Uri\WhatWg\Url::parse( $value, null, $errors );
+	if ( ! $url || $url->getScheme() !== $parts['scheme'] || ! $url->getAsciiHost() ) {
+		return false;
+	}
+	foreach ( $errors as $error ) {
+		// Credentials remain subject to each field's existing policy.
+		if ( \Uri\WhatWg\UrlValidationErrorType::InvalidCredentials !== $error->type || ! isset( $parts['user'] ) ) {
+			return false;
+		}
+	}
+	$host = strtolower( $parts['host'] );
+	if ( str_starts_with( $host, '[' ) ) {
+		$ip = inet_pton( trim( $host, '[]' ) );
+		return false !== $ip && inet_pton( trim( $url->getAsciiHost(), '[]' ) ) === $ip;
+	}
+	return $url->getAsciiHost() === $host || $url->getUnicodeHost() === $host;
 }
 
 /** Use the actual cron event. A future status alone does not schedule publication. */
@@ -485,21 +681,35 @@ function page_links( array $item, array $changes ): array|\WP_Error {
 	return $links;
 }
 
-function stage_name( int $user_id ): string { return PREVIEW_PREFIX . $user_id; }
+function stage_name( int $user_id ): string {
+	return PREVIEW_PREFIX . $user_id;
+}
 
-/** Delete only the exact saved value; another request may have replaced it. */
+/**
+ * Remove a non-autoloaded approval or lock only while the stored bytes match.
+ *
+ * @param string $name  Connector option name.
+ * @param mixed  $value Original WordPress value before database serialization.
+ * @return bool Whether this request removed the record.
+ */
 function conditional_delete( string $name, mixed $value ): bool {
-    global $wpdb;
-    $removed = $wpdb->delete( $wpdb->options, [ 'option_name' => $name, 'option_value' => maybe_serialize( $value ) ], [ '%s', '%s' ] );
-    wp_cache_delete( $name, 'options' );
-    return $removed === 1;
+	global $wpdb;
+	$removed = $wpdb->query(
+		$wpdb->prepare(
+			"DELETE FROM {$wpdb->options} WHERE option_name = %s AND HEX(option_value) = HEX(%s)",
+			$name,
+			maybe_serialize( $value )
+		)
+	);
+	wp_cache_delete( $name, 'options' );
+	return 1 === $removed;
 }
 
 function expire_preview( int $user_id, string $token_hash ): void {
-    $saved = get_option( stage_name( $user_id ), false );
-    if ( is_array( $saved ) && ( $saved['token_hash'] ?? '' ) === $token_hash && ( $saved['expires'] ?? 0 ) <= time() ) {
-        conditional_delete( stage_name( $user_id ), $saved );
-    }
+	$saved = get_option( stage_name( $user_id ), false );
+	if ( is_array( $saved ) && ( $saved['token_hash'] ?? '' ) === $token_hash && ( $saved['expires'] ?? 0 ) <= time() ) {
+		conditional_delete( stage_name( $user_id ), $saved );
+	}
 }
 
 function preview( $input, ?array $replaces = null ) {
@@ -554,12 +764,12 @@ function preview( $input, ?array $replaces = null ) {
 		return $result;
 	}
 	return array(
-		'site_url' => \ChurchWebsiteConnector\bound_site(),
-		'kind'     => $target['kind'],
-		'id'       => $target['id'],
-		'diff'     => $diff,
+		'site_url'          => \ChurchWebsiteConnector\bound_site(),
+		'kind'              => $target['kind'],
+		'id'                => $target['id'],
+		'diff'              => $diff,
 		'permalink_changes' => $links,
-		'message'  => 'Metadata preview only; the item is unchanged. Apply this owner-bound token after approval. A new preview replaces your previous one.',
+		'message'           => 'Metadata preview only; the item is unchanged. Apply this owner-bound token after approval. A new preview replaces your previous one.',
 	) + $result;
 }
 
@@ -610,24 +820,94 @@ function preview_site_matches( array $saved ): bool {
 	return ( $saved['site'] ?? null ) === $identity && ( $saved['site_hash'] ?? null ) === \ChurchWebsiteConnector\identity_fingerprint( $identity );
 }
 
+/**
+ * Check the exact hexadecimal format shared by preview tokens and SHA-256 digests.
+ *
+ * @param mixed $value Untrusted request or option value.
+ */
+function valid_digest( mixed $value ): bool {
+	return is_string( $value ) && 1 === preg_match( '/\A[a-f0-9]{64}\z/', $value );
+}
+
+/**
+ * Validate stored values without coercing or rebuilding the row used for the conditional claim.
+ *
+ * @param mixed  $saved Stored option, possibly missing or malformed.
+ * @param string $token Token submitted by the current account.
+ */
+function valid_review( mixed $saved, string $token ): bool {
+	return is_array( $saved ) && ( $saved['owner'] ?? null ) === get_current_user_id()
+		&& is_string( $saved['token_hash'] ?? null ) && hash_equals( $saved['token_hash'], hash( 'sha256', $token ) )
+		&& is_int( $saved['expires'] ?? null ) && valid_digest( $saved['state_hash'] ?? null )
+		&& is_array( $saved['changes'] ?? null );
+}
+
+/**
+ * Check both the original request and the stored diff against the resource allowlist.
+ *
+ * @param string $kind    REST resource name.
+ * @param mixed  $changes Metadata fields submitted or retained for a review.
+ */
+function metadata_fields_allowed( string $kind, mixed $changes ): bool {
+	return is_array( $changes ) && $changes && count( $changes ) <= 10 && ! array_diff( array_keys( $changes ), fields( $kind ) );
+}
+
 function load_preview( mixed $token ) {
-    if ( ! is_string( $token ) || ! preg_match( '/\A[a-f0-9]{64}\z/', $token ) ) { return error( 'token', 'Use a valid preview token.' ); }
-    $saved = get_option( stage_name( get_current_user_id() ), false );
-    if ( ! is_array( $saved ) || ! hash_equals( (string) ( $saved['token_hash'] ?? '' ), hash( 'sha256', $token ) ) || ( $saved['owner'] ?? 0 ) !== get_current_user_id() ) { return error( 'token', 'This preview is unavailable for the signed-in account.', 410 ); }
-    if ( ( $saved['expires'] ?? 0 ) <= time() ) { expire_preview( get_current_user_id(), $saved['token_hash'] ); return error( 'expired', 'This preview expired. Prepare a new preview.', 410 ); }
+	if ( ! valid_digest( $token ) ) {
+		return error( 'token', 'Use a valid preview token.' );
+	}
+	$saved = get_option( stage_name( get_current_user_id() ), false );
+	if ( ! valid_review( $saved, $token ) || ! is_string( $saved['kind'] ?? null ) || ! is_int( $saved['id'] ?? null ) || $saved['id'] < 1 ) {
+		return error( 'token', 'This preview is unavailable for the signed-in account.', 410 );
+	}
+	if ( array_key_exists( 'operation', $saved ) ) {
+		// Editorial, navigation and design tools each enforce their own kind and operation.
+		if ( ! is_string( $saved['operation'] ) || '' === $saved['operation'] || ! valid_digest( $saved['review'] ?? null ) ) {
+			return error( 'token', 'Prepare a fresh preview for this operation.', 409 );
+		}
+	} elseif ( array_key_exists( 'review', $saved ) || ! metadata_fields_allowed( $saved['kind'], $saved['changes'] )
+		|| ( array_key_exists( 'request', $saved ) && ! metadata_fields_allowed( $saved['kind'], $saved['request'] ) )
+		|| ( array_key_exists( 'links', $saved ) && ! is_array( $saved['links'] ) ) ) {
+		return error( 'token', 'Prepare a fresh metadata preview.', 409 );
+	}
+	if ( $saved['expires'] <= time() ) {
+		expire_preview( get_current_user_id(), $saved['token_hash'] );
+		return error( 'expired', 'This preview expired. Prepare a new preview.', 410 );
+	}
 	if ( ! preview_site_matches( $saved ) ) {
 		return error( 'site', 'This review belongs to an earlier or different website configuration. Prepare a fresh preview.', 403 );
 	}
-    return $saved;
+	return $saved;
 }
 
-/** Append to the retained history without overwriting another request's entry. */
-function append_audit( string $option, array $row, int $limit = 50 ): bool {
+/**
+ * Read the physical value before a conditional write, bypassing option filters and caches.
+ *
+ * @param string $name Connector option name.
+ * @return string|null|false Stored bytes, null for a missing value or false for a failed read.
+ */
+function option_bytes( string $name ): string|null|false {
 	global $wpdb;
+	$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+	return $wpdb->last_error || ( null !== $value && ! is_string( $value ) ) ? false : $value;
+}
+
+/**
+ * Append to the bounded history without overwriting another request’s entry.
+ *
+ * @param string $option Workflow audit option.
+ * @param array  $row    New activity record.
+ * @param int    $limit  Maximum number of recent records to retain.
+ * @return bool Whether the row was already current or the conditional write succeeded.
+ */
+function append_audit( string $option, array $row, int $limit = 50 ): bool {
 	for ( $attempt = 0; $attempt < 12; ++$attempt ) {
-		$old  = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $option ) );
+		$old = option_bytes( $option );
+		if ( false === $old ) {
+			return false;
+		}
 		$rows = null === $old ? array() : maybe_unserialize( $old );
-		if ( ! is_array( $rows ) || $wpdb->last_error ) {
+		if ( ! is_array( $rows ) ) {
 			return false;
 		}
 		array_unshift( $rows, $row );
@@ -635,18 +915,13 @@ function append_audit( string $option, array $row, int $limit = 50 ): bool {
 		if ( $old === $value ) {
 			return true;
 		}
-		if ( null === $old ) {
-			$query = $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $option, $value );
-		} else {
-			$query = $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND HEX(option_value) = HEX(%s)", $value, $option, $old );
-		}
-		$written = $wpdb->query( $query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Both branches prepare the complete statement.
+		$written = null === $old
+			? insert_option_bytes( $option, $value )
+			: replace_option_bytes( $option, $old, $value );
 		if ( false === $written ) {
 			return false;
 		}
 		if ( 1 === $written ) {
-			wp_cache_delete( $option, 'options' );
-			wp_cache_delete( 'notoptions', 'options' );
 			wp_cache_delete( 'alloptions', 'options' );
 			return true;
 		}
@@ -669,15 +944,61 @@ function audit( array $saved, string $result ): void {
 	);
 }
 
-/** Atomically claim a new option. A concurrent holder must never be replaced. */
-function insert_lock( string $name, string $value ): bool {
+/**
+ * Reserve a non-autoloaded record without replacing a competing insert.
+ *
+ * @param string $name  Connector option name.
+ * @param string $value Encoded value ready for storage.
+ * @return int|bool One on insertion, zero for an existing row, or false on database failure.
+ */
+function insert_option_bytes( string $name, string $value ): int|bool {
 	global $wpdb;
 	$inserted = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value ) );
 	wp_cache_delete( $name, 'options' );
 	wp_cache_delete( 'notoptions', 'options' );
-	return 1 === $inserted;
+	return $inserted;
 }
 
+/**
+ * Claim a new option without replacing a previous receipt.
+ *
+ * @param string $name  Receipt or lock option name.
+ * @param string $value Encoded initial record.
+ * @phpstan-impure
+ */
+function insert_lock( string $name, string $value ): bool {
+	return 1 === insert_option_bytes( $name, $value );
+}
+
+/**
+ * Reclaim only a verified expired holder, without an unlocked interval.
+ *
+ * @param string $name  Lock option name.
+ * @param string $value Unique holder and expiry encoded as JSON.
+ * @return bool False for contention, an unreadable holder or a failed database operation.
+ */
+function claim_lock( string $name, string $value ): bool {
+	$inserted = insert_option_bytes( $name, $value );
+	if ( 0 !== $inserted ) {
+		return 1 === $inserted;
+	}
+	$old = option_bytes( $name );
+	if ( ! is_string( $old ) ) {
+		return false;
+	}
+	$holder = json_decode( $old, true );
+	return is_int( $holder['expires'] ?? null ) && $holder['expires'] < time()
+		&& is_string( $holder['token'] ?? null ) && '' !== $holder['token']
+		&& 1 === replace_option_bytes( $name, $old, $value );
+}
+
+/**
+ * Reserve a single resource before consuming an approval.
+ *
+ * @param string $kind Validated resource kind.
+ * @param int    $id   Reviewed object ID.
+ * @return array|\WP_Error Lock name and exact holder for release, or a contention error.
+ */
 function lock_item( string $kind, int $id ): array|\WP_Error {
 	$lock_name = LOCK_PREFIX . $kind . '_' . $id;
 	$lock      = wp_json_encode(
@@ -686,13 +1007,8 @@ function lock_item( string $kind, int $id ): array|\WP_Error {
 			'token'   => wp_generate_uuid4(),
 		)
 	);
-	if ( ! insert_lock( $lock_name, $lock ) ) {
-		$old     = get_option( $lock_name, '' );
-		$decoded = json_decode( (string) $old, true );
-		if ( ! is_array( $decoded ) || ( $decoded['expires'] ?? PHP_INT_MAX ) >= time()
-			|| ! conditional_delete( $lock_name, $old ) || ! insert_lock( $lock_name, $lock ) ) {
-			return error( 'busy', 'Another connector update is running for this item.', 409 );
-		}
+	if ( ! claim_lock( $lock_name, $lock ) ) {
+		return error( 'busy', 'Another connector update is running for this item.', 409 );
 	}
 	return array( $lock_name, $lock );
 }
@@ -774,14 +1090,31 @@ function is_rest_metadata_write( ?\WP_REST_Request $request = null ): bool {
 	return false;
 }
 
-/** Match the taxonomy and media values that WordPress stores outside wp_posts. */
+/**
+ * An empty result is valid only when the most recent database call succeeded.
+ *
+ * @param mixed $rows Result of the immediately preceding metadata or taxonomy query.
+ */
+function related_read_succeeded( mixed $rows ): bool {
+	global $wpdb;
+	return is_array( $rows ) && ! $wpdb->last_error;
+}
+
+/**
+ * Require the reviewed metadata and taxonomy rows to remain current at the native write.
+ *
+ * @param int        $id          Reviewed post ID.
+ * @param string     $kind        Validated resource kind.
+ * @param array|null $date_fields Receives the corresponding public field IDs when supplied.
+ * @return string Prepared predicates, or an empty string if a required read failed.
+ */
 function related_write_condition( int $id, string $kind, ?array &$date_fields = null ): string {
 	global $wpdb;
 	// The fixed native fields use these metadata keys. Include duplicates and missing rows.
 	$key   = 'media' === $kind ? '_wp_attachment_image_alt' : '_thumbnail_id';
 	$where = $wpdb->prepare( 'post_id = %d AND meta_key = %s', $id, $key );
 	$meta  = $wpdb->get_results( $wpdb->prepare( "SELECT meta_id, meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id", $id, $key ), ARRAY_A );
-	if ( ! is_array( $meta ) || $wpdb->last_error ) {
+	if ( ! related_read_succeeded( $meta ) ) {
 		return '';
 	}
 	$condition = ' AND (SELECT COUNT(*) FROM ' . $wpdb->postmeta . ' WHERE ' . $where . ') = ' . count( $meta );
@@ -797,7 +1130,7 @@ function related_write_condition( int $id, string $kind, ?array &$date_fields = 
 	if ( null !== $date_fields ) {
 		// Read term IDs for comparison with the approval and term-taxonomy IDs for the conditional write together.
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT r.term_taxonomy_id, t.taxonomy, t.term_id FROM {$wpdb->term_relationships} r LEFT JOIN {$wpdb->term_taxonomy} t ON t.term_taxonomy_id = r.term_taxonomy_id WHERE r.object_id = %d ORDER BY r.term_taxonomy_id", $id ), ARRAY_A );
-		if ( ! is_array( $rows ) || $wpdb->last_error ) {
+		if ( ! related_read_succeeded( $rows ) ) {
 			return '';
 		}
 		$terms       = array_column( $rows, 'term_taxonomy_id' );
@@ -815,9 +1148,9 @@ function related_write_condition( int $id, string $kind, ?array &$date_fields = 
 		}
 	} else {
 		$terms = $wpdb->get_col( $wpdb->prepare( "SELECT term_taxonomy_id FROM {$wpdb->term_relationships} WHERE object_id = %d ORDER BY term_taxonomy_id", $id ) );
-	}
-	if ( ! is_array( $terms ) || $wpdb->last_error ) {
-		return '';
+		if ( ! related_read_succeeded( $terms ) ) {
+			return '';
+		}
 	}
 	$condition .= $wpdb->prepare( " AND (SELECT COUNT(*) FROM {$wpdb->term_relationships} WHERE object_id = %d) = %d", $id, count( $terms ) );
 	if ( $terms ) {
@@ -827,7 +1160,14 @@ function related_write_condition( int $id, string $kind, ?array &$date_fields = 
 	return $condition;
 }
 
-/** Execute core's prepared UPDATE only if the reviewed row and relationships still match. */
+/**
+ * Execute core’s prepared UPDATE only if the reviewed row and relationships still match.
+ *
+ * @param string $sql     Original prepared native statement.
+ * @param array  $columns Reviewed column values keyed by native identifier.
+ * @param string $related Additional prepared predicates from verified reads.
+ * @return int|bool Affected rows or database failure.
+ */
 function conditional_post_update( string $sql, array $columns, string $related ): int|bool {
 	global $wpdb;
 	$conditions = array();
@@ -863,6 +1203,10 @@ function draft_discussion_filter( \WP_Post $post, array $expected, ?\WP_REST_Req
 
 /** Scope the final conflict check to core's update of this item. */
 function save_metadata( array $item, array $changes, array $links, \WP_Post $baseline ) {
+	$path = route( $item['kind'] ?? null, $item['id'] ?? null );
+	if ( is_wp_error( $path ) ) {
+		return $path;
+	}
 	$id       = $item['id'];
 	$expected = metadata_columns( $baseline, $changes );
 	$conflict = null;
@@ -948,7 +1292,7 @@ function save_metadata( array $item, array $changes, array $links, \WP_Post $bas
 	add_action( 'pre_post_update', $guard, PHP_INT_MAX, 2 );
 	add_filter( 'query', $veto, PHP_INT_MIN );
 	try {
-		$result = dispatch( 'POST', route( $item['kind'], $id ), $changes, $request );
+		$result = dispatch( 'POST', $path, $changes, $request );
 		return $conflict ?? $result;
 	} finally {
 		remove_action( $insert_hook, $guard_related, PHP_INT_MAX );
@@ -1078,23 +1422,100 @@ function discard( $input ) {
 }
 
 function register_abilities(): void {
-    if ( ! function_exists( 'wp_register_ability' ) || ! \ChurchWebsiteConnector\feature_enabled( 'rest_tools' ) ) { return; }
-    $site = [ 'site_url' => [ 'type' => 'string', 'enum' => [ \ChurchWebsiteConnector\bound_site() ] ] ];
-    $target = $site + [ 'kind' => [ 'type' => 'string', 'enum' => [ 'post', 'page', 'media' ] ], 'id' => [ 'type' => 'integer', 'minimum' => 1 ] ];
-    $properties = [];
-    foreach ( [ 'title', 'excerpt', 'slug', 'alt_text', 'caption', 'description' ] as $field ) { $properties[ $field ] = [ 'type' => 'string', 'maxLength' => in_array( $field, [ 'title', 'slug', 'alt_text' ], true ) ? 2000 : 10000 ]; }
-    foreach ( [ 'featured_media', 'parent' ] as $field ) { $properties[ $field ] = [ 'type' => 'integer', 'minimum' => 0, 'maximum' => 2147483647 ]; }
-    $properties['menu_order'] = [ 'type' => 'integer', 'minimum' => -2147483647, 'maximum' => 2147483647 ];
-    foreach ( [ 'categories', 'tags' ] as $field ) { $properties[ $field ] = [ 'type' => 'array', 'maxItems' => 50, 'items' => [ 'type' => 'integer', 'minimum' => 1 ] ]; }
-    foreach ( [ 'comment_status', 'ping_status' ] as $field ) { $properties[ $field ] = [ 'type' => 'string', 'enum' => [ 'open', 'closed' ] ]; }
-    $token = [ 'type' => 'string', 'pattern' => '^[a-f0-9]{64}$' ];
-    $definitions = [
-        'rest-capabilities' => [ 'REST-backed tool capabilities', 'Lists the fixed page/post and media metadata operations supported behind existing MCP sign-in. Read-only; not a general REST proxy.', 'capabilities', $site, [ 'site_url' ], true ],
-        'get-item-details' => [ 'Read page, post or media details', 'Reads supported item metadata and a state_hash through core REST edit-context permissions. Does not return raw block content, passwords or arbitrary meta.', 'get_item', $target, [ 'site_url', 'kind', 'id' ], true ],
-        'preview-item-update' => [ 'Preview item metadata update', 'Stages a metadata-only update without changing the item. Post/page fields include title, excerpt, slug, featured_media and taxonomy/hierarchy details; media supports title, alt_text, caption and description. Use latest state_hash. Text is plain text. Returns a 15-minute owner-bound token; a new preview replaces the previous one. Use GeneratePress for block content.', 'preview', $target + [ 'state_hash' => $token, 'changes' => [ 'type' => 'object', 'properties' => $properties, 'minProperties' => 1, 'maxProperties' => 10, 'additionalProperties' => false ] ], [ 'site_url', 'kind', 'id', 'state_hash', 'changes' ], false ],
-        'apply-item-update' => [ 'Apply approved item metadata update', 'WRITE: applies one retained metadata preview only after approval. Rechecks user, exact website, expiry, latest item state and native REST permissions. approved=true acknowledges approval; it is not authentication or proof of human consent. No block content or publication-status changes.', 'apply', $site + [ 'preview_token' => $token, 'approved' => [ 'type' => 'boolean', 'const' => true ] ], [ 'site_url', 'preview_token', 'approved' ], false ],
-        'discard-item-update' => [ 'Discard item metadata preview', 'Discards only the current account’s preview without changing the item.', 'discard', $site + [ 'preview_token' => $token ], [ 'site_url', 'preview_token' ], false ],
-    ];
+	if ( ! function_exists( 'wp_register_ability' ) || ! \ChurchWebsiteConnector\feature_enabled( 'rest_tools' ) ) {
+		return;
+	}
+	$site       = array(
+		'site_url' => array(
+			'type' => 'string',
+			'enum' => array( \ChurchWebsiteConnector\bound_site() ),
+		),
+	);
+	$target     = $site + array(
+		'kind' => array(
+			'type' => 'string',
+			'enum' => array_column( ResourceKind::cases(), 'value' ),
+		),
+		'id'   => array(
+			'type'    => 'integer',
+			'minimum' => 1,
+		),
+	);
+	$properties = array();
+	foreach ( array( 'title', 'excerpt', 'slug', 'alt_text', 'caption', 'description' ) as $field ) {
+		$properties[ $field ] = array(
+			'type'      => 'string',
+			'maxLength' => in_array( $field, array( 'title', 'slug', 'alt_text' ), true ) ? 2000 : 10000,
+		);
+	}
+	foreach ( array( 'featured_media', 'parent' ) as $field ) {
+		$properties[ $field ] = array(
+			'type'    => 'integer',
+			'minimum' => 0,
+			'maximum' => 2147483647,
+		);
+	}
+	$properties['menu_order'] = array(
+		'type'    => 'integer',
+		'minimum' => -2147483647,
+		'maximum' => 2147483647,
+	);
+	foreach ( array( 'categories', 'tags' ) as $field ) {
+		$properties[ $field ] = array(
+			'type'     => 'array',
+			'maxItems' => 50,
+			'items'    => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+			),
+		);
+	}
+	foreach ( array( 'comment_status', 'ping_status' ) as $field ) {
+		$properties[ $field ] = array(
+			'type' => 'string',
+			'enum' => array( 'open', 'closed' ),
+		);
+	}
+	$token       = array(
+		'type'    => 'string',
+		'pattern' => '^[a-f0-9]{64}$',
+	);
+	$definitions = array(
+		'rest-capabilities'   => array( 'REST-backed tool capabilities', 'Lists the fixed page/post and media metadata operations supported behind existing MCP sign-in. Read-only; not a general REST proxy.', 'capabilities', $site, array( 'site_url' ), true ),
+		'get-item-details'    => array( 'Read page, post or media details', 'Reads supported item metadata and a state_hash through core REST edit-context permissions. Does not return raw block content, passwords or arbitrary meta.', 'get_item', $target, array( 'site_url', 'kind', 'id' ), true ),
+		'preview-item-update' => array(
+			'Preview item metadata update',
+			'Stages a metadata-only update without changing the item. Post/page fields include title, excerpt, slug, featured_media and taxonomy/hierarchy details; media supports title, alt_text, caption and description. Use latest state_hash. Text is plain text. Returns a 15-minute owner-bound token; a new preview replaces the previous one. Use GeneratePress for block content.',
+			'preview',
+			$target + array(
+				'state_hash' => $token,
+				'changes'    => array(
+					'type'                 => 'object',
+					'properties'           => $properties,
+					'minProperties'        => 1,
+					'maxProperties'        => 10,
+					'additionalProperties' => false,
+				),
+			),
+			array( 'site_url', 'kind', 'id', 'state_hash', 'changes' ),
+			false,
+		),
+		'apply-item-update'   => array(
+			'Apply approved item metadata update',
+			'WRITE: applies one retained metadata preview only after approval. Rechecks user, exact website, expiry, latest item state and native REST permissions. approved=true acknowledges approval; it is not authentication or proof of human consent. No block content or publication-status changes.',
+			'apply',
+			$site + array(
+				'preview_token' => $token,
+				'approved'      => array(
+					'type'  => 'boolean',
+					'const' => true,
+				),
+			),
+			array( 'site_url', 'preview_token', 'approved' ),
+			false,
+		),
+		'discard-item-update' => array( 'Discard item metadata preview', 'Discards only the current account’s preview without changing the item.', 'discard', $site + array( 'preview_token' => $token ), array( 'site_url', 'preview_token' ), false ),
+	);
 	foreach ( $definitions as $name => list( $label, $description, $callback, $input, $required, $readonly ) ) {
 		$annotations = array(
 			'readonly'    => $readonly,

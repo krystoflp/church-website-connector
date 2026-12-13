@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
-Requires PHP: 8.3
-Stable tag: 1.21.0
+Requires PHP: 8.5
+Stable tag: 2.0.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -203,7 +203,7 @@ updater. Vendor plugin updates remain managed by their own update systems.
 
 == Dependencies and compatibility ==
 
-* PHP 8.3 or newer and single-site WordPress 7.2 or newer with the Abilities API.
+* PHP 8.5 or newer and single-site WordPress 7.2 or newer with the Abilities API.
 * HTTPS Site Address and WordPress Address on the same DNS host, without custom
   ports. Different paths on that host, including subdirectory sites, are supported.
 * GeneratePress AI, an active GeneratePress One licence and GenerateBlocks 2.3 or
@@ -466,7 +466,8 @@ Traffic counts do not invalidate previews. A website-level lock serialises
 connector redirect writes; unrelated native editors are checked optimistically.
 
 Before preview and apply, native case, trailing-slash and query matching checks
-plain source overlaps. Browser dot segments, encoded paths, query order and query
+plain source overlaps. Each hop checks browser-resolved hosts and paths, including
+encoded local hosts. Browser dot segments, encoded paths, query order and query
 forwarding are checked for self loops and local cycles among active plain rules.
 Disabled rules are included in overlap checks. These checks make no external HTTP
 requests and are bounded to 1,000 rules, 200 WordPress groups, 20 chain hops and
@@ -605,6 +606,23 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.0.0 =
+* Check OAuth discovery paths and both configured site addresses without normalising the reviewed directory names. Keep exact Codex client trust and native provider redirect checks.
+* Check browser destinations at every local redirect hop while preserving Redirection matching and forwarding rules.
+* Check single-page WP Rocket addresses against the configured site directory. Refuse Used CSS clearing if the native purge could also remove cached query variants or another host's files.
+* Check relative PDF links against the reviewed public permalink, including synced patterns and transfers to live pages. For scheduled publication use absolute or site-root PDF links. Retain PDF viewer fragments during replacement.
+* Check browser destinations for menu links, buttons, Details and flyers after applying each field's WordPress rules.
+* Requires PHP 8.5. Upgrade PHP before installing this version. WordPress checks the minimum. Later PHP branches are allowed pending separate verification.
+* Accept explicit HTTPS port 443 for GeneratePress AI package downloads from updates.generatepress.com. Validate the address with PHP's URI parser and preserve the signed URL exactly.
+* Show persistent object cache health in Connector status. Report Memcached responses observed during the current WordPress request without sending a separate cache command. Check the active Redis connection. Use the same automatic update policy result for each summary message and badge. Review disk fallback, inactive plugins and unverified connections.
+* Use native array lookups for blocks, revisions and integrations. Validate nested block attributes and menu classes without building filtered copies.
+* Reject malformed saved previews and recheck integration changes and code execution acknowledgements before applying them. Existing valid previews keep their original tokens.
+* Verify Yoast copy receipts and scheduled rewrites, clean up interrupted uploads and recheck the approving account before publication.
+* Recheck administrator permissions during GeneratePress AI setup. Reject incomplete design interfaces and unexpected REST responses.
+* Require a form POST for settings, notice approvals and Used CSS clearing. A malformed notice ID leaves the saved approval in place.
+* Check exact stored values when replacing approvals or recovering expired locks. Keep private plugin exception details out of integration errors and retain the WS Form draft ID for recovery.
+* Flag discarded update compatibility checks during development. Existing settings and update preferences are preserved.
 
 = 1.21.0 =
 

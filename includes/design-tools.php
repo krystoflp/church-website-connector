@@ -1,5 +1,10 @@
 <?php
-/** Reviewed lifecycle, display rules and usage for GeneratePress and GenerateBlocks. */
+/**
+ * Reviewed lifecycle, display rules and usage for GeneratePress and GenerateBlocks.
+ *
+ * @package ChurchWebsiteConnector
+ */
+
 declare(strict_types=1);
 
 namespace ChurchWebsiteConnector\DesignTools;
@@ -34,13 +39,27 @@ const OVERLAY       = array(
 );
 const OPERATIONS    = array( 'rename', 'publish', 'unpublish', 'trash', 'duplicate_form', 'update_element_rules', 'update_overlay', 'update_form_messages', 'update_condition', 'delete_unused_condition' );
 
+/**
+ * A declared vendor method may be inaccessible or require an instance.
+ *
+ * @param string $provider Vendor class name.
+ * @param string $method   Required public static method.
+ */
+function static_method( string $provider, string $method ): bool {
+	if ( ! method_exists( $provider, $method ) ) {
+		return false;
+	}
+	$declared = new \ReflectionMethod( $provider, $method );
+	return $declared->isPublic() && $declared->isStatic() && is_callable( array( $provider, $method ) );
+}
+
 function access( string $kind ): true|\WP_Error {
 	$type = TYPES[ $kind ] ?? '';
 	if ( ! post_type_exists( $type ) ) {
 		return RestTools\error( 'design_unavailable', 'The required design module is unavailable.', 503 );
 	}
 	if ( 'element' === $kind ) {
-		if ( ! defined( 'GP_PREMIUM_VERSION' ) || version_compare( GP_PREMIUM_VERSION, '2.5.6', '<' ) || version_compare( GP_PREMIUM_VERSION, '2.6', '>=' ) || ! method_exists( '\GeneratePress_Conditions', 'get_conditions' ) ) {
+		if ( ! defined( 'GP_PREMIUM_VERSION' ) || version_compare( GP_PREMIUM_VERSION, '2.5.6', '<' ) || version_compare( GP_PREMIUM_VERSION, '2.6', '>=' ) || ! static_method( \GeneratePress_Conditions::class, 'get_conditions' ) ) {
 			return RestTools\error( 'design_unavailable', 'This tool requires a supported GeneratePress Premium 2.5.x Elements module.', 503 );
 		}
 		return Elements\permission();
@@ -48,13 +67,16 @@ function access( string $kind ): true|\WP_Error {
 	if ( ! defined( 'GENERATEBLOCKS_PRO_VERSION' ) || version_compare( GENERATEBLOCKS_PRO_VERSION, '2.8.0', '<' ) || version_compare( GENERATEBLOCKS_PRO_VERSION, '2.9', '>=' ) ) {
 		return RestTools\error( 'design_unavailable', 'This tool requires GenerateBlocks Pro 2.8.x.', 503 );
 	}
-	$allowed = match ( $kind ) {
-		'form' => method_exists( '\GenerateBlocks_Pro_Form_Post_Type', 'current_user_can' ) && \GenerateBlocks_Pro_Form_Post_Type::current_user_can( 'manage' ),
-		'overlay' => method_exists( '\GenerateBlocks_Pro_Overlays', 'current_user_can_use_overlays' ) && \GenerateBlocks_Pro_Overlays::current_user_can_use_overlays( 'manage' ),
-		'condition' => method_exists( '\GenerateBlocks_Pro_Conditions', 'current_user_can_use_conditions' ) && \GenerateBlocks_Pro_Conditions::current_user_can_use_conditions( 'manage' ),
-		default => false,
+	$permission = match ( $kind ) {
+		'form' => array( \GenerateBlocks_Pro_Form_Post_Type::class, 'current_user_can' ),
+		'overlay' => array( \GenerateBlocks_Pro_Overlays::class, 'current_user_can_use_overlays' ),
+		'condition' => array( \GenerateBlocks_Pro_Conditions::class, 'current_user_can_use_conditions' ),
+		default => null,
 	};
-	return $allowed ? true : RestTools\error( 'design_permission', 'The plugin has not granted this account permission to manage these items.', 403 );
+	if ( ! $permission || ! static_method( ...$permission ) ) {
+		return RestTools\error( 'design_unavailable', 'The required design module is unavailable.', 503 );
+	}
+	return true === $permission( 'manage' ) ? true : RestTools\error( 'design_permission', 'The plugin has not granted this account permission to manage these items.', 403 );
 }
 
 function fingerprint( array $data ): string {
@@ -70,7 +92,7 @@ function request( string $method, string $route, array $parameters = array() ): 
 	} else {
 		$request->set_body_params( $parameters );
 	}
-	$response = rest_do_request( $request );
+	$response = RestTools\checked_response( rest_do_request( $request ) );
 	$data     = is_wp_error( $response ) ? null : $response->get_data();
 	if ( ! is_array( $data ) || $response->get_status() >= 400 || false === ( $data['success'] ?? null ) ) {
 		return RestTools\error( 'design_save', 'WordPress or the plugin refused this operation. Inspect the saved item before retrying.', is_wp_error( $response ) ? 500 : max( 400, $response->get_status() ) );
@@ -314,7 +336,7 @@ function placement( string $group, array $rules ): array|\WP_Error {
 		$parts = explode( ':', $rule );
 		if ( $object ) {
 			if ( 'taxonomy' === $parts[0] || 'taxonomy' === ( $parts[1] ?? '' ) ) {
-				$term = get_term( $object, end( $parts ) );
+				$term = get_term( $object, array_last( $parts ) );
 				if ( ! $term instanceof \WP_Term ) {
 					return $error;
 				}
@@ -381,8 +403,9 @@ function overlay_changes( array $changes ): array|\WP_Error {
 function condition_changes( array $changes ): array|\WP_Error {
 	if ( array_keys( $changes ) !== array( 'conditions' ) || ! is_array( $changes['conditions'] )
 		|| strlen( wp_json_encode( $changes['conditions'] ) ) > 16000
-		|| ! method_exists( '\GeneratePress_AI_Conditions_Api', 'authorize_references' )
-		|| ! method_exists( '\GeneratePress_AI_Conditions_Api', 'validate_conditions' ) ) {
+		|| ! static_method( \GeneratePress_AI_Conditions_Api::class, 'authorize_references' )
+		|| ! static_method( \GeneratePress_AI_Conditions_Api::class, 'validate_conditions' )
+		|| ! static_method( \GenerateBlocks_Pro_Conditions::class, 'get_instance' ) ) {
 		return RestTools\error( 'condition_rules', 'Provide the supported GenerateBlocks condition structure.' );
 	}
 	$rules = $changes['conditions'];
@@ -395,8 +418,12 @@ function condition_changes( array $changes ): array|\WP_Error {
 			return RestTools\error( 'condition_rules', 'The vendor could not verify these condition rules.' );
 		}
 	}
-	$normalized = \GenerateBlocks_Pro_Conditions::get_instance()->sanitize_conditions( $rules );
-	return array( 'conditions' => $normalized );
+	$conditions = \GenerateBlocks_Pro_Conditions::get_instance();
+	if ( ! is_callable( array( $conditions, 'sanitize_conditions' ) ) ) {
+		return RestTools\error( 'condition_rules', 'The vendor could not verify these condition rules.' );
+	}
+	$normalized = $conditions->sanitize_conditions( $rules );
+	return is_array( $normalized ) ? array( 'conditions' => $normalized ) : RestTools\error( 'condition_rules', 'The vendor could not verify these condition rules.' );
 }
 
 function plan( string $operation, array $state, array $changes ): array|\WP_Error {
@@ -405,6 +432,9 @@ function plan( string $operation, array $state, array $changes ): array|\WP_Erro
 	$kind = $item['kind'];
 	$id   = $post->ID;
 	$type = get_post_type_object( $post->post_type );
+	if ( ! $type ) {
+		return RestTools\error( 'design_unavailable', 'The required design module is unavailable.', 503 );
+	}
 	if ( 'trash' === $post->post_status ) {
 		return RestTools\error( 'design_status', 'Restore this item from the WordPress Trash before editing it.', 409 );
 	}
@@ -574,7 +604,16 @@ function preview( $input, ?array $replaces = null ): array|\WP_Error {
 	) + $publication + $saved;
 }
 
-/** Compare the native metadata row under a write lock, including a not-yet-created rule group. */
+/**
+ * Compare and save a native metadata row under a lock, including a previously absent rule group.
+ *
+ * @param int    $id       Reviewed design ID.
+ * @param string $key      Native metadata key.
+ * @param array  $previous All values observed at review.
+ * @param array  $value    Approved replacement value.
+ * @return bool Whether read-back and commit both confirmed the reviewed change.
+ * @throws \DomainException When a native hook throws for a reason other than the guarded conflict.
+ */
 function write_reviewed_meta( int $id, string $key, array $previous, array $value ): bool {
 	global $wpdb;
 	if ( count( $previous ) > 1 ) {
@@ -756,7 +795,7 @@ function apply( $input ): array|\WP_Error {
 		return $saved;
 	}
 	$operation = $saved['operation'] ?? '';
-	if ( ! str_starts_with( $operation, 'design_' ) || ! in_array( substr( $operation, 7 ), OPERATIONS, true ) ) {
+	if ( ! isset( TYPES[ $saved['kind'] ] ) || ! str_starts_with( $operation, 'design_' ) || ! in_array( substr( $operation, 7 ), OPERATIONS, true ) ) {
 		return RestTools\error( 'token', 'Use a design change preview.', 409 );
 	}
 	$operation = substr( $operation, 7 );

@@ -60,10 +60,11 @@ const PROTECTED_COLUMNS = array(
 /**
  * Run native editorial writes with locks and read-back in one transaction.
  *
- * @param array    $ids Posts whose records and associated fields must be locked.
- * @param callable $operation Native writes and their verification.
+ * @param array         $ids Posts whose records and associated fields must be locked.
+ * @param callable      $operation Native writes and their verification.
+ * @param callable|null $on_commit Disarm any pending file rollback immediately on commit.
  */
-function atomic( array $ids, callable $operation ) {
+function atomic( array $ids, callable $operation, ?callable $on_commit = null ) {
 	global $wpdb;
 	$failure = Yoast\error( 'storage', 'WordPress could not protect the complete operation. Read the saved item before retrying.', 503 );
 	$tables  = array( $wpdb->posts, $wpdb->postmeta, $wpdb->options, $wpdb->term_relationships, $wpdb->term_taxonomy, $wpdb->comments, $wpdb->commentmeta );
@@ -96,9 +97,10 @@ function atomic( array $ids, callable $operation ) {
 		sort( $ids );
 		foreach ( $ids as $id ) {
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Lock the actual saved rows and gaps, then invalidate request caches.
-			$wpdb->get_var( $wpdb->prepare( 'SELECT ID FROM %i WHERE ID = %d FOR UPDATE', $wpdb->posts, $id ) );
-			if ( $wpdb->last_error || ! is_array( $wpdb->get_col( $wpdb->prepare( 'SELECT meta_id FROM %i WHERE post_id = %d FOR UPDATE', $wpdb->postmeta, $id ) ) ) || $wpdb->last_error
-				|| ! is_array( $wpdb->get_col( $wpdb->prepare( 'SELECT term_taxonomy_id FROM %i WHERE object_id = %d FOR UPDATE', $wpdb->term_relationships, $id ) ) ) || $wpdb->last_error ) {
+			$locked = $wpdb->get_var( $wpdb->prepare( 'SELECT ID FROM %i WHERE ID = %d FOR UPDATE', $wpdb->posts, $id ) );
+			if ( $wpdb->last_error || (int) $locked !== $id
+				|| ! RestTools\related_read_succeeded( $wpdb->get_col( $wpdb->prepare( 'SELECT meta_id FROM %i WHERE post_id = %d FOR UPDATE', $wpdb->postmeta, $id ) ) )
+				|| ! RestTools\related_read_succeeded( $wpdb->get_col( $wpdb->prepare( 'SELECT term_taxonomy_id FROM %i WHERE object_id = %d FOR UPDATE', $wpdb->term_relationships, $id ) ) ) ) {
 				return $failure;
 			}
 			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -110,6 +112,9 @@ function atomic( array $ids, callable $operation ) {
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Make the verified native writes durable.
 		$committed = false !== $wpdb->query( 'COMMIT' );
+		if ( $committed && null !== $on_commit ) {
+			$on_commit();
+		}
 		return $committed ? $result : $failure;
 	} catch ( \Throwable $exception ) {
 		return $exception instanceof \RuntimeException && str_starts_with( $exception->getMessage(), 'Attached files' )
@@ -178,7 +183,8 @@ function save_job( int $id, array $record ): bool {
 		'site'      => Connector\current_identity(),
 		'site_hash' => Connector\identity_fingerprint( Connector\current_identity() ),
 	);
-	return update_option( JOB . $id, $stored, false ) || get_option( JOB . $id ) === $stored;
+	update_option( JOB . $id, $stored, false );
+	return job( $id ) === $stored;
 }
 
 /**
@@ -213,7 +219,9 @@ function pair( int $id ) {
 	if ( is_wp_error( $draft ) ) {
 		return $draft;
 	}
-	if ( ! $record || ! $draft || $copy_id !== $record['copy_id'] || 'draft' !== $draft->post_status || $draft->post_password
+	if ( ! $draft || ( $record['copy_id'] ?? null ) !== $copy_id || 'draft' !== $draft->post_status || $draft->post_password
+		|| ! in_array( $record['state'] ?? null, array( 'draft', 'scheduled', 'paused' ), true )
+		|| ! is_array( $record['live_base'] ?? null ) || ! is_array( $record['draft_base'] ?? null )
 		|| $draft->post_type !== $original->post_type || (int) get_post_meta( $copy_id, MANAGED, true ) !== $id
 		|| (int) get_post_meta( $copy_id, '_dp_original', true ) !== $id || ! ( new Permissions_Helper() )->is_rewrite_and_republish_copy( $draft ) ) {
 		return Yoast\error( 'working_draft', 'Start a Connector rewrite to establish a linked draft and a baseline for comparison.' );
@@ -431,7 +439,7 @@ function change_allowed( string $key, $value, \WP_Post $original ): bool {
 function plan( array $pair, string $action, int $when ) {
 	list( $original, $draft, $record ) = $pair;
 	$publishing                        = in_array( $action, array( 'publish', 'schedule' ), true );
-	if ( $publishing && ! current_user_can( get_post_type_object( $original->post_type )->cap->publish_posts ) ) {
+	if ( $publishing && ! PostTools\can_publish_type( $original->post_type ) ) {
 		return Yoast\error( 'forbidden', 'The signed-in user cannot publish this post type.', 403 );
 	}
 	if ( 'discard' === $action && ! current_user_can( 'delete_post', $draft->ID ) ) {
@@ -626,8 +634,9 @@ function cancel_event( int $id, array $previous ): bool {
 	if ( ! in_array( $previous['state'], array( 'scheduled', 'paused' ), true ) || empty( $previous['review_hash'] ) ) {
 		return true;
 	}
-	$result = wp_clear_scheduled_hook( DUE, array( $id, $previous['review_hash'] ), true );
-	return ! is_wp_error( $result ) && false !== $result;
+	$args   = array( $id, $previous['review_hash'] );
+	$result = wp_clear_scheduled_hook( DUE, $args, true );
+	return is_int( $result ) && false === wp_next_scheduled( DUE, $args );
 }
 
 /**
@@ -749,7 +758,12 @@ function apply( $input ) {
 		return receipt( $id, $previous );
 	}
 	$saved = get_option( PREVIEW . $owner );
-	if ( ! is_array( $saved ) || $saved['owner'] !== $owner || $saved['original'] !== $id || ! hash_equals( $saved['token_hash'], $hash ) || ! RestTools\preview_site_matches( $saved ) || time() >= $saved['expires'] ) {
+	if ( ! is_array( $saved ) || ( $saved['owner'] ?? null ) !== $owner || ( $saved['original'] ?? null ) !== $id
+		|| ! is_string( $saved['token_hash'] ?? null ) || ! hash_equals( $saved['token_hash'], $hash ) || ! RestTools\preview_site_matches( $saved )
+		|| ! is_int( $saved['expires'] ?? null ) || time() >= $saved['expires'] || ! is_int( $saved['copy_id'] ?? null ) || $saved['copy_id'] < 1
+		|| ! in_array( $saved['action'] ?? null, array( 'schedule', 'cancel', 'discard', 'publish' ), true )
+		|| ! is_int( $saved['when'] ?? null ) || ( 'schedule' === $saved['action'] ? $saved['when'] < 1 : 0 !== $saved['when'] )
+		|| ! RestTools\valid_digest( $saved['signature'] ?? null ) || ! RestTools\valid_digest( $saved['job_revision'] ?? null ) ) {
 		return Yoast\error( 'expired', 'The preview is no longer available for this account.', 410 );
 	}
 	$result = atomic(
@@ -779,7 +793,7 @@ function apply( $input ) {
 			if ( is_wp_error( $plan ) ) {
 				return $plan;
 			}
-			if ( ! hash_equals( $saved['signature'], $plan['signature'] ) || ! hash_equals( $saved['job_revision'], fingerprint( $pair[2] ) ) ) {
+			if ( $saved['copy_id'] !== $pair[1]->ID || ! hash_equals( $saved['signature'], $plan['signature'] ) || ! hash_equals( $saved['job_revision'], fingerprint( $pair[2] ) ) ) {
 				return Yoast\error( 'stale', 'The draft, live page or publication settings changed after review.' );
 			}
 			if ( ! cancel_event( $id, $pair[2] ) ) {
@@ -798,7 +812,9 @@ function apply( $input ) {
 			);
 			switch ( $saved['action'] ) {
 				case 'schedule':
-					if ( $saved['when'] <= time() || true !== wp_schedule_single_event( $saved['when'], DUE, array( $id, $hash ), true ) ) {
+					$args = array( $id, $hash );
+					if ( $saved['when'] <= time() || true !== wp_schedule_single_event( $saved['when'], DUE, $args, true )
+						|| wp_next_scheduled( DUE, $args ) !== $saved['when'] ) {
 						return Yoast\error( 'schedule', 'WordPress could not schedule this rewrite at the approved time.', 503 );
 					}
 					$record['state'] = 'scheduled';
@@ -809,7 +825,7 @@ function apply( $input ) {
 				case 'discard':
 					$record['state'] = 'discarded';
 					return complete_job( $pair, $plan, $record, $saved );
-				default:
+				case 'publish':
 					$record['state'] = 'published';
 					return complete_job( $pair, $plan, $record, $saved );
 			}
@@ -854,42 +870,47 @@ function receipt( int $id, array $record ): array {
  */
 function scheduled( int $id, string $hash ): void {
 	$record = job( $id );
-	if ( ! $record || 'scheduled' !== $record['state'] || $record['review_hash'] !== $hash || $record['time_utc'] > time() ) {
+	if ( 'scheduled' !== ( $record['state'] ?? null ) || ( $record['review_hash'] ?? null ) !== $hash || ! RestTools\valid_digest( $hash )
+		|| ! is_int( $record['time_utc'] ?? null ) || $record['time_utc'] < 1 || $record['time_utc'] > time()
+		|| ! is_int( $record['owner'] ?? null ) || $record['owner'] < 1 || ! is_int( $record['copy_id'] ?? null ) || $record['copy_id'] < 1 ) {
 		return;
 	}
 	$actor = get_current_user_id();
-	wp_set_current_user( $record['owner'] );
 	try {
+		wp_set_current_user( $record['owner'] );
 		$result = atomic(
 			array( $id, $record['copy_id'] ),
-			static function () use ( $id, $hash ) {
+			static function () use ( $id, $record ) {
 				wp_cache_delete( JOB . $id, 'options' );
 				$current = job( $id );
-				if ( ! $current || 'scheduled' !== $current['state'] || $current['review_hash'] !== $hash ) {
+				if ( null === $current ) {
+					return Yoast\error( 'storage', 'WordPress could not verify the scheduled rewrite.', 503 );
+				}
+				// A replacement job belongs to its own event, even if the approval hash was retained.
+				if ( $current !== $record ) {
 					return true;
+				}
+				if ( get_current_user_id() !== $current['owner'] ) {
+					return Yoast\error( 'forbidden', 'The approving account is no longer available.', 403 );
 				}
 				$allowed = Yoast\authorize( array( 'site_url' => Connector\bound_site() ), array() );
 				$pair    = is_wp_error( $allowed ) ? $allowed : pair( $id );
 				$plan    = is_wp_error( $pair ) ? $pair : plan( $pair, 'schedule', $current['time_utc'] );
-				if ( is_wp_error( $plan ) || ! hash_equals( $current['signature'], $plan['signature'] ) ) {
+				if ( is_wp_error( $plan ) || ! RestTools\valid_digest( $current['signature'] ?? null ) || ! hash_equals( $current['signature'], $plan['signature'] ) ) {
 					$current['state']  = 'paused';
 					$current['reason'] = is_wp_error( $plan ) ? $plan->get_error_code() : 'review_changed';
-					return save_job( $id, $current );
+					return save_job( $id, $current ) ? true : Yoast\error( 'storage', 'WordPress could not store the paused rewrite.', 503 );
 				}
 				$current['state'] = 'published';
 				return complete_job( $pair, $plan, $current );
 			}
 		);
 		// The WordPress event may already have been consumed. Leave a visible paused job after a failure.
-		if ( is_wp_error( $result ) || false === $result ) {
-			wp_cache_delete( JOB . $id, 'options' );
-			$current = job( $id );
-			if ( $current && 'scheduled' === $current['state'] && $current['review_hash'] === $hash ) {
-				$paused           = $current;
-				$paused['state']  = 'paused';
-				$paused['reason'] = is_wp_error( $result ) ? $result->get_error_code() : 'publication_unverified';
-				RestTools\replace_saved_preview( JOB . $id, $current, $paused );
-			}
+		if ( is_wp_error( $result ) && RestTools\preview_site_matches( $record ) ) {
+			$paused           = $record;
+			$paused['state']  = 'paused';
+			$paused['reason'] = $result->get_error_code();
+			RestTools\replace_saved_preview( JOB . $id, $record, $paused );
 		}
 	} finally {
 		wp_set_current_user( $actor );

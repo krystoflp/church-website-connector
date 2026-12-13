@@ -11,7 +11,11 @@ namespace ChurchWebsiteConnector\AdapterSetup;
 
 use ChurchWebsiteConnector as Connector;
 
+use ChurchWebsiteConnector\AdminRequest;
+
 defined( 'ABSPATH' ) || exit;
+
+require_once __DIR__ . '/admin-request.php';
 
 const SLUG        = 'mcp-adapter';
 const PLUGIN_FILE = 'mcp-adapter/mcp-adapter.php';
@@ -152,17 +156,26 @@ function schedule(): void {
 }
 
 /** Require installation rights and a matching, enabled website. */
-function permission() {
+function permission(): true|\WP_Error {
 	if ( ! is_user_logged_in() || ! current_user_can( 'manage_options' ) || ! current_user_can( 'install_plugins' ) || ! current_user_can( 'activate_plugins' ) || ! wp_is_file_mod_allowed( 'plugins' ) || ! Connector\is_bound() ) {
 		return new \WP_Error( 'church_connector_adapter_forbidden', __( 'An administrator with plugin installation and activation permissions must set up the adapter on this website.', 'church-website-connector' ) );
 	}
 	return true;
 }
 
-/** An automatic attempt is allowed only during the original setup window. */
-function automatic_allowed(): bool {
+/** Return the pending attempt that may be claimed during the original setup window. */
+function pending_attempt(): ?array {
 	$state = get_option( STATE, array() );
-	return is_array( $state ) && 'pending' === ( $state['status'] ?? '' ) && ( $state['site'] ?? null ) === Connector\current_identity() && ( $state['expires'] ?? 0 ) >= time();
+	if ( ! is_array( $state ) || 'pending' !== ( $state['status'] ?? null ) || ( $state['site'] ?? null ) !== Connector\current_identity()
+		|| ! is_int( $state['expires'] ?? null ) || $state['expires'] < time() ) {
+		return null;
+	}
+	return $state;
+}
+
+/** Check eligibility for display without consuming the attempt. */
+function automatic_allowed(): bool {
+	return null !== pending_attempt();
 }
 
 /** Accept only the exact official package matching repository metadata. */
@@ -188,17 +201,20 @@ function finish( string $outcome, string $message ): array {
 	return $result;
 }
 
-/** Install or activate only the preferred adapter, using WordPress core APIs. */
+/**
+ * Install or activate the preferred adapter through WordPress after claiming the setup lock.
+ *
+ * @param bool $automatic Require the original pending attempt for an automatic submission.
+ * @return array|\WP_Error Setup outcome or the reason the request could not proceed.
+ */
 function run( bool $automatic = false ) {
 	$allowed = permission();
 	if ( is_wp_error( $allowed ) ) {
 		return $allowed;
 	}
-	if ( $automatic && ! automatic_allowed() ) {
-		return new \WP_Error( 'church_connector_adapter_not_pending', __( 'Automatic adapter setup is no longer pending. Use the setup button to retry explicitly.', 'church-website-connector' ) );
-	}
 	$previous = get_option( LOCK, false );
-	if ( is_array( $previous ) && ( $previous['expires'] ?? PHP_INT_MAX ) < time() ) {
+	if ( is_array( $previous ) && is_int( $previous['expires'] ?? null ) && $previous['expires'] < time()
+		&& is_string( $previous['token'] ?? null ) && '' !== $previous['token'] ) {
 		Connector\RestTools\conditional_delete( LOCK, $previous );
 	}
 	$holder = array(
@@ -209,7 +225,13 @@ function run( bool $automatic = false ) {
 		return new \WP_Error( 'church_connector_adapter_busy', __( 'Adapter setup is already running. Please wait before trying again.', 'church-website-connector' ) );
 	}
 	try {
-		// Consume the automatic attempt before downloading or activating anything.
+		if ( $automatic ) {
+			// A cached pending option can outlive another worker's setup. Claim only the matching stored row.
+			$pending = pending_attempt();
+			if ( null === $pending || ! Connector\RestTools\conditional_delete( STATE, $pending ) ) {
+				return new \WP_Error( 'church_connector_adapter_not_pending', __( 'Automatic adapter setup is no longer pending. Use the setup button to retry explicitly.', 'church-website-connector' ) );
+			}
+		}
 		$started = finish( 'running', __( 'Setting up MCP Adapter.', 'church-website-connector' ) );
 		if ( get_option( STATE ) !== $started ) {
 			return new \WP_Error( 'church_connector_adapter_storage', __( 'The setup state could not be saved. No installation was attempted.', 'church-website-connector' ) );
@@ -280,8 +302,11 @@ function run( bool $automatic = false ) {
 
 /** Handle the nonce-protected request from the initial setup screen. */
 function ajax(): void {
-	if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+	if ( ! AdminRequest\is_post() ) {
 		wp_send_json_error( array( 'message' => __( 'Use a POST request for adapter setup.', 'church-website-connector' ) ), 405 );
+	}
+	if ( ! is_string( $_POST['nonce'] ?? null ) ) {
+		wp_send_json_error( array( 'message' => __( 'Reload the page and try again.', 'church-website-connector' ) ), 403 );
 	}
 	check_ajax_referer( ACTION, 'nonce' );
 	$automatic = isset( $_POST['automatic'] ) && '1' === $_POST['automatic'];
@@ -295,8 +320,15 @@ function ajax(): void {
 /** Initial activation confirmation is also an administrator setup screen. */
 function activation_screen(): bool {
 	global $pagenow;
-	return 'plugins.php' === $pagenow && ( isset( $_GET['activate'] ) || isset( $_GET['activate-multi'] ) )
-		&& automatic_allowed() && ! is_wp_error( permission() );
+	if ( 'plugins.php' !== $pagenow ) {
+		return false;
+	}
+	foreach ( array( 'activate', 'activate-multi' ) as $flag ) {
+		if ( is_string( $_GET[ $flag ] ?? null ) && hash_equals( 'true', wp_unslash( $_GET[ $flag ] ) ) ) {
+			return automatic_allowed() && ! is_wp_error( permission() );
+		}
+	}
+	return false;
 }
 
 /** Automatic requests remain limited to the existing administrator setup screens. */

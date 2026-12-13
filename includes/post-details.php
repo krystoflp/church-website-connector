@@ -113,7 +113,7 @@ function get_blocks( $input ): array|\WP_Error {
 		return $blocks;
 	}
 	$sources = $input['source_blocks'] ?? array();
-	if ( ! is_array( $sources ) || count( $sources ) > 20 || array_filter( $sources, static fn( $n ) => ! is_int( $n ) || ! isset( $blocks[ $n ] ) ) ) {
+	if ( ! is_array( $sources ) || count( $sources ) > 20 || array_any( $sources, static fn( mixed $n ): bool => ! is_int( $n ) || ! isset( $blocks[ $n ] ) ) ) {
 		return RestTools\error( 'draft_selection', 'Choose up to 20 listed block numbers to read their saved source.' );
 	}
 	$settings = $sources ? BlockFields\editor_settings( $state['post'] ) : array();
@@ -166,8 +166,12 @@ function plain_text( mixed $value, int $limit ): bool {
 }
 
 function http_url( mixed $url ): bool {
-	return is_string( $url ) && strlen( $url ) <= 2048 && wp_parse_url( $url, PHP_URL_HOST )
-		&& in_array( wp_parse_url( $url, PHP_URL_SCHEME ), array( 'https', 'http' ), true ) && sanitize_url( $url ) === $url && ! contains_shortcode( $url );
+	if ( ! is_string( $url ) || strlen( $url ) > 2048 ) {
+		return false;
+	}
+	$parts = wp_parse_url( $url );
+	return ! empty( $parts['host'] ) && in_array( $parts['scheme'] ?? null, array( 'https', 'http' ), true )
+		&& sanitize_url( $url ) === $url && ! contains_shortcode( $url ) && RestTools\browser_url( $url, $parts );
 }
 
 /** Resolve the full-size poster and the responsive files WordPress offers to visitors. */
@@ -277,9 +281,13 @@ function saved_poster( string $source, array $attrs ): ?array {
 		|| array_diff( array_keys( $attrs ), array( 'id', 'sizeSlug', 'linkDestination' ) ) ) {
 		return null;
 	}
-	$block = parse_blocks( $source )[0];
-	$html  = new \WP_HTML_Tag_Processor( $block['innerHTML'] );
-	if ( $block['innerBlocks'] || 'FIGURE' !== PostFiles\file_token( $html ) || ! PostFiles\file_attributes( $html, array( 'class' ) )
+	$blocks = parse_blocks( $source );
+	$block  = array_first( $blocks );
+	if ( 1 !== count( $blocks ) || 'core/image' !== ( $block['blockName'] ?? null ) || $block['innerBlocks'] ) {
+		return null;
+	}
+	$html = new \WP_HTML_Tag_Processor( $block['innerHTML'] );
+	if ( 'FIGURE' !== PostFiles\file_token( $html ) || ! PostFiles\file_attributes( $html, array( 'class' ) )
 		|| ! PostFiles\file_classes( $html, 'wp-block-image size-full' ) || 'A' !== PostFiles\file_token( $html )
 		|| ! PostFiles\file_attributes( $html, array( 'href' ) ) ) {
 		return null;

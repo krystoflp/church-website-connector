@@ -30,6 +30,30 @@ function stored_attributes( \WP_Post $item ): array {
 	);
 }
 
+/**
+ * Read the public fields supplied by WordPress and its menu item filters.
+ *
+ * @param mixed $item Filtered result from wp_setup_nav_menu_item().
+ * @param int   $id   Expected saved menu item.
+ */
+function review_item( mixed $item, int $id ): ?array {
+	if ( ! is_object( $item ) || ( $item->ID ?? null ) !== $id
+		|| ! isset( $item->title, $item->url, $item->menu_item_parent, $item->menu_order, $item->type, $item->object, $item->object_id ) ) {
+		return null;
+	}
+	return array(
+		'id'        => $id,
+		'label'     => $item->title,
+		'url'       => $item->url,
+		'parent_id' => (int) $item->menu_item_parent,
+		'position'  => $item->menu_order,
+		'type'      => $item->type,
+		'object'    => $item->object,
+		'object_id' => (int) $item->object_id,
+		'valid'     => empty( $item->_invalid ),
+	);
+}
+
 function snapshot( int $id ): array|\WP_Error {
 	$menu = wp_get_nav_menu_object( $id );
 	if ( ! $menu || $id !== $menu->term_id ) {
@@ -61,19 +85,13 @@ function snapshot( int $id ): array|\WP_Error {
 	$rows  = array();
 	$guard = array();
 	foreach ( $items as $item ) {
-		$guard[]           = array( stored_attributes( $item ), $item->post_parent, $item->ping_status, $item->post_modified_gmt );
-		$item              = wp_setup_nav_menu_item( $item );
-		$rows[ $item->ID ] = array(
-			'id'        => $item->ID,
-			'label'     => $item->title,
-			'url'       => $item->url,
-			'parent_id' => (int) $item->menu_item_parent,
-			'position'  => $item->menu_order,
-			'type'      => $item->type,
-			'object'    => $item->object,
-			'object_id' => (int) $item->object_id,
-			'valid'     => empty( $item->_invalid ),
-		);
+		$guard[] = array( stored_attributes( $item ), $item->post_parent, $item->ping_status, $item->post_modified_gmt );
+		$item_id = $item->ID;
+		$row     = review_item( wp_setup_nav_menu_item( $item ), $item_id );
+		if ( null === $row || isset( $rows[ $item_id ] ) ) {
+			return RestTools\error( 'menu_item', 'WordPress could not verify a menu item. Inspect the menu before retrying.', 409 );
+		}
+		$rows[ $item_id ] = $row;
 	}
 	$locations = array_keys( array_map( 'intval', get_nav_menu_locations() ), $id, true );
 	$review    = array(
@@ -106,7 +124,8 @@ function destination( array $target ): array|\WP_Error {
 		$url   = sanitize_url( $target['url'], array( 'http', 'https' ) );
 		$parts = wp_parse_url( $url );
 		if ( $url === $target['url'] && ! empty( $parts['host'] ) && in_array( $parts['scheme'] ?? null, array( 'http', 'https' ), true )
-			&& ! isset( $parts['user'] ) && ! isset( $parts['pass'] ) && ! preg_match( '/[[:space:]\\\\]/', $url ) ) {
+			&& ! isset( $parts['user'] ) && ! isset( $parts['pass'] ) && ! preg_match( '/[[:space:]\\\\]/', $url )
+			&& RestTools\browser_url( $url, $parts ) ) {
 			return array(
 				'type'      => 'custom',
 				'object'    => 'custom',
@@ -273,7 +292,7 @@ function apply( $input ): array|\WP_Error {
 	if ( is_wp_error( $saved ) ) {
 		return $saved;
 	}
-	if ( 'edit_menu' !== ( $saved['operation'] ?? null ) ) {
+	if ( 'edit_menu' !== ( $saved['operation'] ?? null ) || 'menu' !== $saved['kind'] ) {
 		return RestTools\error( 'token', 'Use a preview from the menu editor.', 409 );
 	}
 	$lock = RestTools\lock_item( 'menu', $saved['id'] );
@@ -389,7 +408,7 @@ function commit( array $menu, int $item_id, array $plan ): array|\WP_Error {
 		}
 		foreach ( $keep as $field => $value ) {
 			if ( 'menu-item-classes' === $field ) {
-				if ( ! is_array( $value ) || array_filter( $value, 'is_string' ) !== $value ) {
+				if ( ! is_array( $value ) || ! array_all( $value, static fn( mixed $name ): bool => is_string( $name ) ) ) {
 					continue;
 				}
 				$value = implode( ' ', $value );
@@ -430,19 +449,19 @@ function commit( array $menu, int $item_id, array $plan ): array|\WP_Error {
 	add_filter( 'update_post_metadata', $preserve_meta, PHP_INT_MAX, 3 );
 	add_filter( 'wp_insert_post_data', $preserve, PHP_INT_MAX, 2 );
 	try {
-		$result = rest_do_request( $request );
+		$result = RestTools\checked_response( rest_do_request( $request ) );
 	} finally {
 		remove_filter( 'rest_pre_insert_nav_menu_item', $verify, PHP_INT_MAX );
 		remove_filter( 'update_post_metadata', $preserve_meta, PHP_INT_MAX );
 		remove_filter( 'wp_insert_post_data', $preserve, PHP_INT_MAX );
 	}
-	if ( is_wp_error( $result ) || $result->get_status() >= 400 || empty( $result->get_data()['id'] ) ) {
+	if ( is_wp_error( $result ) || $result->get_status() >= 400 || ! is_array( $result->get_data() ) || empty( $result->get_data()['id'] ) ) {
 		return $error;
 	}
 	$saved_id   = (int) $result->get_data()['id'];
 	$moves      = array();
 	$saved_item = get_post( $saved_id );
-	if ( $item && ( ! $saved_item || array_intersect_key( stored_attributes( $saved_item ), $keep ) !== $keep ) ) {
+	if ( ! $saved_item || ( $item && array_intersect_key( stored_attributes( $saved_item ), $keep ) !== $keep ) ) {
 		return partially_saved( $menu['id'], $saved_id, false, $moves );
 	}
 	foreach ( $columns as $key => $value ) {

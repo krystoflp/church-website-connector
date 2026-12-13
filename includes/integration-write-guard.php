@@ -1,17 +1,30 @@
 <?php
-/** Keep native SEO and snippet saves tied to the storage values that were reviewed. */
+/**
+ * Keep native SEO and snippet saves tied to the storage values that were reviewed.
+ *
+ * @package ChurchWebsiteConnector
+ */
+
 declare(strict_types=1);
+
 namespace ChurchWebsiteConnector\Integrations\WriteGuard;
 
 use ChurchWebsiteConnector\Integrations as I;
+
 defined( 'ABSPATH' ) || exit;
 
 function option_name( array $target ): string {
 	return 'seo-framework' === $target['provider'] ? THE_SEO_FRAMEWORK_SITE_OPTIONS : 'rank-math-options-' . $target['section'];
 }
 
-/** Read physical rows independently of vendor and WordPress request caches. */
-function storage( array $target, bool $lock = false ) {
+/**
+ * Read the physical rows independently of vendor and WordPress caches.
+ *
+ * @param array $target Validated provider, item kind and native identifiers.
+ * @param bool  $lock   Take a row or range lock within the caller’s transaction.
+ * @return array|\WP_Error Table and values grouped by key, including duplicates, or a storage refusal.
+ */
+function storage( array $target, bool $lock = false ): array|\WP_Error {
 	global $wpdb;
 	if ( 'snippet' === $target['kind'] ) {
 		$table = \Code_Snippets\code_snippets()->db->get_table_name( false );
@@ -44,7 +57,12 @@ function storage( array $target, bool $lock = false ) {
 	);
 }
 
-/** Identify the vendor's own write. A save initiated by a nested WordPress callback is independent. */
+/**
+ * Recognise only the provider’s own database write. Stop at an intervening WordPress hook.
+ *
+ * @param array $target Reviewed provider operation and record identity.
+ * @return string|null Storage key to compare, or null for an independent operation.
+ */
 function native_write_key( array $target ): ?string {
 	global $wpdb;
 	$in_query = false;
@@ -91,6 +109,15 @@ function native_write_key( array $target ): ?string {
 	return null;
 }
 
+/**
+ * Protect the approved vendor write while preserving independent changes by native hooks.
+ *
+ * @param array    $target    Validated integration target.
+ * @param array    $item      Native state and physical storage snapshot from the review.
+ * @param string   $operation Approved provider operation.
+ * @param callable $write     Provider callback that runs under the write guard.
+ * @return mixed Callback result or a WordPress error on contention or failed verification.
+ */
 function run( array $target, array $item, string $operation, callable $write ) {
 	global $wpdb;
 	$baseline = $item['write_storage'];

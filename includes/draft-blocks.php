@@ -69,12 +69,7 @@ function validate_replacement( string $before, string $after, $allowed ): true|\
 
 function attribute_allowed( mixed $value ): bool {
 	if ( is_array( $value ) ) {
-		foreach ( $value as $item ) {
-			if ( ! attribute_allowed( $item ) ) {
-				return false;
-			}
-		}
-		return true;
+		return array_all( $value, attribute_allowed( ... ) );
 	}
 	return ! is_string( $value ) || ( ! PostDetails\contains_shortcode( $value ) && wp_kses_post( $value ) === wp_kses_normalize_entities( $value ) );
 }

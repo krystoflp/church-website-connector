@@ -31,7 +31,9 @@ function safety_reactivate() {
 		throw new RuntimeException( 'WordPress could not reactivate the fixture plugin' );
 	}
 }
-function safety_submit( $choices, $confirmation = '', $review = '' ) {
+function safety_submit( $choices, $confirmation = '', $review = '', $method = 'POST' ) {
+	$previous_method = $_SERVER['REQUEST_METHOD'] ?? null;
+	$_SERVER['REQUEST_METHOD'] = $method;
 	$review = $review ?: C\settings_review_action( get_option( C\SETTINGS, null ), C\current_identity() );
 	$_POST = array( '_wpnonce' => wp_create_nonce( $confirmation ?: $review ), 'church_connector_review' => $review );
 	if ( $confirmation ) { $_POST['confirm_saved'] = '1'; $_POST['church_connector_rebind_nonce'] = wp_create_nonce( $confirmation ); }
@@ -41,7 +43,11 @@ function safety_submit( $choices, $confirmation = '', $review = '' ) {
 		}
 	}
 	$_REQUEST = $_POST;
-	$redirect = static function () { throw new RuntimeException( 'success redirect' ); };
+	$GLOBALS['safety_redirect'] = '';
+	$redirect = static function ( $url ) {
+		$GLOBALS['safety_redirect'] = $url;
+		throw new RuntimeException( 'success redirect' );
+	};
 	$die = static function () {
 		return static function ( $message, $title, $args ) { throw new RuntimeException( $message, $args['response'] ); };
 	};
@@ -52,6 +58,7 @@ function safety_submit( $choices, $confirmation = '', $review = '' ) {
 	} catch ( RuntimeException $result ) {
 		return $result;
 	} finally {
+		if ( null === $previous_method ) { unset( $_SERVER['REQUEST_METHOD'] ); } else { $_SERVER['REQUEST_METHOD'] = $previous_method; }
 		remove_filter( 'wp_redirect', $redirect );
 		remove_filter( 'wp_die_handler', $die );
 		$_POST = array();
@@ -61,6 +68,13 @@ function safety_submit( $choices, $confirmation = '', $review = '' ) {
 }
 
 $original = C\settings();
+safety_check( 405 === safety_submit( array(), '', '', 'GET' )->getCode() && C\settings() === $original, 'A valid settings nonce cannot authorise a GET' );
+$padded_review = ' ' . C\settings_review_action( get_option( C\SETTINGS, null ), C\current_identity() );
+safety_check( 403 === safety_submit( array(), '', $padded_review )->getCode() && C\settings() === $original, 'Normalisation cannot turn a malformed review identifier into the expected action' );
+foreach ( array( array( 409, 409 ), array( 500, 500 ), array( '500', 400 ), array( -1, 400 ), array( 302, 400 ), array( 600, 400 ), array( array(), 400 ) ) as [ $status, $expected ] ) {
+	$error = new WP_Error( 'fixture', 'Status test', array( 'status' => $status ) );
+	safety_check( $expected === C\AdminRequest\error_status( $error ), 'Only native HTTP error integers reach administrator responses' );
+}
 $original_timezone = get_option( 'timezone_string' );
 $original_offset = get_option( 'gmt_offset' );
 $previous_grants = get_option( C\UsedCss\GRANTEE );
@@ -150,7 +164,29 @@ C\configure( $saved );
 
 $old_review = C\settings_review_action( $saved, C\current_identity() );
 safety_check( 'success redirect' === safety_submit( $requested )->getMessage() && C\feature_enabled( 'rest_tools' ), 'The first administrator’s reviewed form saves' );
+parse_str( wp_parse_url( $GLOBALS['safety_redirect'], PHP_URL_QUERY ), $redirect_args );
+$receipt = $redirect_args['saved'] ?? '';
+safety_check( wp_is_uuid( $receipt, 4 ), 'Save redirects with a fresh receipt' );
+$has_notice = static function ( array $args ): bool {
+	$previous = $_GET;
+	$_GET = $args;
+	ob_start();
+	try {
+		C\admin_page();
+		return str_contains( ob_get_contents(), 'Website settings saved.' );
+	} finally {
+		ob_end_clean();
+		$_GET = $previous;
+	}
+};
+safety_check( ! $has_notice( [] ) && ! $has_notice( [ 'saved' => '1' ] ) && ! $has_notice( [ 'saved' => [ $receipt ] ] ), 'Unrelated visits and invalid receipts cannot claim success' );
+$other_admin = wp_insert_user( [ 'user_login' => 'settings-receipt-reviewer', 'user_pass' => wp_generate_password(), 'role' => 'administrator' ] );
+wp_set_current_user( $other_admin );
+safety_check( ! $has_notice( $redirect_args ), 'Another administrator cannot see or consume the receipt' );
+wp_set_current_user( 1 );
+safety_check( $has_notice( $redirect_args ) && ! $has_notice( $redirect_args ), 'Only the first visit from the saving account confirms the save' );
 safety_check( 409 === safety_submit( $saved, '', $old_review )->getCode() && C\feature_enabled( 'rest_tools' ), 'An older settings tab cannot overwrite a newer save' );
+safety_check( '' === $GLOBALS['safety_redirect'] && false === get_transient( 'church_connector_settings_result_1' ), 'A failed save creates no success receipt' );
 C\configure( $saved );
 $race = static function ( $option, $old ) {
 	if ( C\SETTINGS === $option ) {
@@ -176,6 +212,40 @@ $old_user->add_cap( C\UsedCss\CAP );
 update_option( C\UsedCss\GRANTEE, array( $old_user_id ) );
 $copy = static fn() => 'https://copied.example';
 $path = static fn() => 'https://connector.example/wordpress';
+// Start with warm options. A changed address must still pause a reviewed pair.
+$parish = static fn() => 'https://connector.example/parish';
+$install = static fn() => 'https://connector.example/parish/wp';
+$pair = $parish() . "\0" . $install();
+$reviewed = array_replace( $saved, array(
+	'home' => $parish(), 'wordpress' => $install(), 'codex' => true,
+	'binding_hash' => hash( 'sha256', $pair ), 'reviewed_addresses' => base64_encode( $pair ),
+) );
+$read_reviewed = static fn() => $reviewed;
+add_filter( 'option_home', $parish );
+add_filter( 'option_siteurl', $install );
+add_filter( 'option_' . C\SETTINGS, $read_reviewed );
+try {
+	safety_check( C\is_bound() && C\feature_enabled( 'codex' ) && C\reviewed_identity( $reviewed ) === C\current_identity(), 'Public and WordPress directories bind separately' );
+	$urls = C\connection_details();
+	safety_check( rest_url( 'generatepress-ai/mcp' ) === $urls['generatepress_mcp'] && rest_url( 'generatepress-ai/oauth/metadata/authorization-server' ) === $urls['generatepress_oauth_metadata'] && rest_url( 'mcp/mcp-oauth-server' ) === $urls['wp_rocket_mcp'], 'WordPress selects all three subdirectory REST URLs' );
+	foreach ( array( 'home' => $parish(), 'siteurl' => $install() ) as $field => $url ) {
+		foreach ( array( str_replace( '/parish', '/%70arish', $url ), str_replace( '.example/', '.example:443/', $url ), $url . '/other' ) as $replacement ) {
+			$change = static fn() => $replacement;
+			add_filter( 'option_' . $field, $change, 20 );
+			try {
+				safety_check( ! C\is_bound() && ! C\Compatibility\trust_official_codex( array() ) && C\settings() === $reviewed, 'A changed directory or port cannot reuse reviewed trust' );
+			} finally {
+				remove_filter( 'option_' . $field, $change, 20 );
+			}
+		}
+	}
+	safety_check( C\is_bound(), 'Restoring the reviewed pair restores its original binding' );
+} finally {
+	remove_filter( 'option_' . C\SETTINGS, $read_reviewed );
+	remove_filter( 'option_home', $parish );
+	remove_filter( 'option_siteurl', $install );
+}
+safety_check( C\settings() === $saved && C\is_bound(), 'No changes to the underlying reviewed settings' );
 $before_path_change = C\settings_review_action( $saved, C\current_identity() );
 add_filter( 'option_siteurl', $path );
 safety_check( 409 === safety_submit( $saved, '', $before_path_change )->getCode() && ! C\is_bound() && C\settings() === $saved, 'An ordinary form opened before a path change cannot authorise an unseen installation address' );
@@ -225,6 +295,7 @@ ob_start();
 C\admin_page();
 $rewritten_screen = ob_get_clean();
 safety_check( ! C\is_bound() && str_contains( $rewritten_screen, $saved['home'] ) && str_contains( $rewritten_screen, C\current_identity()['home'] ), 'A migration rewriting both plaintext addresses remains paused and shows the original reviewed addresses' );
+safety_check( $rewritten === C\settings() && C\reviewed_identity( $rewritten ) === C\reviewed_identity( $saved ) && array( $old_user_id ) === get_option( C\UsedCss\GRANTEE ) && ! C\Compatibility\trust_official_codex( array() ), 'Copy reactivation cannot rewrite the original review, change grants or add trust' );
 update_option( C\SETTINGS, $saved );
 $action = C\rebind_action( $saved, C\current_identity() );
 safety_check( $action && str_contains( $screen, 'Confirm this address and keep my settings' ) && str_contains( $screen, esc_html( $saved['wordpress'] ) ) && str_contains( $screen, esc_html( C\current_identity()['wordpress'] ) ), 'The copied installation shows its old and current addresses together with one confirmation' );

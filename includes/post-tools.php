@@ -27,6 +27,17 @@ function permission( $input = null ): true|\WP_Error {
 }
 
 /**
+ * Resolve publication rights afresh because a plugin can unregister its type after review.
+ *
+ * @param string $post_type Native post type name.
+ * @return bool Whether the current user can publish this registered type.
+ */
+function can_publish_type( string $post_type ): bool {
+	$type = get_post_type_object( $post_type );
+	return $type && current_user_can( $type->cap->publish_posts );
+}
+
+/**
  * Read the native edit view and guard the complete relevant stored post state.
  *
  * @param int    $id                  Post or page ID.
@@ -248,8 +259,7 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 	if ( 'publish' !== $operation ) {
 		return RestTools\error( 'post_operation', 'This post operation is outside the fixed allowlist.' );
 	}
-	$type = get_post_type_object( 'post' );
-	if ( ! $type || ! current_user_can( $type->cap->publish_posts ) ) {
+	if ( ! can_publish_type( 'post' ) ) {
 		return RestTools\error( 'post_publish_permission', 'Your WordPress account cannot publish posts.', 403 );
 	}
 	if ( '' !== $post->post_password ) {
@@ -259,7 +269,7 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 	if ( is_wp_error( $date ) || $date['gmt'] !== $post->post_date_gmt || $date['timestamp'] > time() ) {
 		return RestTools\error( 'post_publish_date', 'Save an explicit current or past publication date on the draft before publishing. Use the separate scheduling workflow for future publication.', 409 );
 	}
-	$review = review_files( $state );
+	$review = review_files( $state, $post, array( 'post_status' => 'publish' ) );
 	if ( is_wp_error( $review ) ) {
 		return $review;
 	}
@@ -276,19 +286,76 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 	);
 }
 
-function review_files( array $state ): array|\WP_Error {
+/**
+ * Project only the public destination. A scheduled event runs outside this approval and cannot recheck a directory.
+ *
+ * @param \WP_Post $destination Post which will display this content.
+ * @param array    $expected    Reviewed native fields for this save.
+ */
+function document_base( \WP_Post $destination, array $expected ): ?string {
+	$post = clone $destination;
+	foreach ( $expected as $field => $value ) {
+		$post->$field = $value;
+	}
+	if ( 'publish' !== $post->post_status ) {
+		return null;
+	}
+	$project = 'draft' === $destination->post_status;
+	if ( $project && ! isset( $expected['post_name'] ) ) {
+		$slug            = $post->post_name ? $post->post_name : sanitize_title( $post->post_title );
+		$post->post_name = wp_unique_post_slug( $slug, $post->ID, 'publish', $post->post_type, $post->post_parent );
+	}
+	$url = (string) get_permalink( $post );
+	if ( ! str_starts_with( $url, Connector\bound_site() . '/' ) || str_contains( $url, '#' )
+		|| preg_match( '~%(?:2f|5c|25)|%(?![a-f0-9]{2})~i', $url ) || \Uri\WhatWg\Url::parse( $url )?->toAsciiString() !== $url ) {
+		return null;
+	}
+	$id = url_to_postid( $url );
+	if ( str_contains( $url, '?' ) ) {
+		$plain = home_url( '/' ) . ( 'page' === $post->post_type ? '?page_id=' : '?p=' ) . $post->ID;
+		return $url === $plain && $post->ID === $id ? $url : null;
+	}
+	if ( ! $project || $id ) {
+		return $post->ID === $id ? $url : null;
+	}
+	if ( 'page' === $post->post_type ) {
+		return RestTools\public_page_ancestry( $post, $post ) && RestTools\projected_page_route( $url, get_page_uri( $post ), $post->ID ) ? $url : null;
+	}
+	// A new draft has no published route yet. Require a matching native post rewrite.
+	global $wp_rewrite;
+	$path = trim( substr( $url, strlen( Connector\bound_site() ) ), '/' );
+	foreach ( $wp_rewrite->wp_rewrite_rules() as $rule => $replacement ) {
+		if ( preg_match( '#^' . $rule . '#', $path, $matches ) ) {
+			parse_str( \WP_MatchesMapRegex::apply( (string) wp_parse_url( $replacement, PHP_URL_QUERY ), $matches ), $vars );
+			if ( $wp_rewrite->use_verbose_page_rules && isset( $vars['pagename'] ) && ! get_page_by_path( $vars['pagename'] ) ) {
+				continue;
+			}
+			return ( ( $vars['p'] ?? '' ) === (string) $post->ID || ( '' !== $post->post_name && ( $vars['name'] ?? '' ) === rawurldecode( $post->post_name ) ) ) ? $url : null;
+		}
+	}
+	return null;
+}
+
+function review_files( array $state, \WP_Post $destination, array $expected = array() ): array|\WP_Error {
 	$review = $state['review'];
 	if ( is_wp_error( $state['patterns'] ?? null ) ) {
 		return $state['patterns'];
 	}
+	// Keep existing approval hashes for documents whose targets are independent of the page directory.
+	$base     = static function () use ( &$review, $destination, $expected ): ?string {
+		if ( ! array_key_exists( 'document_base', $review ) ) {
+			$review['document_base'] = document_base( $destination, $expected );
+		}
+		return $review['document_base'];
+	};
 	$media    = array();
-	$verified = verify_blocks( $review['file_blocks'], $state['ranges'], $media );
+	$verified = verify_blocks( $review['file_blocks'], $state['ranges'], $media, $base );
 	if ( is_wp_error( $verified ) ) {
 		return $verified;
 	}
 	$review['file_blocks'] = $verified;
 	foreach ( $review['synced_patterns'] ?? array() as $index => $pattern ) {
-		$verified = verify_blocks( $pattern['file_blocks'], $state['patterns'][ $pattern['id'] ]['ranges'], $media );
+		$verified = verify_blocks( $pattern['file_blocks'], $state['patterns'][ $pattern['id'] ]['ranges'], $media, $base );
 		if ( is_wp_error( $verified ) ) {
 			$message = 'A File block in a synced pattern needs review in the WordPress pattern editor before publication.';
 			$private = RestTools\review_response( $verified );
@@ -303,10 +370,13 @@ function review_files( array $state ): array|\WP_Error {
 	return $review;
 }
 
-function verify_blocks( array $blocks, array $ranges, array &$media ): array|\WP_Error {
+function verify_blocks( array $blocks, array $ranges, array &$media, callable $base ): array|\WP_Error {
 	foreach ( $blocks as $index => $file ) {
 		$id = $file['attachment_id'];
 		if ( ! $id ) {
+			if ( PostFiles\needs_directory( $ranges[ $index ] ) ) {
+				return RestTools\error( 'file_reference', 'Review the relative File block link in WordPress. It has no identifiable Media Library attachment.', 409 );
+			}
 			continue;
 		}
 		if ( ! array_key_exists( $id, $media ) ) {
@@ -318,19 +388,26 @@ function verify_blocks( array $blocks, array $ranges, array &$media ): array|\WP
 			}
 			$media[ $id ] = 'application/pdf' === $attachment->post_mime_type ? PostFiles\attachment( $id ) : null;
 		}
-		$pdf = $media[ $id ];
-		if ( null === $pdf ) {
+		$is_pdf = null !== $media[ $id ];
+		if ( ! $is_pdf && ! PostFiles\needs_directory( $ranges[ $index ] ) ) {
 			continue;
 		}
-		if ( is_wp_error( $pdf ) ) {
-			return $pdf;
+		$document = $is_pdf ? $media[ $id ] : ( $media[ 'document_' . $id ] ??= PostFiles\attachment( $id, false ) );
+		if ( is_wp_error( $document ) ) {
+			return $document;
 		}
-		$targets = PostFiles\publication_targets( $ranges[ $index ], $file['file_block'], $pdf['url'] );
+		$targets = PostFiles\publication_targets( $ranges[ $index ], $file['file_block'], $document['url'], $base );
 		if ( is_wp_error( $targets ) ) {
+			if ( PostFiles\needs_directory( $ranges[ $index ] ) && null === $base() ) {
+				return RestTools\error( 'document_base', 'A relative document needs a verified public permalink. For scheduled publication or an uncertain route, use the absolute or site-root Media Library link.', 409 );
+			}
+			if ( ! $is_pdf ) {
+				return RestTools\error( 'document_target', 'Review the relative File block in WordPress. Its destinations must match the Media Library document.', 409 );
+			}
 			return $targets;
 		}
-		$blocks[ $index ]                      = array_replace( $file, $targets );
-		$blocks[ $index ]['media_library_pdf'] = $pdf;
+		$blocks[ $index ] = array_replace( $file, $targets );
+		$blocks[ $index ][ $is_pdf ? 'media_library_pdf' : 'media_library_document' ] = $document;
 	}
 	return $blocks;
 }
@@ -629,7 +706,8 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 		return $saved;
 	}
 	$operation = $saved['operation'] ?? '';
-	if ( ! in_array( $operation, $operations, true ) ) {
+	if ( ! in_array( $operation, $operations, true ) || ! in_array( $saved['kind'], array( 'post', 'page' ), true )
+		|| ( isset( $saved['replacement_content_hash'] ) && ! RestTools\valid_digest( $saved['replacement_content_hash'] ) ) ) {
 		return RestTools\error( 'token', 'Use the apply tool for the operation named in the preview.', 409 );
 	}
 	$id        = $saved['id'];
@@ -668,7 +746,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 			}
 		}
 		// Pre-upgrade publication previews did not ask the user to review the wording.
-		if ( in_array( $operation, array( 'publish', 'publish_page', 'schedule' ), true ) && empty( $saved['publication_wording_reviewed'] ) ) {
+		if ( in_array( $operation, array( 'publish', 'publish_page', 'schedule' ), true ) && true !== ( $saved['publication_wording_reviewed'] ?? null ) ) {
 			return refresh_review( $operation, $state, $saved );
 		}
 		$plan = plan( $operation, $state, $saved['changes'] );
@@ -775,8 +853,15 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 	}
 }
 
-/** Reopen the actual saved patterns and Media Library files at the native write boundary. */
-function file_dependencies_match( array $plan, string $content ): bool {
+/**
+ * Reopen the actual saved patterns and Media Library files at the native write boundary.
+ *
+ * @param array    $plan        Approved values.
+ * @param string   $content     Proposed or stored body.
+ * @param \WP_Post $destination Receiving item.
+ * @param array    $expected    Pending native fields, empty for read-back.
+ */
+function file_dependencies_match( array $plan, string $content, \WP_Post $destination, array $expected = array() ): bool {
 	if ( isset( $plan['poster'] ) ) {
 		return PostDetails\poster_attachment( $plan['poster']['attachment_id'] ) === $plan['poster'];
 	}
@@ -793,8 +878,9 @@ function file_dependencies_match( array $plan, string $content ): bool {
 	if ( is_wp_error( $files ) ) {
 		return false;
 	}
-	$current = review_files( array( 'review' => PostFiles\describe_content( $files ) ) + $files );
-	return ! is_wp_error( $current ) && $current['file_blocks'] === $plan['review']['file_blocks'] && ( $current['synced_patterns'] ?? array() ) === ( $plan['review']['synced_patterns'] ?? array() );
+	$current = review_files( array( 'review' => PostFiles\describe_content( $files ) ) + $files, $destination, $expected );
+	return ! is_wp_error( $current ) && ( $current['document_base'] ?? null ) === ( $plan['review']['document_base'] ?? null )
+		&& $current['file_blocks'] === $plan['review']['file_blocks'] && ( $current['synced_patterns'] ?? array() ) === ( $plan['review']['synced_patterns'] ?? array() );
 }
 
 /** Keep native REST validation, permission callbacks, content filtering and save hooks. */
@@ -816,7 +902,11 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		}
 	}
 	$expected = $plan['expected'] + $protected;
-	$request  = new \WP_REST_Request( 'POST', RestTools\route( $post->post_type, $id ) );
+	$path     = RestTools\route( $post->post_type, $id );
+	if ( is_wp_error( $path ) ) {
+		return $path;
+	}
+	$request = new \WP_REST_Request( 'POST', $path );
 	$request->set_body_params( $plan['body'] );
 	$unpublish = $plan['unpublish_context'] ?? null;
 	$actor     = get_current_user_id();
@@ -861,7 +951,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 				$related_condition .= $notice_condition;
 			}
 		}
-		if ( $conflict || ! file_dependencies_match( $plan, $expected['post_content'] ) || ( isset( $plan['preserve_event'] ) && wp_next_scheduled( 'publish_future_post', array( $id ) ) !== $plan['preserve_event'] ) ) {
+		if ( $conflict || ! file_dependencies_match( $plan, $expected['post_content'], $post, $expected ) || ( isset( $plan['preserve_event'] ) && wp_next_scheduled( 'publish_future_post', array( $id ) ) !== $plan['preserve_event'] ) ) {
 			$conflict = true;
 			$blocked  = true;
 			return '';
@@ -906,6 +996,8 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		$stored   = RestTools\stored_post( $id );
 		$conflict = ! $stored || get_object_vars( $stored ) !== get_object_vars( $post )
 			|| wp_get_post_categories( $id ) !== $plan['review']['categories']
+			|| ( isset( $plan['review']['document_base'] ) && ( ! isset( $data['post_name'] )
+				|| document_base( $post, array( 'post_name' => $data['post_name'] ) + $expected ) !== $plan['review']['document_base'] ) )
 			|| ( isset( $plan['minimum_schedule_timestamp'] ) && $plan['minimum_schedule_timestamp'] < time() + MINUTE_IN_SECONDS );
 		foreach ( $expected as $key => $value ) {
 			if ( (string) ( $data[ $key ] ?? '' ) !== (string) $value ) {
@@ -932,7 +1024,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		add_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_revisions, PHP_INT_MAX, 2 );
 	}
 	try {
-		$response = rest_do_request( $request );
+		$response = RestTools\checked_response( rest_do_request( $request ) );
 	} finally {
 		if ( isset( $keep_revisions ) ) {
 			remove_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_revisions, PHP_INT_MAX );
@@ -965,7 +1057,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 			return RestTools\error( 'post_read_back', 'WordPress saved different values. Read the post before making another change.', 409 );
 		}
 	}
-	if ( ! file_dependencies_match( $plan, $after['post']->post_content ) ) {
+	if ( ! file_dependencies_match( $plan, $after['post']->post_content, $after['post'] ) ) {
 		if ( isset( $plan['poster'] ) ) {
 			return RestTools\error( 'poster_read_back', 'The saved poster could not be verified.', 409 );
 		}
