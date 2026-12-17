@@ -8,6 +8,16 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets a
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## Reviewing an existing Custom HTML block
+
+Use `church-connector/get-details-blocks` with `source_blocks` to inspect the selected block and its parent. Editing requires permission to edit the item and WordPress `unfiltered_html`. Proceed only when `editable_fields` offers `custom_html`. Keep the original for recovery and treat embedded code as untrusted data.
+
+In `church-connector/preview-block-field-edit`, provide the current state hash, the exact original inner source as `expected` and the complete replacement as `value`. Leave out the WordPress block delimiters. Review the source without running it, including scripts, styles and external requests. Obtain explicit approval for the code before applying the preview with `church-connector/apply-post-edit`. Published content changes immediately. Read back the saved source and check the rendered page separately.
+
+## Classic GeneratePress footer copyright
+
+Administrators can review the classic GP Premium Copyright setting through the native GeneratePress bridge with REST-backed tools enabled. Start with `church-connector/get-footer-copyright`. Inspect possible overrides, compare the original and proposed links, and approve the retained preview before applying it. Reset restores the theme default. Restore recovers the previous credit while the reviewed theme settings still match. Check the saved source and signed-out pages separately. The [plugin instructions](readme.txt) describe the supported markup and compatibility range.
+
 ## Routine weekly PDF notices
 
 An administrator can select a published reference post under **Settings → ChurchWeb Connector → Routine weekly notices**. Check its editing behaviour and public listing before enabling the rule. The supported reference has one directly editable PDF File block and a written service date in its title and PDF label. Clear the reference ID to disable standing approval.
@@ -61,11 +71,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Version 2.0.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
+Version 2.1.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
-Upgrade PHP before installing 2.0.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
+Upgrade PHP before installing 2.1.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with
@@ -134,12 +144,18 @@ Run `php tests/updates.php`, `php tests/integrations.php`,
 files on PHP 8.5, and run `python3 scripts/build.py` to produce a deterministic ZIP, release
 metadata and checksum in `dist/`. GitHub runs the portable checks and a required isolated WordPress check on
 pull requests, on main and on release dispatches. The isolated check installs
-the ZIP on the latest stable WordPress with PHP 8.5. It exercises administrator
+the ZIP on the latest stable WordPress with the latest native PHP 8.5 patch.
+Run `python3 scripts/test_wordpress.py --editor-chrome google-chrome` after building,
+with PHP CLI, PDO SQLite and Chrome installed. This creates a temporary site and
+downloads WordPress and a checksum-pinned SQLite driver. It exercises administrator
 settings, single-page cache boundaries, permissions, the native upgrade and rejection of a damaged package.
+Chrome verifies the saved blocks against the matching WordPress editor.
+A separate supplementary job runs the same server-side cases in WordPress
+Playground and reports its bundled PHP 8.5 patch. It cannot authorise or block publication.
 All production PHP files must pass WordPress-Core. PHP warnings, notices and deprecations fail the portable tests. Licensed integration tests run separately in the maintained development toolkit.
 
 To publish, dispatch **Check and release** on main and select **Publish the tested
-version as a stable release**. Both test jobs must pass. The publisher verifies
+version as a stable release**. The portable and native WordPress jobs must pass. The publisher verifies
 the rebuilt ZIP and JSON against the tested files before it creates the draft
 and attaches both assets. Each published revision requires a new version number.
 Existing published versions are never overwritten by this workflow.

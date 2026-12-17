@@ -18,15 +18,26 @@ $phase = '__UPGRADE_PHASE__';
 if ( 'read_back' === $phase ) {
 	$report = json_decode( file_get_contents( '/reports/github-updates.json' ), true, 512, JSON_THROW_ON_ERROR );
 	updater_check( '__FUTURE_VERSION__' === ChurchWebsiteConnector\VERSION, 'A fresh WordPress request loads the upgraded connector after shutdown' );
-	$archive = new ZipArchive();
-	updater_check( true === $archive->open( $zip ) && $archive->numFiles > 0, 'The approved update archive is readable' );
-	for ( $i = 0; $i < $archive->numFiles; ++$i ) {
-		$name = $archive->getNameIndex( $i );
-		$bytes = $archive->getFromIndex( $i );
+	if ( class_exists( 'ZipArchive' ) ) {
+		$archive = new ZipArchive();
+		updater_check( true === $archive->open( $zip ) && $archive->numFiles > 0, 'The approved update archive is readable' );
+		$entries = array();
+		for ( $i = 0; $i < $archive->numFiles; ++$i ) {
+			$entries[] = array( 'filename' => $archive->getNameIndex( $i ), 'content' => $archive->getFromIndex( $i ) );
+		}
+		$archive->close();
+	} else {
+		require_once ABSPATH . 'wp-admin/includes/class-pclzip.php';
+		$archive = new PclZip( $zip );
+		$entries = $archive->extract( PCLZIP_OPT_EXTRACT_AS_STRING );
+		updater_check( is_array( $entries ) && count( $entries ) > 0, 'The approved update archive is readable' );
+	}
+	foreach ( $entries as $entry ) {
+		$name = $entry['filename'];
+		$bytes = $entry['content'];
 		updater_check( is_string( $bytes ) && $bytes === file_get_contents( WP_PLUGIN_DIR . '/' . $name ), 'Installed bytes match the update archive for ' . $name );
 	}
-	$report['installed_files_verified'] = $archive->numFiles;
-	$archive->close();
+	$report['installed_files_verified'] = count( $entries );
 	$report['verified_after_shutdown'] = true;
 	$report['checks'] += $checks;
 	file_put_contents( '/reports/github-updates.json', wp_json_encode( $report ) );

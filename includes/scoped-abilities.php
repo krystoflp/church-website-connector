@@ -20,7 +20,7 @@ function register( array $tools, string $callback_namespace, string $permission 
 	);
 	foreach ( $tools as $name => $spec ) {
 		list( $label, $description, $callback, $required ) = $spec;
-		$readonly = ! str_starts_with( $name, 'preview-' ) && ! str_starts_with( $name, 'apply-' );
+		$readonly = ! str_starts_with( $name, 'preview-' ) && ! str_starts_with( $name, 'apply-' ) && ! str_starts_with( $name, 'discard-' );
 		wp_register_ability(
 			'church-connector/' . $name,
 			array(
