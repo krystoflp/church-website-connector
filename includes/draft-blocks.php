@@ -16,9 +16,18 @@ function preview( $input ): array|\WP_Error {
 
 /** References, bindings and editor restrictions must survive selection and replacement. */
 function restricted( array $block ): bool {
-	$attrs = $block['attrs'];
+	return restricted_attributes( $block['attrs'] )
+		|| in_array( $block['name'], array( 'core/block', 'core/template-part', 'core/post-content', 'core/post-template', 'core/navigation', 'core/shortcode', 'core/html', 'core/freeform' ), true );
+}
+
+/**
+ * Check the saved restrictions shared by draft and individual field edits.
+ *
+ * @param mixed $attrs Parsed delimiter attributes or null for invalid JSON.
+ * @return bool Whether editing is restricted.
+ */
+function restricted_attributes( mixed $attrs ): bool {
 	return ! is_array( $attrs )
-		|| in_array( $block['name'], array( 'core/block', 'core/template-part', 'core/post-content', 'core/post-template', 'core/navigation', 'core/shortcode', 'core/html', 'core/freeform' ), true )
 		|| ! empty( $attrs['ref'] ) || ! empty( $attrs['metadata']['bindings'] ) || ! empty( $attrs['templateLock'] )
 		|| ! empty( $attrs['lock'] ) || ! empty( $attrs['contentOnly'] );
 }

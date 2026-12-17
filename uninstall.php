@@ -51,6 +51,7 @@ if ( is_object( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
 	}
 }
 delete_option( 'church_connector_rest_audit' );
+delete_option( 'church_connector_footer_recovery' );
 delete_option( 'church_connector_notice_reference' );
 if ( function_exists( 'wp_unschedule_hook' ) ) {
 	wp_unschedule_hook( 'church_connector_expire_rest_preview' );

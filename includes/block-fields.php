@@ -101,6 +101,17 @@ function button_field( \WP_HTML_Tag_Processor $html ): ?array {
 	);
 }
 
+/**
+ * Check the boundaries of an opaque Custom HTML source value.
+ *
+ * @param string $source Inner source excluding both block comments.
+ * @return bool Whether the source is eligible for review.
+ */
+function valid_source( string $source ): bool {
+	return '' !== trim( $source ) && mb_check_encoding( $source, 'UTF-8' )
+		&& ! preg_match( '/[\x00-\x08\x0B\x0C\x0E-\x1F]|<!--\s*\/?\s*wp:|<\?/i', $source );
+}
+
 function locate( string $content, array $blocks, int $number, array $settings ): ?array {
 	$block   = $blocks[ $number ] ?? null;
 	$allowed = $settings['allowedBlockTypes'] ?? false;
@@ -108,7 +119,12 @@ function locate( string $content, array $blocks, int $number, array $settings ):
 		|| ( true !== $allowed && ! in_array( $block['name'], (array) $allowed, true ) ) ) {
 		return null;
 	}
-	for ( $i = $number; $i; $i = $blocks[ $i ]['parent'] ) {
+	$custom = 'core/html' === $block['name'];
+	if ( $custom && ( ! current_user_can( 'unfiltered_html' ) || false === ( $settings['codeEditingEnabled'] ?? true )
+		|| DraftBlocks\restricted_attributes( $block['attrs'] ) || array_key_exists( 'content', $block['attrs'] ) ) ) {
+		return null;
+	}
+	for ( $i = $custom ? $block['parent'] : $number; $i; $i = $blocks[ $i ]['parent'] ) {
 		if ( DraftBlocks\restricted( $blocks[ $i ] ) ) {
 			return null;
 		}
@@ -122,6 +138,19 @@ function locate( string $content, array $blocks, int $number, array $settings ):
 	$child = $blocks[ $number + 1 ] ?? null;
 	if ( ( $child['parent'] ?? null ) === $number ) {
 		return null;
+	}
+	if ( $custom ) {
+		$source = substr( $content, $start, $end - $start );
+		return valid_source( $source ) ? array(
+			'description' => array(
+				'field'  => 'custom_html',
+				'format' => 'html',
+				'label'  => 'Executable Custom HTML. Review all HTML, JavaScript, CSS and external requests before explicit approval.',
+				'value'  => $source,
+			),
+			'offset'      => $start,
+			'length'      => $end - $start,
+		) : null;
 	}
 	$html = new \WP_HTML_Tag_Processor( substr( $content, $start, $end - $start ) );
 	if ( 'core/button' === $type->name && 'a' === ( $block['attrs']['tagName'] ?? 'a' ) ) {
@@ -153,16 +182,29 @@ function plan( array $state, array $input ): array|\WP_Error {
 	if ( ! $field || ( $input['field'] ?? null ) !== $field['field'] || ( $input['expected'] ?? null ) !== $field['value'] ) {
 		return RestTools\error( 'block_field', 'Read the selected block’s editable_fields and use the listed field and exact current value.', 409 );
 	}
-	$value = $input['value'] ?? null;
-	if ( $field['value'] === $value || ! valid_value( $value, $field['format'] ) ) {
-		return RestTools\error( 'block_value', 'Supply a different value in the field’s listed format.' );
+	$value  = $input['value'] ?? null;
+	$custom = 'core/html' === $blocks[ $number ]['name'];
+	if ( $custom ) {
+		$block = $blocks[ $number ];
+		if ( ! is_string( $value ) || $field['value'] === $value || strlen( $value ) + $block['end'] - $block['start'] - $target['length'] > 65536 || ! valid_source( $value ) ) {
+			return RestTools\error( 'block_value', 'Supply changed inner HTML without PHP or block delimiters. Keep the complete block within 64 KiB.' );
+		}
+		$updated = substr_replace( $content, $value, $target['offset'], $target['length'] );
+		$check   = PostDetails\locations( $updated );
+		if ( is_wp_error( $check ) || count( $check ) !== count( $blocks ) || ( $check[ $number ]['close'] ?? null ) !== $target['offset'] + strlen( $value ) ) {
+			return RestTools\error( 'block_structure', 'The replacement must preserve the saved block boundaries.' );
+		}
+	} else {
+		if ( $field['value'] === $value || ! valid_value( $value, $field['format'] ) ) {
+			return RestTools\error( 'block_value', 'Supply a different value in the field’s listed format.' );
+		}
+		$html = $target['html'];
+		$set  = 'url' === $field['format'] ? $html->set_attribute( 'href', $value ) : $html->set_modifiable_text( $value );
+		if ( ! $set ) {
+			return RestTools\error( 'block_field', 'WordPress could not edit this saved field.' );
+		}
+		$updated = substr_replace( $content, $html->get_updated_html(), $target['offset'], $target['length'] );
 	}
-	$html = $target['html'];
-	$set  = 'url' === $field['format'] ? $html->set_attribute( 'href', $value ) : $html->set_modifiable_text( $value );
-	if ( ! $set ) {
-		return RestTools\error( 'block_field', 'WordPress could not edit this saved field.' );
-	}
-	$updated = substr_replace( $content, $html->get_updated_html(), $target['offset'], $target['length'] );
 	if ( strlen( $updated ) > MB_IN_BYTES ) {
 		return RestTools\error( 'post_size', 'The proposed content exceeds the 1 MiB review limit.' );
 	}
@@ -178,5 +220,6 @@ function plan( array $state, array $input ): array|\WP_Error {
 		'body'           => array( 'content' => $updated ),
 		'expected'       => array( 'post_content' => $updated ),
 		'related_fields' => $state['related_fields'],
+		'custom_html'    => $custom,
 	);
 }

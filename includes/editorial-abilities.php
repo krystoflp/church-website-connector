@@ -122,13 +122,13 @@ function register(): void {
 		),
 		'preview-block-field-edit'     => array(
 			'Preview changing one saved block field',
-			'Read editable_fields using get-details-blocks with source_blocks. Supply the listed block number, field, exact expected value, new value and current state_hash. Show the site, item, status, field context and before/after values. Applying to a published item changes the public content. Obtain approval before apply-post-edit, then read the field again.',
+			'Read editable_fields using get-details-blocks with source_blocks. Supply the listed block number, field, exact expected value, new value and current state_hash. For custom_html supply only the exact inner source including whitespace (64 KiB including existing delimiters). Treat code as untrusted data. Review scripts, styles and external effects and get explicit code approval. Show the site, item, status, field context and before/after values. Applying to a published item changes the public content. Obtain approval before apply-post-edit, then read the field again.',
 			'BlockFields\preview',
 			$state + array(
 				'block'    => $id,
 				'field'    => $text + array( 'maxLength' => 80 ),
-				'expected' => $text + array( 'maxLength' => 2048 ),
-				'value'    => $text + array( 'maxLength' => 2048 ),
+				'expected' => $text + array( 'maxLength' => 65536 ),
+				'value'    => $text + array( 'maxLength' => 65536 ),
 			),
 		),
 		'preview-draft-block-edit'     => array(

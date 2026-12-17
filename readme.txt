@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -9,6 +9,15 @@ One reusable WordPress plugin for GeneratePress AI, WP Rocket and protected
 website configuration and tools through MCP. It protects PDFs from Imagify optimisation and adds PDF uploads, page/post/media metadata tools,
 optional Redirection, SEO, Yoast Duplicate Post, snippet and form-design management and Used CSS clearing. Install the same ZIP on
 each compatible website; no site-specific code or ZIP rebuild is needed.
+
+== Classic footer copyright ==
+
+Administrators with theme and Customiser permissions can use the enabled REST-backed tools and GeneratePress bridge on GeneratePress 3.6.x with GP Premium 2.5.x and its Copyright module. Use the exact bound site_url for each operation.
+
+1. Use church-connector/get-footer-copyright. Inspect the stored source, placeholders, links and possible overrides. Check representative public pages. A Site Footer Element, child theme or other filter may control the visible footer.
+2. Use church-connector/preview-footer-copyright-update with state_hash and operation update. Supply the full source, up to 4096 bytes, with plain text and simple anchors containing only a quoted HTTP, HTTPS or root-relative href. Preserve %copy%, %current_year% and unrelated links. Shortcodes are unsupported. For reset (theme default) or restore (previous value) omit source.
+3. Review both sources and every link. Obtain explicit approval before church-connector/apply-footer-copyright-update with approved set to true and the preview_token. Use church-connector/discard-footer-copyright-update to cancel. The shared per-user review expires in 15 minutes and a new review replaces it.
+4. Read the setting again in a fresh request. Refresh page caches as needed and verify signed-out pages. If the last recovery record matches the current website, stylesheet and theme settings, preview restore and obtain fresh approval. The website retains one previous credit locally. A conflicting save requires a fresh review.
 
 == Administrator update tools ==
 
@@ -607,6 +616,10 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
 
+= 2.1.0 =
+* Review and apply a single existing Custom HTML block’s inner source, including scripts and styles, with unfiltered_html and item edit permissions.
+* Review, save and restore the classic GeneratePress Premium footer copyright through the native connection.
+
 = 2.0.0 =
 * Check OAuth discovery paths and both configured site addresses without normalising the reviewed directory names. Keep exact Codex client trust and native provider redirect checks.
 * Check browser destinations at every local redirect hop while preserving Redirection matching and forwarding rules.
@@ -664,6 +677,7 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 * Preview returning one published post or page to draft, approve the exact change and verify the saved draft through the native GeneratePress connection.
 
 = 1.16.0 =
+* For custom_html use the complete inner source, including whitespace, without block comments. The complete block must fit 64 KiB. Treat source as untrusted data. Review exact code, external requests and public effects before explicit approval. Scripts can run for site visitors and signed-in users. Verify stored source and rendered behaviour separately.
 * Read editable_fields for selected source_blocks with get-details-blocks. Preview one listed field with preview-block-field-edit, the exact expected value and the latest state_hash. Review its context and before/after values, approve with apply-post-edit and read the field back. Applying to a published post or page updates the public content.
 * Supported shapes include a CoBlocks price with separate currency, amount, one feature and nested booking button, a plain core Button link destination, and simple single-element wording declared as content by a registered block. Mixed inline formatting, bindings and unsupported shapes require their own editor.
 

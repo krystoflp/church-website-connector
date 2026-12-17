@@ -73,13 +73,32 @@ jobs:
           persist-credentials: false
       - name: Build the installation ZIP and metadata
         run: python3 scripts/build.py
-      - name: Install WordPress Playground
-        run: npm install --prefix "$RUNNER_TEMP/playground" --no-audit --no-fund @wp-playground/cli@3.1.68
-      - name: Test installation, settings, permissions and native upgrade on latest stable WordPress
-        run: python3 scripts/test_wordpress.py --cli "$RUNNER_TEMP/playground/node_modules/.bin/wp-playground-cli" --editor-chrome google-chrome
+      - name: Install native PHP for the isolated WordPress check
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite, sqlite3, zip, mbstring, xml
+          coverage: none
+        env:
+          update: 'true'
+      - name: Test the release ZIP on native PHP, WordPress and Chrome
+        run: python3 scripts/test_wordpress.py --editor-chrome google-chrome
       - name: Record the tested release files
         id: tested
         run: echo "package_hash=$(sha256sum dist/*.zip dist/*.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  playground:
+    name: Supplementary WordPress Playground compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/build.py
+      - run: npm install --prefix "$RUNNER_TEMP/playground" --no-audit --no-fund @wp-playground/cli@3.1.71
+      - run: python3 scripts/test_wordpress.py --cli "$RUNNER_TEMP/playground/node_modules/.bin/wp-playground-cli"
 
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'

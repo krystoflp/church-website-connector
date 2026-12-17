@@ -910,7 +910,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	$request->set_body_params( $plan['body'] );
 	$unpublish = $plan['unpublish_context'] ?? null;
 	$actor     = get_current_user_id();
-	if ( null !== $unpublish || isset( $plan['source_page'] ) ) {
+	if ( null !== $unpublish || isset( $plan['source_page'] ) || ! empty( $plan['custom_html'] ) ) {
 		$request->set_query_params( array( '_fields' => 'id,status' ) );
 	}
 
@@ -942,6 +942,12 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	$veto          = static function ( $sql ) use ( $id, $post, $expected, $plan, $related_condition, $request, $unpublish, $actor, &$conditional_write, &$blocked, &$conflict ) {
 		if ( ! str_starts_with( ltrim( $sql ), 'UPDATE ' ) || ! RestTools\is_post_update_query( $id ) || ( null !== $related_condition && ! RestTools\is_rest_metadata_write( $request ) ) ) {
 			return $sql;
+		}
+		if ( ! empty( $plan['custom_html'] ) && ( get_current_user_id() !== $actor || true !== permission()
+			|| ! current_user_can( 'edit_post', $id ) || ! current_user_can( 'unfiltered_html' ) ) ) {
+			$conflict = true;
+			$blocked  = true;
+			return '';
 		}
 		if ( isset( $plan['notice_guard'] ) ) {
 			$notice_condition = RoutineNotices\storage_condition( $plan['notice_guard'], $id );

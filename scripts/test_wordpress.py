@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the release ZIP and exercise the native WordPress updater in Playground."""
+"""Install the release ZIP and exercise the native WordPress updater using native PHP or supplementary Playground."""
 import argparse
 import hashlib
 import json
@@ -68,10 +68,26 @@ def upgrade_steps(tests, version, future):
             for phase in ('reject_header', 'mcp_checks', 'install', 'read_back')]
 
 
+def check_native_output(code, output, expected=()):
+    # WordPress emits a core notice for deliberately executing a denied ability.
+    # Require the exact message and count for those negative tests only.
+    if 'function maintenance_check(' in code:
+        expected = ['An administrator must read connection status.'] * 2
+    elif "$phase = 'mcp_checks';" in code:
+        expected = ['This action requires an administrator with permission to update plugins on the verified website.'] * 10
+    pattern = re.compile(r'^Notice: Function WP_Ability::execute was called <strong>incorrectly</strong>\. '
+                         r'(.*?) Please see <a href="https://developer\.wordpress\.org/advanced-administration/debug/debug-wordpress/">'
+                         r'Debugging in WordPress</a> for more information\. \(This message was added in version 6\.9\.0\.\) '
+                         r'in [^\n]+/wp-includes/functions\.php on line \d+$', re.M)
+    if pattern.findall(output) != list(expected):
+        raise RuntimeError('Unexpected ability diagnostics: ' + output[-1800:])
+    check_diagnostics(pattern.sub('', output))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--php-version', choices=['8.5'], default='8.5')
-    parser.add_argument('--cli', default='wp-playground-cli')
+    parser.add_argument('--cli', help='Run supplementary Playground checks instead of the native release check')
     parser.add_argument('--editor-chrome', help='Check saved PDF blocks in this Chrome or Chromium executable')
     args = parser.parse_args()
     wp = latest_wordpress()
@@ -116,17 +132,24 @@ if ( true !== ChurchWebsiteConnector\configure( $flags ) ) {
         blueprint['steps'].extend(upgrade_steps(tests, version, future))
         path = tmp / 'blueprint.json'
         path.write_text(json.dumps(blueprint))
-        result = subprocess.run([args.cli, 'run-blueprint', '--wp=' + wp, '--php=' + args.php_version,
-                        '--site-url=https://connector.example', '--define-bool', 'WP_DEBUG', 'true',
-                        '--define-bool', 'WP_DEBUG_DISPLAY', 'true', '--define-bool', 'WP_DISABLE_FATAL_ERROR_HANDLER', 'true',
-                        '--mount=' + str(reports) + ':/reports', '--mount=' + str(updates) + ':/update-fixtures',
-                        '--blueprint=' + str(path), '--blueprint-may-read-adjacent-files'], capture_output=True, text=True, timeout=300)
-        check_diagnostics(result.stdout + result.stderr)
-        if result.returncode:
-            raise RuntimeError((result.stdout + result.stderr)[-5000:])
+        if args.cli:
+            core = Path.home() / '.wordpress-playground' / f'{wp}.zip'
+            result = subprocess.run([args.cli, 'run-blueprint', '--wp=' + wp, '--php=' + args.php_version,
+                            '--site-url=https://connector.example', '--define-bool', 'WP_DEBUG', 'true',
+                            '--define-bool', 'WP_DEBUG_DISPLAY', 'true', '--define-bool', 'WP_DISABLE_FATAL_ERROR_HANDLER', 'true',
+                            '--mount=' + str(reports) + ':/reports', '--mount=' + str(updates) + ':/update-fixtures',
+                            '--blueprint=' + str(path), '--blueprint-may-read-adjacent-files'], capture_output=True, text=True, timeout=300)
+            check_diagnostics(result.stdout + result.stderr)
+            if result.returncode:
+                raise RuntimeError((result.stdout + result.stderr)[-5000:])
+        else:
+            from native_wordpress import distributions, run_native
+            core, sqlite = distributions(tmp, wp)
+            run_native(blueprint, tmp, core, sqlite, {'/reports': reports, '/update-fixtures': updates},
+                       check_native_output)
         if args.editor_chrome:
             subprocess.run([sys.executable, str(tests / 'validate-file-editor.py'),
-                            str(Path.home() / '.wordpress-playground' / f'{wp}.zip'),
+                            str(core),
                             str(reports / 'pdf-editor-cases.json'), '--chrome', args.editor_chrome], check=True)
         def report(name):
             return json.loads((reports / (name + '.json')).read_text())
@@ -136,7 +159,15 @@ if ( true !== ChurchWebsiteConnector\configure( $flags ) ) {
             return parts if len(parts) == 3 else parts + ['0']
         if version_parts(install['wordpress']) != version_parts(wp):
             raise ValueError(f"Requested WordPress {wp}, booted {install['wordpress']}")
-        check_php(install['php'])
+        if args.cli:
+            print(f"Supplementary Playground PHP {install['php']}, required native PHP {os.environ['CWC_PHP_PATCH']}")
+            if not re.fullmatch(r'8\.5\.\d+', install['php']):
+                raise ValueError('Playground must use PHP 8.5')
+        else:
+            check_php(install['php'])
+        with ZipFile(updates / 'future.zip') as future_archive:
+            if updater['installed_files_verified'] != len(future_archive.namelist()):
+                raise ValueError('Incomplete update archive comparison')
         if not (install['minimum_php_header'] == metadata['requires_php'] == '8.5' and install['admin_html_rendered'] and install['zip_sha256'] == digest
                 and install['minimum_wp_header'] == metadata['requires'] == '7.2' and install['older_wordpress_rejected']
                 and report('discussion')['checks'] and status['anonymous_status_denied'] and admin['read_only_views'] and admin['admin_permissions']
