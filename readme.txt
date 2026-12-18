@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.1.0
+Stable tag: 2.1.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,7 +27,16 @@ Both tools require a signed-in administrator with plugin update permission. Each
 
 == Single-page cache clearing ==
 
-ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verified GeneratePress MCP connection. Supply the bound site address and one public URL. A website project’s standing authorisation covers a necessary single-page clear. WP Rocket 3.24.x checks the account’s permission. The tool clears the named page’s public WP Rocket files on the bound host. It preserves child pages, siblings, separately cached query variants and logged-in cache directories. It passes only the requested URL to WP Rocket’s enabled Varnish, Cloudflare and preload services. Other third-party purge hooks are skipped. With Sucuri cache synchronisation or a managed GoDaddy VIP, the tool declines the request before clearing anything. Check the public page after the clear.
+Supply the bound website address and one canonical public URL to
+`church-connector/clear-page-cache` on the verified GeneratePress MCP connection.
+Use applicable project authorisation. WP Rocket 3.24.x must allow the operation.
+The tool removes public desktop and mobile page files, including same-page
+query variants. It preserves child pages, siblings, other page identifiers and
+signed-in caches. It sends selected addresses to enabled Varnish and Cloudflare
+services and requests preload once when the page can be identified by path.
+It skips general purge hooks and declines integrations requiring a wider
+flush. Check the public page signed out after clearing. External purges
+and regeneration require separate verification.
 
 == Public discussion ==
 
@@ -506,15 +515,21 @@ manage_options and rocket_remove_unused_css. Other administrators are not grante
 access automatically; an eligible administrator can save settings to obtain their
 own grant. Execution rechecks permissions and readiness.
 
-Prefer the smallest scope: a published, non-password-protected page/post ID.
-The request must identify the exact bound website; canonical addresses must stay
-on that HTTPS host and within its base path. WP Rocket receives the exact
-canonical path for a one-page Varnish purge. If the address or query-string
-cache configuration shares a path with other pages, the connector stops
-before clearing anything. A broader clear requires a separate decision.
-Whole-site clearing requires scope=site and confirm_site=true, plus explicit user
-authorisation. Scope/approval flags are client acknowledgements, not independent
-proof of human consent on the website. They do not replace native permissions.
+Prefer the smallest effective scope. Supply a published page or post ID
+without a password and the exact verified website address. A page clear
+checks generated desktop and mobile records and the associated public page
+files, including same-page query variants. The two page tools distinguish
+plain WordPress permalinks such as ?p=123 and ?p=456. Ambiguous selections
+stop before clearing. Large selections and unavailable services may also
+prevent a clear. Neither page tool refreshes minified assets.
+
+If a substantial visitor display issue is likely to be fixed by clearing
+Used CSS and page isolation fails with shared_cache_path, follow applicable
+standing approval unless explicitly restricted. Recheck the website, readiness,
+permissions, lock and cooldown. Send a separate authorised request with
+scope=site and confirm_site=true and omit post_id. Never automatically widen
+a page request. The confirmation acknowledges scope. Native permissions and
+client authorisation remain required.
 
 The operation uses an atomic lock, a 60-second cooldown and a local audit of the
 last 50 executions: UTC time, user ID, scope, URL and result. This connector sends
@@ -615,6 +630,12 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.1.1 =
+* Include matching desktop and mobile query variants in single-page cache and Used CSS clears. Check local files and generated records and refuse ambiguous selections.
+* Clarify the separate authorisation and confirmation required for a whole-site Used CSS clear.
+* Request only the fields needed for metadata checks through the existing WordPress REST controller.
+* Load editorial helpers on demand on public requests. Reduce repeated address parsing and settings reads while checking the current website and permissions on every operation.
 
 = 2.1.0 =
 * Review and apply a single existing Custom HTML block’s inner source, including scripts and styles, with unfiltered_html and item edit permissions.

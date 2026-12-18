@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ChurchWebsiteConnector\PageCache;
 
 use ChurchWebsiteConnector as Connector;
+use ChurchWebsiteConnector\CacheVariants;
 use ChurchWebsiteConnector\UsedCss;
 
 defined( 'ABSPATH' ) || exit;
@@ -35,56 +36,6 @@ function permission( $input ) {
 }
 
 /**
- * Remove WP Rocket 3.24's public page files from one exact host and directory.
- *
- * The cache writer lowercases percent escapes and stores query variants in
- * separate directories. Its general purge also traverses those directories.
- *
- * @param string $host Validated hostname from the bound site.
- * @param string $path Validated public URL path.
- * @return true|\WP_Error
- */
-function clear_public_files( string $host, string $path ) {
-	if ( ! defined( 'WP_ROCKET_CACHE_PATH' ) || ! function_exists( 'rocket_direct_filesystem' ) ) {
-		return new \WP_Error( 'church_connector_cache_unavailable', __( 'WP Rocket’s public page cache is unavailable.', 'church-website-connector' ), array( 'status' => 503 ) );
-	}
-	$root = realpath( WP_ROCKET_CACHE_PATH );
-	if ( ! $root || ! is_dir( $root ) || dirname( $root ) === $root ) {
-		return new \WP_Error( 'church_connector_cache_unavailable', __( 'WP Rocket’s cache directory is unavailable.', 'church-website-connector' ), array( 'status' => 503 ) );
-	}
-	$host   = rawurlencode( trim( strtolower( $host ), '.' ) );
-	$bucket = apply_filters( 'rocket_url_no_dots', false ) ? str_replace( '.', '_', $host ) : $host;
-	$path   = preg_replace_callback( '/%[0-9A-F]{2}/', static fn( $matches ) => strtolower( $matches[0] ), utf8_uri_encode( $path ) );
-	$dir    = wp_normalize_path( $root ) . '/' . $bucket . untrailingslashit( $path );
-	if ( ! file_exists( $dir ) && ! is_link( $dir ) ) {
-		return true;
-	}
-	$resolved = realpath( $dir );
-	if ( false === $resolved || wp_normalize_path( $resolved ) !== $dir || ! is_dir( $dir ) ) {
-		return new \WP_Error( 'church_connector_cache_directory', __( 'The page cache directory cannot be isolated on this website.', 'church-website-connector' ), array( 'status' => 409 ) );
-	}
-
-	$filesystem = rocket_direct_filesystem();
-	$files      = array();
-	foreach ( new \FilesystemIterator( $dir ) as $file ) {
-		$name = $file->getFilename();
-		if ( ! UsedCss\public_cache_file( $name ) ) {
-			continue;
-		}
-		if ( $file->isLink() || ! $file->isFile() ) {
-			return new \WP_Error( 'church_connector_cache_directory', __( 'A page cache entry is not a regular file. Check the page cache directory.', 'church-website-connector' ), array( 'status' => 409 ) );
-		}
-		$files[] = $file;
-	}
-	foreach ( $files as $file ) {
-		if ( ! $filesystem->delete( $file->getPathname(), false, 'f' ) && file_exists( $file->getPathname() ) ) {
-			return new \WP_Error( 'church_connector_cache_incomplete', __( 'A page cache file could not be cleared. Check the page before retrying.', 'church-website-connector' ), array( 'status' => 503 ) );
-		}
-	}
-	return true;
-}
-
-/**
  * Resolve an enabled WP Rocket service before clearing any cache files.
  *
  * @param object|null $container WP Rocket service container.
@@ -98,11 +49,25 @@ function page_callback( $container, string $service, string $method, bool $enabl
 	if ( ! $enabled ) {
 		return null;
 	}
-	$callback = array( $container?->get( $service ), $method );
+	$provider = $container?->get( $service );
+	// Keep the standard callback for providers without a separate Used CSS method.
+	if ( 'clean_url_after_usedcss_cleared' === $method && is_object( $provider ) && ! method_exists( $provider, $method ) ) {
+		$method = 'clean_url';
+	}
+	$callback = array( $provider, $method );
 	if ( ! is_callable( $callback ) ) {
 		throw new \UnexpectedValueException( 'WP Rocket page cache service unavailable.' );
 	}
 	return $callback;
+}
+
+/**
+ * Check for integrations that require a broader flush.
+ *
+ * @return bool
+ */
+function requires_wide_flush(): bool {
+	return ! function_exists( 'get_rocket_option' ) || get_rocket_option( 'sucury_waf_cache_sync', 0 ) || ( is_callable( array( '\WPaaS\Plugin', 'vip' ) ) && \WPaaS\Plugin::vip() );
 }
 
 function clear( $input ) {
@@ -114,47 +79,30 @@ function clear( $input ) {
 	$input_site = $input['site_url'] ?? null;
 	$url        = $input['url'] ?? null;
 	$parts      = is_string( $url ) ? wp_parse_url( $url ) : false;
-	$path       = is_array( $parts ) ? ( $parts['path'] ?? '/' ) : '';
-	if ( $input_site !== $site || ! $parts || isset( $parts['query'] ) || ! UsedCss\public_cache_url( $url, $parts )
+	if ( $input_site !== $site || ! $parts || ! UsedCss\public_cache_url( $url, $parts )
 		|| str_starts_with( trailingslashit( $url ), admin_url() ) || wp_login_url() === $url ) {
 		return new \WP_Error( 'church_connector_cache_url', __( 'Choose one public page address on the verified website.', 'church-website-connector' ), array( 'status' => 400 ) );
 	}
-	if ( '' === (string) get_option( 'permalink_structure' ) && untrailingslashit( $url ) === $site ) {
-		return new \WP_Error( 'church_connector_shared_cache_path', __( 'This address shares a cache location with other query URLs.', 'church-website-connector' ), array( 'status' => 409 ) );
-	}
+	require_once __DIR__ . '/cache-variants.php';
 	try {
-		if ( ! function_exists( 'get_rocket_option' ) ) {
-			return new \WP_Error( 'church_connector_cache_unavailable', __( 'WP Rocket’s cache settings are unavailable.', 'church-website-connector' ), array( 'status' => 503 ) );
+		$plan = CacheVariants\plan( $url );
+		if ( is_wp_error( $plan ) ) {
+			return $plan;
 		}
-		if ( get_rocket_option( 'sucury_waf_cache_sync', 0 ) || ( is_callable( array( '\WPaaS\Plugin', 'vip' ) ) && \WPaaS\Plugin::vip() ) ) {
-			return new \WP_Error( 'church_connector_cache_wider_flush', __( 'This website’s cache integration requires a wider flush. No page cache was cleared.', 'church-website-connector' ), array( 'status' => 409 ) );
+		if ( ! Connector\is_bound() || Connector\bound_site() !== $site || true !== permission( $input ) ) {
+			return UsedCss\error( 'cache_denied', 'Recheck identity and WP Rocket permissions.', 403 );
 		}
-		// Resolve enabled services before touching disk. General purge hooks can flush an entire site.
-		$container  = apply_filters( 'rocket_container', null );
-		$varnish    = page_callback( $container, 'varnish', 'purge', apply_filters( 'do_rocket_varnish_http_purge', false ) || get_rocket_option( 'varnish_auto_purge', 0 ) );
-		$preload    = page_callback( $container, 'preload_subscriber', 'clean_url', (bool) get_rocket_option( 'manual_preload', 0 ) );
-		$cloudflare = page_callback( $container, 'cloudflare_subscriber', 'purge_url', (bool) get_rocket_option( 'do_cloudflare', 0 ) );
-
-		$result = clear_public_files( $parts['host'], $path );
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
-		if ( $varnish ) {
-			$varnish( $url );
-		}
-		if ( $cloudflare ) {
-			$cloudflare( array( $url ) );
-		}
-		if ( $preload ) {
-			$preload( $url );
-		}
+		CacheVariants\execute( $plan );
 	} catch ( \Throwable $error ) {
 		return new \WP_Error( 'church_connector_cache_incomplete', __( 'The page purge was interrupted. Check the named page before retrying.', 'church-website-connector' ), array( 'status' => 503 ) );
 	}
 	return array(
-		'site_url' => $site,
-		'url'      => $url,
-		'status'   => 'clear_requested',
+		'site_url'     => $site,
+		'url'          => $url,
+		'status'       => 'clear_requested',
+		'public_files' => 'verified_absent',
+		'addresses'    => count( $plan['urls'] ),
+		'regeneration' => 'not_verified',
 	);
 }
 
@@ -166,7 +114,7 @@ function register(): void {
 		'church-connector/clear-page-cache',
 		array(
 			'label'               => __( 'Clear one page cache', 'church-website-connector' ),
-			'description'         => __( 'Clear WP Rocket’s public page files for one URL on this verified site. Logged-in caches and separately cached query URLs are preserved. Use an existing website-project standing authorisation when it covers the task. Check the page after clearing. Preload and regeneration run separately.', 'church-website-connector' ),
+			'description'         => __( 'Clear WP Rocket’s public page files for one URL on this verified site. Include desktop, mobile and same-page query variants. Use the canonical URL. Other WordPress targets, children and signed-in caches are excluded. Use an existing website-project standing authorisation when it covers the task. Check the page after clearing. Preload and regeneration run separately.', 'church-website-connector' ),
 			'category'            => 'church-connector',
 			'input_schema'        => array(
 				'type'                 => 'object',

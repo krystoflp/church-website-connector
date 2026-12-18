@@ -365,6 +365,9 @@ function read_item( mixed $kind, mixed $id, bool $for_publication_workflow = fal
 	if ( $for_publication_workflow ) {
 		// Core renders shortcodes for content and runs excerpt filters even for excerpt.raw.
 		$query['_fields'] = implode( ',', array_merge( array( 'id', 'title.raw' ), array_diff( fields( $kind ), array( 'title', 'excerpt' ) ) ) );
+	} else {
+		// Keep the edit-context controller and its permissions. Rendering the body is unnecessary.
+		$query['_fields'] = implode( ',', array_merge( array( 'id' ), fields( $kind ) ) );
 	}
 	$data = dispatch( 'GET', $path, $query );
 	if ( is_wp_error( $data ) ) {

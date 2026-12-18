@@ -20,13 +20,16 @@ $hosting = new class() {
 class_alias( get_class( $hosting ), 'WPaaS\Plugin' );
 define( 'GENERATEPRESS_AI_VERSION', '1.0.0' );
 define( 'WP_ROCKET_VERSION', '3.24.1' );
-define( 'WP_ROCKET_CACHE_PATH', '/tmp/cwc-public-cache/' );
+define( 'WP_ROCKET_CACHE_PATH', WP_CONTENT_DIR . '/cache/cwc-public-cache/' );
 
 function rocket_direct_filesystem() {
 	return new WP_Filesystem_Direct( null );
 }
 function get_rocket_option( $key, $fallback = 0 ) {
 	return $GLOBALS['cache_test_options'][ $key ] ?? $fallback;
+}
+function get_rocket_parse_url( $url ) {
+	return apply_filters( 'rocket_parse_url', wp_parse_url( $url ) );
 }
 function get_rocket_cache_query_string() {
 	return apply_filters( 'rocket_cache_query_strings', array() );
@@ -70,9 +73,15 @@ $slug      = '/news/';
 $url       = $site . $slug;
 $base      = $host . $slug;
 $files     = array_map( static fn( $name ) => $base . $name, array( 'index.html', 'index-https.html', 'index-mobile-https-webp.html_gzip', 'index-https-cookie_variant.html', '.mobile-active', '.no-webp' ) );
+$files[] = $base . '#lang=fr/index-https.html';
+$files[] = $base . '#q=service/index-mobile-https.html_gzip';
+$files[] = $host . '/news#q=music/index.html';
 $protected = array(
-	$base . '#lang=fr/index-https.html',
-	$base . '#q=service/index-https.html',
+	$base . '#p=456/index-https.html',
+	$base . '#page_id=45/index-https.html',
+	$base . '#q=service/notes.txt',
+	$base . '#q=service/child/index.html',
+	$host . '/newsletter#q=music/index.html',
 	$base . 'choir/index-https.html',
 	$base . 'notes.txt',
 	$host . '/calendar/index-https.html',
@@ -118,7 +127,7 @@ add_filter(
 	'wp_ability_normalize_input',
 	static function ( $input, $name ) use ( &$prepare_mode, $site ) {
 		if ( 'wp-rocket/clear-url-cache' === $name ) {
-			if ( 'error' === $prepare_mode ) {
+			if ( 'error' === $prepare_mode || ( 'variant' === $prepare_mode && str_contains( $input['url'], '?' ) ) ) {
 				return new WP_Error( 'fixture_prepare_denied', 'Cannot prepare this URL.' );
 			}
 			if ( 'rewrite' === $prepare_mode ) {
@@ -191,6 +200,13 @@ cache_check(
 	'Native denial overrides a local grant for the exact prepared URL'
 );
 $native_allowed = true;
+$changed_host = static fn( $parts ) => array( 'host' => 'another.example' ) + $parts;
+add_filter( 'rocket_parse_url', $changed_host );
+cache_check( cache_error( $clear( $url ), 'church_connector_cache_unavailable' ) && cache_unchanged( $all ) && ! $calls->requests, 'A provider remap cannot change the receiving host' );
+remove_filter( 'rocket_parse_url', $changed_host );
+$prepare_mode = 'variant';
+cache_check( cache_error( $clear( $url ), 'church_connector_cache_denied' ) && cache_unchanged( $all ) && ! $calls->requests, 'One denied variant blocks the entire selection' );
+$prepare_mode = 'allow';
 foreach ( array( $site . '.org/news/', $url . '?lang=fr', $url . '#fragment' ) as $invalid ) {
 	cache_check( is_wp_error( $clear( $invalid ) ), 'Reject ' . $invalid );
 }
@@ -226,19 +242,42 @@ $permission_inputs = array();
 $result            = $clear( $url );
 cache_check( ! is_wp_error( $result ) && 'clear_requested' === $result['status'], 'Nginx permits an exact page clear' );
 cache_check(
-	count( $permission_inputs ) >= 2 && array_all(
+	count( $permission_inputs ) >= 5 && array_all(
 		$permission_inputs,
-		static fn( $input ) => array(
-			'url'     => $url,
-			'context' => 'prepared',
-		) === $input
+		static fn( $input ) => in_array( $input['url'], array( $url, $url.'?lang=fr', $url.'?q=service', $site.'/news?q=music' ), true ) && 'prepared' === $input['context']
 	),
 	'Native permission rechecked at execution'
 );
 cache_check( array_all( $files, static fn( $file ) => ! file_exists( WP_ROCKET_CACHE_PATH . $file ) ), 'Only selected public page variants removed' );
-cache_check( cache_unchanged( $protected ), 'Queries, child, sibling, home, unrelated file, other hosts and logged-in cache preserved byte for byte' );
-cache_check( array( array( 'varnish', $url ), array( 'cloudflare', array( $url ) ), array( 'preload', $url ) ) === $calls->requests && ! $hooks, 'Enabled provider services receive the single original URL without general purge hooks' );
+cache_check( cache_unchanged( $protected ), 'Other resources, child, sibling, home, unrelated files, other hosts and logged-in cache preserved byte for byte' );
+$expected_urls = array( $url, $url.'?lang=fr', $url.'?q=service', $site.'/news?q=music' );
+$sent = array_column( array_slice( $calls->requests, 0, 4 ), 1 );
+cache_check( count( $sent )===4 && !array_diff($expected_urls,$sent) && $calls->requests[4]===array('cloudflare',$sent) && $calls->requests[5]===array('preload',$url) && !$hooks, 'Only preflighted addresses sent and one canonical preload requested' );
+cache_check( 'verified_absent'===$result['public_files'] && $result['addresses']===4, 'Verified page result covers both query directory layouts' );
 
+// Use a real published WordPress plain permalink, with desktop and mobile variants.
+global $wp_rewrite;
+update_option( 'permalink_structure', '' );
+$wp_rewrite->init();
+$plain_id = wp_insert_post( array( 'post_title' => 'Cache isolation fixture', 'post_status' => 'publish' ) );
+$plain = get_permalink( $plain_id );
+cache_check( $plain === $site . '/?p=' . $plain_id, 'Native WordPress plain permalink ' . $plain . ' at ' . $site );
+$selected = array( $host . '/#p=' . $plain_id . '/index.html', $host . '/#q=one&p=' . $plain_id . '/index-mobile-https.html_gzip' );
+$untouched = array_merge( $protected, array( $host . '/#p=' . ( $plain_id + 1 ) . '/index.html', $host . '/#page_id=' . $plain_id . '/index.html', $host . '/#q=one/index.html' ) );
+array_walk( $selected, 'cache_seed' );
+array_walk( $untouched, 'cache_seed' );
+$conflict = $host . '/#p=' . $plain_id . '&page_id=20/index.html';
+cache_seed( $conflict );
+$calls->requests = array();
+cache_check( cache_error( $clear( $plain ), 'church_connector_shared_cache_path' ) && cache_unchanged( array_merge( $untouched, $selected, array( $conflict ) ) ) && ! $calls->requests, 'Conflicting selectors halt before changes' );
+unlink( WP_ROCKET_CACHE_PATH . $conflict );
+rmdir( dirname( WP_ROCKET_CACHE_PATH . $conflict ) );
+$result = $clear( $plain );
+cache_check( ! is_wp_error( $result ) && 2 === $result['addresses'] && array_all( $selected, static fn( $file ) => ! file_exists( WP_ROCKET_CACHE_PATH . $file ) ) && cache_unchanged( $untouched ), 'Only the requested post and matching reordered query selector cleared' );
+cache_check( ! in_array( 'preload', array_column( $calls->requests, 0 ), true ), 'Plain permalink never preloads the home page' );
+wp_delete_post( $plain_id, true );
+cache_check( is_wp_error( $clear( $plain ) ), 'Missing plain permalink refused' );
+$wp_rewrite->set_permalink_structure( '/%postname%/' );
 $accent  = $site . '/caf%C3%A9/';
 $encoded = $host . '/caf%c3%a9/index-https.html';
 cache_seed( $encoded );
@@ -261,7 +300,9 @@ add_filter( 'pre_option_siteurl', $install );
 cache_check( true === \ChurchWebsiteConnector\configure( $settings ) && $parish === \ChurchWebsiteConnector\bound_site() && \ChurchWebsiteConnector\is_bound(), 'Bind the isolated subdirectory fixture' );
 $single = static fn( $address ) => $one->execute( array( 'site_url' => $parish, 'url' => $address ) );
 $target = $host . '/parish/News/index-https.html';
-$keep   = array( $host . '/parishioner/News/index-https.html', $host . '/parish/News/#q=1/index-https.html', $host . '/parish/News/child/index-https.html', $host . '/parish/other/index-https.html' );
+$selected_query = $host . '/parish/News/#q=1/index-https.html';
+cache_seed($selected_query);
+$keep   = array( $host . '/parishioner/News/index-https.html', $host . '/parishioner/News/#q=1/index-https.html', $host . '/parish/News/child/index-https.html', $host . '/parish/other/index-https.html' );
 cache_seed( $target );
 $case_variant = $host . '/parish/news/index-https.html';
 if ( ! file_exists( WP_ROCKET_CACHE_PATH . $case_variant ) ) {
@@ -282,9 +323,9 @@ $approved          = $parish . '/News/';
 $result            = $single( $approved );
 cache_check( ! is_wp_error( $result ), is_wp_error( $result ) ? $result->get_error_code() : 'Approved subdirectory clear accepted' );
 clearstatcache();
-cache_check( ! file_exists( WP_ROCKET_CACHE_PATH . $target ) && cache_unchanged( $keep ), 'Only the approved subdirectory file is removed' );
-cache_check( $permission_inputs && array_all( $permission_inputs, static fn( $input ) => $approved === $input['url'] ), 'Native subdirectory permission receives original URL' );
-cache_check( array( array( 'varnish', $approved ), array( 'cloudflare', array( $approved ) ), array( 'preload', $approved ) ) === $calls->requests && ! $hooks, 'Exact subdirectory service inputs' );
+cache_check( ! file_exists( WP_ROCKET_CACHE_PATH . $target ) && ! file_exists( WP_ROCKET_CACHE_PATH . $selected_query ) && cache_unchanged( $keep ), 'Only the approved subdirectory file is removed' );
+cache_check( $permission_inputs && array_all( $permission_inputs, static fn( $input ) => in_array( $input['url'],array($approved,$approved.'?q=1'),true ) ), 'Native subdirectory permission receives original URL' );
+cache_check( array( array( 'varnish', $approved ), array( 'varnish', $approved.'?q=1' ), array( 'cloudflare', array( $approved, $approved.'?q=1' ) ), array( 'preload', $approved ) ) === $calls->requests && ! $hooks, 'Exact subdirectory service inputs' );
 remove_filter( 'pre_option_home', $home );
 remove_filter( 'pre_option_siteurl', $install );
 update_option( \ChurchWebsiteConnector\SETTINGS, $settings );
