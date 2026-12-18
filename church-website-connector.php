@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 2.1.0
+ * Version: 2.1.1
  * Requires at least: 7.2
  * Requires PHP: 8.5
  * Author: Church Website Toolkit
@@ -17,7 +17,7 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '2.1.0';
+const VERSION  = '2.1.1';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
@@ -74,8 +74,17 @@ function current_identity(): array {
 }
 
 function valid_identity( array $identity ): bool {
-	return valid_address( $identity['home'] ?? '' ) && valid_address( $identity['wordpress'] ?? '' )
-		&& wp_parse_url( $identity['home'], PHP_URL_HOST ) === wp_parse_url( $identity['wordpress'], PHP_URL_HOST );
+	// Only reuse the syntax check for this exact pair. Never cache the site binding.
+	static $valid_pair = null;
+	$pair              = array( $identity['home'] ?? '', $identity['wordpress'] ?? '' );
+	if ( $pair === $valid_pair ) {
+		return true;
+	}
+	if ( ! valid_address( $pair[0] ) || ! valid_address( $pair[1] ) || wp_parse_url( $pair[0], PHP_URL_HOST ) !== wp_parse_url( $pair[1], PHP_URL_HOST ) ) {
+		return false;
+	}
+	$valid_pair = $pair;
+	return true;
 }
 
 function bound_site(): string {
@@ -125,7 +134,8 @@ function legacy_used_css(): array {
 }
 
 function feature_enabled( string $feature ): bool {
-	return is_bound() && true === ( settings()[ $feature ] ?? in_array( $feature, array( 'rest_tools', 'imagify_pdf_protection', 'disable_comments', 'yoast_duplicate_post' ), true ) );
+	$saved = settings();
+	return settings_are_bound( $saved ) && true === ( $saved[ $feature ] ?? in_array( $feature, array( 'rest_tools', 'imagify_pdf_protection', 'disable_comments', 'yoast_duplicate_post' ), true ) );
 }
 
 /** Grant only the current administrator, and only when native Used CSS is ready. */
@@ -340,16 +350,27 @@ require_once __DIR__ . '/includes/used-css.php';
 require_once __DIR__ . '/includes/page-cache.php';
 require_once __DIR__ . '/includes/compatibility.php';
 require_once __DIR__ . '/includes/rest-tools.php';
-require_once __DIR__ . '/includes/post-files.php';
-require_once __DIR__ . '/includes/post-details.php';
-require_once __DIR__ . '/includes/draft-blocks.php';
-require_once __DIR__ . '/includes/block-fields.php';
-require_once __DIR__ . '/includes/page-body.php';
+
+/** Load editorial callbacks before registration, including nested REST dispatches. */
+function load_editorial_tools(): void {
+	require_once __DIR__ . '/includes/post-files.php';
+	require_once __DIR__ . '/includes/post-details.php';
+	require_once __DIR__ . '/includes/draft-blocks.php';
+	require_once __DIR__ . '/includes/block-fields.php';
+	require_once __DIR__ . '/includes/page-body.php';
+	require_once __DIR__ . '/includes/editorial.php';
+	require_once __DIR__ . '/includes/navigation.php';
+	require_once __DIR__ . '/includes/elements.php';
+}
+
+if ( 'cli' === PHP_SAPI || is_admin() || wp_doing_cron() || did_action( 'wp_abilities_api_init' ) ) {
+	load_editorial_tools();
+} else {
+	add_action( 'wp_abilities_api_init', __NAMESPACE__ . '\\load_editorial_tools', -1 );
+}
+
 require_once __DIR__ . '/includes/post-tools.php';
 require_once __DIR__ . '/includes/routine-notices.php';
-require_once __DIR__ . '/includes/editorial.php';
-require_once __DIR__ . '/includes/navigation.php';
-require_once __DIR__ . '/includes/elements.php';
 require_once __DIR__ . '/includes/editorial-abilities.php';
 require_once __DIR__ . '/includes/scoped-abilities.php';
 require_once __DIR__ . '/includes/yoast-duplicate-post.php';

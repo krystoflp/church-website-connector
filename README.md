@@ -46,7 +46,12 @@ Both tools require a signed-in administrator with plugin update permission. Each
 
 ## Single-page cache clearing
 
-ChurchWeb Connector 1.14.0 adds `church-connector/clear-page-cache` on the verified GeneratePress MCP connection. Supply the bound site address and one public URL. A website project’s standing authorisation covers a necessary single-page clear. WP Rocket 3.24.x checks the account’s permission. The tool clears the named page’s public WP Rocket files on the bound host. It preserves child pages, siblings, separately cached query variants and logged-in cache directories. It passes only the requested URL to WP Rocket’s enabled Varnish, Cloudflare and preload services. Other third-party purge hooks are skipped. With Sucuri cache synchronisation or a managed GoDaddy VIP, the tool declines the request before clearing anything. Check the public page after the clear.
+Use `church-connector/clear-page-cache` on the verified GeneratePress MCP connection with the bound site address and one canonical public URL. Confirm that the operation is authorised. WP Rocket 3.24.x checks the account’s permission.
+
+In 2.1.1, both page-cache and page-scoped Used CSS clears include desktop and mobile query variants verified to belong to the selected page. They preserve child pages, siblings, other page identifiers and signed-in caches. Ambiguous targets are refused. A page-cache clear leaves Used CSS records alone. A page-scoped Used CSS clear also removes the associated cached HTML, so avoid an immediate second purge.
+
+For a page-cache clear, the Connector sends selected addresses to enabled Varnish and Cloudflare services and requests preload once when the path identifies the page. It skips general purge hooks and declines integrations that require a wider flush. A refusal does not authorise a wider clear. Verify the signed-out page afterwards and check external caches and Used CSS regeneration separately.
+
 
 ## Read the active plugin inventory
 
@@ -71,11 +76,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Version 2.1.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
+Version 2.1.1 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
-Upgrade PHP before installing 2.1.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
+Upgrade PHP before installing 2.1.1. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace ChurchWebsiteConnector\UsedCss;
 
 use ChurchWebsiteConnector\AdminRequest;
+use ChurchWebsiteConnector\CacheVariants;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -274,7 +275,7 @@ function register_abilities(): void {
 		'church-connector/clear-used-css',
 		array(
 			'label'               => 'Clear Church Website Used CSS',
-			'description'         => 'WRITE ACTION: clear generated Used CSS and associated page cache on the configured website. Ask for client approval before execution. Prefer scope page with a published page/post ID. Whole-site scope requires confirm_site=true. This does not wait for regeneration.',
+			'description'         => 'Clear Used CSS and page cache for a published page/post ID, including mobile, desktop and same-page query variants. Require authorisation. For substantial visitor display problems likely fixed by this clear, applicable standing approval covers a separate whole-site request after shared_cache_path unless the user explicitly limited scope. Recheck both site addresses, readiness, permissions, lock and cooldown. Use scope=site, confirm_site=true and omit post_id. Never widen on other failures. Verify signed-out display and regeneration separately.',
 			'category'            => 'church-connector',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -324,7 +325,7 @@ function status( $input = array() ) {
 	return array(
 		'site_url'                   => site(),
 		'ready'                      => ! is_wp_error( $ready ),
-		'message'                    => is_wp_error( $ready ) ? $ready->get_error_message() : 'Ready. Client approval is required before a clear.',
+		'message'                    => is_wp_error( $ready ) ? $ready->get_error_message() : 'Ready. Use applicable client approval and honour explicit scope limits.',
 		'wp_rocket_version'          => defined( 'WP_ROCKET_VERSION' ) ? WP_ROCKET_VERSION : null,
 		'cooldown_seconds_remaining' => max( 0, COOLDOWN - ( time() - (int) get_option( LAST, 0 ) ) ),
 		'regeneration'               => 'Separate asynchronous WP Rocket process; a clear does not prove regeneration completed.',
@@ -345,7 +346,7 @@ function target( $input ) {
 		return error( 'wrong_site', 'The request must explicitly identify the configured website.', 403 );
 	}
 	if ( ( $input['scope'] ?? null ) === 'site' ) {
-		if ( ( $input['confirm_site'] ?? false ) !== true || isset( $input['post_id'] ) ) {
+		if ( ( $input['confirm_site'] ?? false ) !== true || array_key_exists( 'post_id', $input ) ) {
 			return error( 'confirmation_required', 'Whole-site scope requires confirm_site=true and no post_id.' );
 		}
 		return array(
@@ -354,22 +355,17 @@ function target( $input ) {
 			'url'     => site(),
 		);
 	}
-	if ( ( $input['scope'] ?? null ) !== 'page' || ! isset( $input['post_id'] ) || ! is_int( $input['post_id'] ) || $input['post_id'] < 1 ) {
+	if ( ( $input['scope'] ?? null ) !== 'page' || ( array_key_exists( 'confirm_site', $input ) && false !== $input['confirm_site'] ) || ! isset( $input['post_id'] ) || ! is_int( $input['post_id'] ) || $input['post_id'] < 1 ) {
 		return error( 'invalid_input', 'Page scope requires a positive integer post_id.' );
 	}
 	$post = get_post( $input['post_id'] );
-	if ( ! $post || ! in_array( $post->post_type, array( 'page', 'post' ), true ) || 'publish' !== $post->post_status || ! empty( $post->post_password ) ) {
+	if ( ! $post || ! in_array( $post->post_type, array( 'page', 'post' ), true ) || 'publish' !== $post->post_status || '' !== $post->post_password ) {
 		return error( 'invalid_page', 'Choose an existing, published, non-password-protected page or post.' );
 	}
 	$url   = get_permalink( $post->ID );
 	$parts = $url ? wp_parse_url( $url ) : false;
 	if ( ! $parts || ! public_cache_url( $url, $parts ) ) {
 		return error( 'invalid_page', 'The canonical page address must belong to the configured website.' );
-	}
-	// WP Rocket also removes query-variant directories below a URL when purging its disk cache.
-	if ( isset( $parts['query'] ) || ( '' === (string) get_option( 'permalink_structure' ) && untrailingslashit( $url ) === site() )
-		|| ( function_exists( 'get_rocket_cache_query_string' ) && get_rocket_cache_query_string() ) ) {
-		return error( 'shared_cache_path', 'WP Rocket can clear other query-string addresses from this cache path. A single-page clear cannot isolate it. If the whole website should be cleared, choose whole-site scope and confirm it separately.', 409 );
 	}
 	return array(
 		'scope'   => 'page',
@@ -380,7 +376,7 @@ function target( $input ) {
 
 /**
  * Keep the approved spelling. Only encode non-ASCII bytes for the RFC parser.
- * Each caller separately checks for a shared query cache.
+ * The cache planner separately checks the canonical target and its variants.
  *
  * @param string $url   Unmodified input or WordPress permalink.
  * @param array  $parts WordPress components of the same address.
@@ -473,90 +469,6 @@ function audit( array $record ): void {
 	\ChurchWebsiteConnector\RestTools\append_audit( LOG, array_merge( $entry, $record ) );
 }
 
-/** Keep WP Rocket's Varnish request scoped to the exact canonical URL of this page. */
-function with_exact_cache_url( string $canonical, callable $operation ): void {
-	$host    = wp_parse_url( $canonical, PHP_URL_HOST );
-	$path    = wp_parse_url( $canonical, PHP_URL_PATH ) ?? '/';
-	$varnish = trailingslashit( $path );
-	$exact   = static function ( $parts ) use ( $host, $path, $varnish ) {
-		// WP Rocket 3.24's page subscriber appends "/?regex", which the Varnish sender expands to ".*".
-		if ( 'regex' === ( $parts['query'] ?? '' ) && 'https' === ( $parts['scheme'] ?? '' ) && ( $parts['host'] ?? '' ) === $host && ( $parts['path'] ?? '' ) === $varnish ) {
-			$parts['query'] = '';
-			$parts['path']  = $path;
-		}
-		return $parts;
-	};
-	add_filter( 'rocket_parse_url', $exact, PHP_INT_MIN );
-	try {
-		$operation();
-	} finally {
-		remove_filter( 'rocket_parse_url', $exact, PHP_INT_MIN );
-	}
-}
-
-/**
- * WP Rocket 3.24 matches host prefixes and deletes every file and every
- * query directory in the selected folder. Check its actual selection first.
- *
- * @param string $canonical Approved permalink including its original slash.
- * @param object $query     WP Rocket Used CSS query service.
- * @return bool
- */
-function isolated_page_cache( string $canonical, $query ): bool {
-	if ( ! function_exists( '_rocket_get_cache_dirs' ) || ! function_exists( 'get_rocket_parse_url' ) ) {
-		return false;
-	}
-	$url  = untrailingslashit( $canonical );
-	$rows = $query->get_rows_by_url( $url );
-	// A case-insensitive database comparison may return a different URL.
-	if ( false !== $rows && ( ! is_array( $rows ) || ! array_all( $rows, static fn( $row ) => ( $row->url ?? null ) === $url ) ) ) {
-		return false;
-	}
-	$parts  = get_rocket_parse_url( $url );
-	$host   = wp_parse_url( $url, PHP_URL_HOST );
-	$path   = wp_parse_url( $url, PHP_URL_PATH ) ?? '';
-	$bucket = apply_filters( 'rocket_url_no_dots', false ) ? str_replace( '.', '_', $host ) : $host;
-	if ( ( $parts['host'] ?? null ) !== $host || ( $parts['path'] ?? '' ) !== $path ) {
-		return false;
-	}
-	foreach ( _rocket_get_cache_dirs( $bucket ) as $directory ) {
-		$dir = $directory . $path;
-		if ( ! file_exists( $dir ) && ! is_link( $dir ) ) {
-			continue;
-		}
-		$root = defined( 'WP_ROCKET_CACHE_PATH' ) ? realpath( WP_ROCKET_CACHE_PATH ) : false;
-		if ( ! $root || $directory !== $root . '/' . $bucket || realpath( $dir ) !== $dir || ! is_dir( $dir ) ) {
-			return false;
-		}
-		foreach ( new \FilesystemIterator( $dir ) as $file ) {
-			if ( $file->isLink() || str_contains( $file->getFilename(), '#' )
-				|| ( ! $file->isDir() && ( ! $file->isFile() || ! public_cache_file( $file->getFilename() ) ) ) ) {
-				return false;
-			}
-		}
-	}
-	return true;
-}
-
-/**
- * Identify the single public page files used by the cache writer.
- *
- * @param string $name File name within the selected page directory.
- * @return bool
- */
-function public_cache_file( string $name ): bool {
-	return 1 === preg_match( '/\A(?:index(?:-[-a-zA-Z0-9_]*)?\.html(?:_gzip)?|\.mobile-active|\.no-webp)\z/', $name );
-}
-
-function clear_page( $controller, string $canonical ): void {
-	with_exact_cache_url(
-		$canonical,
-		static function () use ( $controller, $canonical ) {
-			$controller->clear_url_usedcss( untrailingslashit( $canonical ) );
-		}
-	);
-}
-
 function clear( $input ) {
 	$allowed = permission();
 	if ( is_wp_error( $allowed ) ) {
@@ -579,15 +491,19 @@ function clear( $input ) {
 		if ( $remaining > 0 ) {
 			return error( 'cooldown', 'Wait ' . $remaining . ' seconds before another Used CSS clear.', 429 );
 		}
+		$plan = null;
 		if ( 'page' === $target['scope'] ) {
-			try {
-				$isolated = target( $input ) === $target && isolated_page_cache( $target['url'], $services['query'] );
-			} catch ( \Throwable $exception ) {
-				$isolated = false;
+			require_once __DIR__ . '/cache-variants.php';
+			$plan = CacheVariants\plan( $target['url'], $target['post_id'], $services );
+			if ( is_wp_error( $plan ) ) {
+				if ( 'church_connector_shared_cache_path' === $plan->get_error_code() ) {
+					return error( 'shared_cache_path', 'WP Rocket cannot isolate this page (shared_cache_path). Nothing was cleared. For a substantial visitor display problem likely fixed by Used CSS, follow applicable standing approval unless explicitly restricted. Recheck site identity, status, permissions, lock and cooldown before a separate scope=site, confirm_site=true request without post_id.', 409 );
+				}
+				return $plan;
 			}
-			if ( ! $isolated ) {
-				return error( 'shared_cache_path', 'WP Rocket cannot isolate this page in the cache. No Used CSS was cleared.', 409 );
-			}
+		}
+		if ( target( $input ) !== $target || true !== permission() || ! \ChurchWebsiteConnector\feature_enabled( 'used_css' ) ) {
+			return error( 'changed', 'Recheck the website, target and permissions before retrying.', 409 );
 		}
 		// Reserve the cooldown before any side effect, including partially failing operations.
 		$reserved = time();
@@ -601,13 +517,9 @@ function clear( $input ) {
 				throw new \RuntimeException( 'Site-wide Used CSS clearing could not be verified.' );
 			}
 			rocket_clean_domain();
-		} else {
-			$canonical     = $target['url'];
-			$target['url'] = untrailingslashit( $canonical );
-			clear_page( $services['controller'], $canonical );
-			if ( $services['query']->get_rows_by_url( $target['url'] ) ) {
-				throw new \RuntimeException( 'Page Used CSS clearing could not be verified.' );
-			}
+		} elseif ( is_array( $plan ) ) {
+			CacheVariants\execute( $plan, $services );
+			$target['url'] = untrailingslashit( $target['url'] );
 		}
 		$result = array_merge(
 			$target,
@@ -619,6 +531,11 @@ function clear( $input ) {
 				'message'      => 'Used CSS cleared. WP Rocket regenerates it separately through visits/preloading; regeneration is not yet verified.',
 			)
 		);
+		if ( is_array( $plan ) ) {
+			$result['public_files'] = 'verified_absent';
+			$result['addresses']    = count( $plan['urls'] );
+			$result['css_rows']     = array_sum( $plan['records'] );
+		}
 		audit( array_merge( $target, array( 'status' => 'cleared' ) ) );
 		return $result;
 	} catch ( \Throwable $e ) {
@@ -641,7 +558,7 @@ function admin_page(): void {
 	echo '<div class="wrap"><h1>Church Website Used CSS</h1><p>Site: ' . esc_html( site() ) . '</p>';
 	echo '<p><strong>' . esc_html( $status['message'] ) . '</strong></p>';
 	echo '<p>WP Rocket: ' . esc_html( (string) $status['wp_rocket_version'] ) . '. Cooldown remaining: ' . esc_html( (string) $status['cooldown_seconds_remaining'] ) . ' seconds.</p>';
-	echo '<p>MCP abilities: <code>church-connector/used-css-status</code> (read-only) and <code>church-connector/clear-used-css</code> (write). Only an eligible administrator activating or saving ChurchWeb Connector settings receives the additional clearing permission. Use client approval for the write action.</p>';
+	echo '<p>MCP abilities: <code>church-connector/used-css-status</code> (read-only) and <code>church-connector/clear-used-css</code> (write). Only an eligible administrator activating or saving ChurchWeb Connector settings receives the additional clearing permission. Use applicable client approval. Page clearing includes matching query variants. Check authorisation and confirm whole-site scope separately if the page cannot be isolated.</p>';
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 	wp_nonce_field( 'church_connector_used_css' );
 	echo '<input type="hidden" name="action" value="church_connector_used_css"><p><label for="ct-scope">Scope</label> <select id="ct-scope" name="scope"><option value="page">One published page or post</option><option value="site">Whole website</option></select></p>';
