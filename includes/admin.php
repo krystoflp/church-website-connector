@@ -383,6 +383,11 @@ function admin_save(): void {
 		foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools', 'imagify_pdf_protection', 'disable_comments' ) as $key ) {
 			$flags[ $key ] = isset( $_POST[ $key ] ) && '1' === $_POST[ $key ];
 		}
+		if ( isset( $_POST['revision_days'] ) || isset( $_POST['revision_minimum'] ) || isset( $_POST['revision_retention'] ) ) {
+			$flags['revision_retention'] = isset( $_POST['revision_retention'] ) && '1' === $_POST['revision_retention'];
+			$flags['revision_days']      = AdminRequest\post_id( $_POST, 'revision_days' ) ?? 0;
+			$flags['revision_minimum']   = AdminRequest\post_id( $_POST, 'revision_minimum' ) ?? 0;
+		}
 	}
 	$result = configure( $flags, $review );
 	if ( is_wp_error( $result ) ) {
@@ -541,6 +546,7 @@ function admin_page(): void {
 		echo checked( true === ( $saved[ $key ] ?? in_array( $key, array( 'rest_tools', 'yoast_duplicate_post' ), true ) ), true, false ) . '> ' . esc_html( $label ) . '</label></p>';
 	}
 	Configuration\render();
+	RevisionRetention\render();
 	echo '</fieldset>';
 	echo '<p id="cwc-codex-access">Optional alternative connection only: this permits Codex sign-in directly through WP Rocket. It adds no tools to the single GeneratePress connection. This helper applies to WP Rocket’s native client trust checks. The primary GeneratePress connection uses GeneratePress’s own sign-in. The official Codex identity represents the shared application. It does not grant access to everyone using Codex or restrict access to a particular person, device, project or chat. Each connection needs an authorised WordPress account and native sign-in/consent. Other chats with access to your authorised connection can use its permissions.</p>';
 	echo '<p id="cwc-gp-bridge-access">The single GeneratePress method is enabled on a fresh installation. This checkbox shows the saved choice and takes effect when changed and saved. Existing websites retain their saved choice during updates. GeneratePress AI keys do not expire: protect them in your client’s secure credential store and revoke unused connections in Settings → GeneratePress AI. Enabling this adds the fixed connector and WP Rocket tool list to every authorised GeneratePress AI client on this website, including existing connections. Review those connections first. Native WordPress permissions and operation checks still apply. Disabling this checkbox removes the extra tools; it does not revoke native keys. Supported: GeneratePress AI 1.0.x.</p>';

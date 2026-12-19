@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 2.1.1
+ * Version: 2.2.0
  * Requires at least: 7.2
  * Requires PHP: 8.5
  * Author: Church Website Toolkit
@@ -17,7 +17,7 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '2.1.1';
+const VERSION  = '2.2.0';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
@@ -243,6 +243,12 @@ function configure( array $flags, string $reviewed_binding = '' ) {
 	foreach ( array( 'enabled', 'compatibility', 'codex', 'used_css' ) as $key ) {
 		$saved[ $key ] = ( $flags[ $key ] ?? false ) === true;
 	}
+	$retention = RevisionRetention\choices( $flags, $previous );
+	if ( is_wp_error( $retention ) ) {
+		return $retention;
+	}
+	$saved += $retention;
+
 	// Missing flags in older callers preserve this configuration choice; new or legacy absence receives the enabled default.
 	$saved['imagify_pdf_protection'] = ( $flags['imagify_pdf_protection'] ?? $previous['imagify_pdf_protection'] ?? true ) === true;
 	$saved['disable_comments']       = ( $flags['disable_comments'] ?? $previous['disable_comments'] ?? true ) === true;
@@ -346,6 +352,7 @@ function activate( $network_wide = false ): void {
 // Configuration hooks load on every request, independently of MCP readiness or sign-in.
 require_once __DIR__ . '/includes/configuration.php';
 require_once __DIR__ . '/includes/discussion.php';
+require_once __DIR__ . '/includes/revision-retention.php';
 require_once __DIR__ . '/includes/used-css.php';
 require_once __DIR__ . '/includes/page-cache.php';
 require_once __DIR__ . '/includes/compatibility.php';
@@ -394,6 +401,8 @@ require_once __DIR__ . '/includes/defaults.php';
 require_once __DIR__ . '/includes/status.php';
 
 register_activation_hook( __FILE__, __NAMESPACE__ . '\\activate' );
+register_activation_hook( __FILE__, __NAMESPACE__ . '\\RevisionRetention\\schedule' );
+add_action( 'deactivate_' . plugin_basename( __FILE__ ), __NAMESPACE__ . '\\RevisionRetention\\unschedule' );
 add_action( 'admin_menu', __NAMESPACE__ . '\\admin_menu' );
 add_action( 'admin_notices', __NAMESPACE__ . '\\dependency_notice' );
 add_action( 'admin_post_church_connector_save', __NAMESPACE__ . '\\admin_save' );

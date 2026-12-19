@@ -38,7 +38,9 @@ function safety_submit( $choices, $confirmation = '', $review = '', $method = 'P
 	$_POST = array( '_wpnonce' => wp_create_nonce( $confirmation ?: $review ), 'church_connector_review' => $review );
 	if ( $confirmation ) { $_POST['confirm_saved'] = '1'; $_POST['church_connector_rebind_nonce'] = wp_create_nonce( $confirmation ); }
 	foreach ( $choices as $key => $enabled ) {
-		if ( true === $enabled ) {
+		if ( in_array( $key, array( 'revision_days', 'revision_minimum' ), true ) ) {
+			$_POST[ $key ] = is_int( $enabled ) ? (string) $enabled : $enabled;
+		} elseif ( true === $enabled ) {
 			$_POST[ $key ] = '1';
 		}
 	}
@@ -68,6 +70,10 @@ function safety_submit( $choices, $confirmation = '', $review = '', $method = 'P
 }
 
 $original = C\settings();
+foreach ( array( '0', '1.5', ' 12', '1e2', array( '4' ), '3651' ) as $invalid ) {
+	$attempt = safety_submit( array( 'revision_retention' => true, 'revision_days' => $invalid, 'revision_minimum' => '25' ) );
+	safety_check( 400 === $attempt->getCode() && $original === C\settings(), 'Reject malformed retention form without changing settings' );
+}
 safety_check( 405 === safety_submit( array(), '', '', 'GET' )->getCode() && C\settings() === $original, 'A valid settings nonce cannot authorise a GET' );
 $padded_review = ' ' . C\settings_review_action( get_option( C\SETTINGS, null ), C\current_identity() );
 safety_check( 403 === safety_submit( array(), '', $padded_review )->getCode() && C\settings() === $original, 'Normalisation cannot turn a malformed review identifier into the expected action' );

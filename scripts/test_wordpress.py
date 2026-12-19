@@ -62,6 +62,24 @@ def future_zip(archive, target, version, future_version):
             future.writestr(name, data)
 
 
+def revision_steps(tests):
+    """Load each fixed limit before WordPress sets its own default."""
+    saves = (tests / 'revision-limits.php').read_text()
+    steps = [{'step': 'runPHP', 'code': saves.replace('__FIXED_LIMIT__', limit)}
+             for limit in ('false', '0', '10')]
+    steps.append({'step': 'runPHP', 'code': (tests / 'revision-retention.php').read_text()})
+    return steps
+
+
+def revision_report(reports):
+    cleanup = json.loads((reports / 'revision-retention.json').read_text())
+    saves = {limit: json.loads((reports / f'revision-limit-{limit}.json').read_text())
+             for limit in ('false', '0', '10')}
+    if cleanup['checks'] != len(cleanup['cases']) or cleanup['checks'] < 35 or any(len(cases) < 14 for cases in saves.values()):
+        raise RuntimeError('Incomplete revision retention tests')
+    return {'cleanup': cleanup, 'saves': saves}
+
+
 def upgrade_steps(tests, version, future):
     code = (tests / 'updates-integration.php').read_text().replace('__CURRENT_VERSION__', version).replace('__FUTURE_VERSION__', future)
     return [{'step': 'runPHP', 'code': code.replace('__UPGRADE_PHASE__', phase)}
@@ -114,6 +132,7 @@ def main():
         blueprint = json.loads(template.replace('__CONNECTOR_VERSION__', version)
                                .replace('__CONNECTOR_ZIP_SHA256__', digest))
         blueprint['preferredVersions'] = {'wp': wp, 'php': args.php_version}
+        blueprint['steps'][2:2] = revision_steps(tests)
         for name in ['page-cache-integration.php', 'styled-overlay.php', 'publication-guards.php', 'pdf-editor-integration.php', 'metadata-guards.php', 'discussion.php', 'settings-safety.php', 'used-css-grants.php', 'maintenance-integration.php']:
             code = (tests / name).read_text().replace('__CURRENT_VERSION__', version).replace('__FUTURE_VERSION__', future)
             if name == 'used-css-grants.php':
@@ -153,6 +172,7 @@ if ( true !== ChurchWebsiteConnector\configure( $flags ) ) {
                             str(reports / 'pdf-editor-cases.json'), '--chrome', args.editor_chrome], check=True)
         def report(name):
             return json.loads((reports / (name + '.json')).read_text())
+        revision_report(reports)
         install, status, admin, updater, rest = map(report, ['installation', 'status', 'maintenance', 'github-updates', 'rest-tools'])
         def version_parts(value):
             parts = value.split('.')

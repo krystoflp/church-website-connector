@@ -14,7 +14,7 @@ $revoked = \ChurchWebsiteConnector\UsedCss\revoke_grants();
 if ( is_wp_error( $revoked ) ) {
 	wp_die( esc_html( $revoked->get_error_message() ), '', array( 'response' => 500 ) );
 }
-foreach ( array( 'church_website_connector_settings', 'church_connector_used_css_log', 'church_connector_used_css_lock', 'church_connector_used_css_last_clear' ) as $option ) {
+foreach ( array( 'church_website_connector_settings', 'church_connector_used_css_log', 'church_connector_used_css_lock', 'church_connector_used_css_last_clear', 'church_connector_optimised_files_last_clear' ) as $option ) {
 	delete_option( $option );
 }
 
@@ -50,11 +50,13 @@ if ( is_object( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
 		}
 	}
 }
+delete_option( 'church_connector_revision_run' );
 delete_option( 'church_connector_rest_audit' );
 delete_option( 'church_connector_footer_recovery' );
 delete_option( 'church_connector_notice_reference' );
 if ( function_exists( 'wp_unschedule_hook' ) ) {
 	wp_unschedule_hook( 'church_connector_expire_rest_preview' );
+	wp_unschedule_hook( 'church_connector_revision_cleanup' );
 }
 
 foreach ( array( 'church_connector_redirect_lock', 'church_connector_redirect_audit' ) as $option ) {
