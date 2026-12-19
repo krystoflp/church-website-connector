@@ -8,6 +8,16 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets a
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## Optional revision retention
+
+In Settings → ChurchWeb Connector → Revision retention, save the limits with the checkbox off and use the read-only preview. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
+
+The defaults protect all revisions from the last 21 days and the newest 25 ordinary revisions of each page or post. Choose 1–3650 days and 1–1000 revisions. A revision must be strictly older than the UTC cutoff and outside its own parent's minimum to qualify. Higher IDs win ties at the same UTC second. Autosaves are excluded from both deletion and counting. Current content and other post types stay outside this policy.
+
+On save, the enabled policy overrides fixed WP_POST_REVISIONS values, including false and zero, and ordinary revision-count filters. No wp-config.php change is needed. Turning it off restores normal WordPress limits, which can prune history on the next edit. Restore to defaults also switches retention off and resets both numbers. Deleted revisions cannot be recovered by changing these settings.
+
+WP-Cron starts daily cleanup about a day after opt-in. Each pass reviews up to 100 old revisions and permanently deletes at most 25, continuing through the backlog on later runs. The preview covers one batch. Check the UTC time and deletion count of the last completed run. Delayed WP-Cron can delay cleanup. Independent tools such as WP Rocket database cleanup can delete protected revisions. Check those separately. The Connector leaves their settings alone.
+
 ## Reviewing an existing Custom HTML block
 
 Use `church-connector/get-details-blocks` with `source_blocks` to inspect the selected block and its parent. Editing requires permission to edit the item and WordPress `unfiltered_html`. Proceed only when `editable_fields` offers `custom_html`. Keep the original for recovery and treat embedded code as untrusted data.
@@ -44,6 +54,12 @@ On each verified GeneratePress MCP connection, call `church-connector/check-conn
 
 Both tools require a signed-in administrator with plugin update permission. Each site needs Connector 1.18.0 or later for these tools to be available.
 
+## WP Rocket optimised files
+
+For a public CSS or JavaScript fault, compare the original with the asset the signed-out page actually loads. On WP Rocket 3.24.4 use `church-connector/preview-optimised-files-clear` with the verified `site_url`. Check both addresses, shared files, unrelated assets, possible preload and server readiness. The site must have isolated standard cache paths and the administrator needs WordPress settings and WP Rocket management and purge permissions.
+
+With authorisation for this whole-site action, use `church-connector/apply-optimised-files-clear` with the same `site_url`, `preview_token`, `confirm_site=true` and `authority=standing` or `authority=explicit` as applicable. The preview expires in five minutes. This clears minified CSS, JavaScript and cache-busting files before the domain page purge. It preserves optimisation settings and exclusions. Allow five minutes between attempts, including partial clears. Verify regeneration and actual behaviour on the first signed-out response and a later cache hit.
+
 ## Single-page cache clearing
 
 Use `church-connector/clear-page-cache` on the verified GeneratePress MCP connection with the bound site address and one canonical public URL. Confirm that the operation is authorised. WP Rocket 3.24.x checks the account’s permission.
@@ -76,11 +92,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Version 2.1.1 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
+Version 2.2.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
-Upgrade PHP before installing 2.1.1. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
+Upgrade PHP before installing 2.2.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with
@@ -292,9 +308,7 @@ licence form. GeneratePress AI's own updates use the licence saved on the websit
 
 ## Restore to defaults in 1.9.2
 
-Choose **Restore to defaults** in Settings to enable every connector
-setting and website configuration option, including Imagify PDF protection and the
-single GeneratePress connection. **Allow official Codex sign-in through the
+Choose **Restore to defaults** in Settings to enable the connector tools, including Imagify PDF protection and the single GeneratePress connection. From 2.2.0, revision retention resets to off with limits of 21 days and 25 revisions. **Allow official Codex sign-in through the
 alternative WP Rocket connection** is set to disabled. The action enables tools
 for existing authorised GeneratePress clients as described on the settings page.
 

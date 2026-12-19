@@ -110,6 +110,10 @@ function register(): void {
 	if ( ! available() || ! function_exists( 'wp_register_ability' ) ) {
 		return;
 	}
+	if ( defined( 'WP_ROCKET_VERSION' ) && '3.24.4' === WP_ROCKET_VERSION ) {
+		require_once __DIR__ . '/optimised-files.php';
+		Connector\OptimisedFiles\register();
+	}
 	wp_register_ability(
 		'church-connector/clear-page-cache',
 		array(

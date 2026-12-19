@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.1.1
+Stable tag: 2.2.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -9,6 +9,16 @@ One reusable WordPress plugin for GeneratePress AI, WP Rocket and protected
 website configuration and tools through MCP. It protects PDFs from Imagify optimisation and adds PDF uploads, page/post/media metadata tools,
 optional Redirection, SEO, Yoast Duplicate Post, snippet and form-design management and Used CSS clearing. Install the same ZIP on
 each compatible website; no site-specific code or ZIP rebuild is needed.
+
+== Optional revision retention ==
+
+In Settings → ChurchWeb Connector → Revision retention, save the limits with the checkbox off and use the read-only preview. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
+
+The defaults protect all revisions from the last 21 days and the newest 25 ordinary revisions of each page or post. Choose 1–3650 days and 1–1000 revisions. A revision must be strictly older than the UTC cutoff and outside its own parent's minimum to qualify. Higher IDs win ties at the same UTC second. Autosaves are excluded from both deletion and counting. Current content and other post types stay outside this policy.
+
+On save, the enabled policy overrides fixed WP_POST_REVISIONS values, including false and zero, and ordinary revision-count filters. No wp-config.php change is needed. Turning it off restores normal WordPress limits, which can prune history on the next edit. Restore to defaults also switches retention off and resets both numbers. Deleted revisions cannot be recovered by changing these settings.
+
+WP-Cron starts daily cleanup about a day after opt-in. Each pass reviews up to 100 old revisions and permanently deletes at most 25, continuing through the backlog on later runs. The preview covers one batch. Check the UTC time and deletion count of the last completed run. Delayed WP-Cron can delay cleanup. Independent tools such as WP Rocket database cleanup can delete protected revisions. Check those separately. The Connector leaves their settings alone.
 
 == Classic footer copyright ==
 
@@ -37,6 +47,16 @@ services and requests preload once when the page can be identified by path.
 It skips general purge hooks and declines integrations requiring a wider
 flush. Check the public page signed out after clearing. External purges
 and regeneration require separate verification.
+
+== Refresh optimised CSS and JavaScript ==
+
+For a confirmed stale or faulty optimised file, first compare the original with the exact file loaded by a signed-out visitor. A page clear alone can leave the old file in place. This separate whole-site operation requires an administrator with manage_options, rocket_manage_options and rocket_purge_cache on the enabled GeneratePress connection.
+
+1. Call `church-connector/preview-optimised-files-clear` with the verified site_url. Review the counts and workload, including unrelated CSS and JavaScript, shared third-party files and possible preload. Confirm that the server is ready.
+2. Within five minutes, call `church-connector/apply-optimised-files-clear` as the same administrator with site_url, preview_token, confirm_site=true and authority. Use "standing" only if existing authorisation covers this particular fault and scope. Otherwise obtain approval and use "explicit". These values acknowledge the client's review. They do not grant WordPress permissions.
+3. Verify the linked files and affected behaviour signed out, then confirm a later cache hit. Local removal does not establish regeneration, preload completion or upstream delivery. Check for partial results before any retry. A five-minute cooldown applies even after a partial clear.
+
+The tools support WP Rocket 3.24.4 on a single root site with standard isolated cache paths. They refuse ambiguous directories, links, additional domains, active imports or preload and scans over 25,000 entries. They use WP Rocket to remove minified and cache-busting files before the domain page purge. Connected integrations may also purge upstream caches. Optimisation settings and exclusions stay unchanged. Page and Used CSS clears remain separate.
 
 == Public discussion ==
 
@@ -630,6 +650,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.2.0 =
+* Preview and clear site-wide WP Rocket optimised CSS and JavaScript through GeneratePress with separate authority, permission checks and local verification.
+* Add optional daily page and post revision retention with configurable age and minimum history, a read-only preview and last cleanup results.
 
 = 2.1.1 =
 * Include matching desktop and mobile query variants in single-page cache and Used CSS clears. Check local files and generated records and refuse ambiguous selections.

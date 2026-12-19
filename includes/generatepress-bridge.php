@@ -14,6 +14,8 @@ const ABILITIES = array(
 	'church-connector/used-css-status',
 	'church-connector/clear-used-css',
 	'church-connector/clear-page-cache',
+	'church-connector/preview-optimised-files-clear',
+	'church-connector/apply-optimised-files-clear',
 	'church-connector/upload-pdf',
 	'church-connector/rest-capabilities',
 	'church-connector/get-item-details',
