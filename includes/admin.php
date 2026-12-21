@@ -254,6 +254,7 @@ function mcp_connection_status( $input = array() ) {
 	if ( 'red' === ObjectCacheStatus\status()['level'] ) {
 		$status['serious_issues'][] = 'persistent_object_cache';
 	}
+	$status['server_resources'] = Resources\snapshot();
 	return $status;
 }
 
@@ -265,11 +266,10 @@ function register_status_ability(): void {
 		'church-connector/connection-status',
 		array(
 			'label'               => 'ChurchWeb Connector status',
-			'description'         => 'Read website identity, readiness, connector automatic-update policy and recorded GitHub check times. Requires a bound website and an administrator.',
+			'description'         => 'Read website identity, readiness, shared RAM and swap, OPcache instance and PHP request diagnostics, connector automatic-update policy and recorded GitHub check times. Requires a bound website and an administrator.',
 			'category'            => 'church-connector',
 			'input_schema'        => array(
 				'type'                 => 'object',
-				'properties'           => new \stdClass(),
 				'additionalProperties' => false,
 			),
 			'permission_callback' => __NAMESPACE__ . '\\status_permission',
@@ -514,6 +514,9 @@ function admin_page(): void {
 	}
 
 	Status\render( $status );
+	if ( $status['enabled_on_current_site'] ) {
+		Resources\render( Resources\snapshot() );
+	}
 	echo '<p><a href="' . esc_url( admin_url( 'options-general.php?page=generatepress-ai' ) ) . '">Open GeneratePress AI setup</a> · <a href="' . esc_url( admin_url( 'options-general.php?page=wprocket' ) ) . '">Open WP Rocket</a> · <a href="' . esc_url( admin_url( 'plugin-install.php?s=mcp-adapter&tab=search&type=term' ) ) . '">Find MCP Adapter</a> · <a href="' . esc_url( admin_url( 'plugins.php' ) ) . '">Manage installed plugins</a></p>';
 
 	echo '</section><section aria-labelledby="cwc-settings-title"><h2 id="cwc-settings-title">Settings</h2>';
