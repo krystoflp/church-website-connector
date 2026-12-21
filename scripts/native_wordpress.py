@@ -1,40 +1,37 @@
 """Run trusted connector test steps in a fresh WordPress installation on PHP CLI."""
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 from urllib.request import urlopen
 from zipfile import ZipFile
 
-SQLITE_SHA256 = '931fb6767b8296e69eb6e681725f4b194cc7faabb9b0976150553d14277bf798'
+from .mariadb_fixture import database
 
 
 def distributions(folder, version):
     core = folder / 'core.zip'
-    sqlite = folder / 'sqlite.zip'
-    for destination, url in (
-        (core, f'https://wordpress.org/wordpress-{version}.zip'),
-        (sqlite, 'https://downloads.wordpress.org/plugin/sqlite-database-integration.3.2.1.zip'),
-    ):
-        with urlopen(url, timeout=90) as response:
-            destination.write_bytes(response.read())
-    return core, sqlite
+    with urlopen(f'https://wordpress.org/wordpress-{version}.zip', timeout=90) as response:
+        core.write_bytes(response.read())
+    return core
 
 
 CONFIG = """<?php
+if (PHP_SAPI === 'cli') {
 $_SERVER['HTTP_HOST'] = $_SERVER['SERVER_NAME'] = 'connector.example';
 $_SERVER['SERVER_PROTOCOL'] = 'HTTP/1.1';
 $_SERVER['REQUEST_URI'] = '/';
 $_SERVER['REQUEST_METHOD'] = 'GET';
-$_SERVER['HTTPS'] = 'on';
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
-define('DB_NAME', 'fixture');
-define('DB_USER', 'fixture');
+}
+$_SERVER['HTTPS'] = 'on';
+define('DB_NAME', 'cwc_test');
+define('DB_USER', 'root');
 define('DB_PASSWORD', '');
-define('DB_HOST', 'localhost');
+define('DB_HOST', 'localhost:' . dirname(__DIR__) . '/mysql.sock');
 define('DB_CHARSET', 'utf8mb4');
 define('DB_COLLATE', '');
 define('WP_DEBUG', true);
@@ -52,6 +49,7 @@ define('WP_INSTALLING', true);
 require 'wordpress/wp-load.php';
 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 add_filter('pre_wp_mail', '__return_true');
+if ($wpdb->get_var('SELECT VERSION()') !== getenv('CWC_DB_VERSION')) throw new Exception('Wrong MariaDB version');
 wp_install('Fixture', 'admin', 'admin@example.com', false, '', wp_generate_password());
 if ($wp_version !== getenv('CWC_TEST_WORDPRESS')) throw new Exception('Wrong WordPress version');
 """
@@ -59,24 +57,18 @@ if ($wp_version !== getenv('CWC_TEST_WORDPRESS')) throw new Exception('Wrong Wor
 START = "<?php require '/wordpress/wp-load.php'; wp_set_current_user(1);"
 
 
-def run_native(blueprint, folder, core, sqlite, mounts, check_output):
+def run_native(blueprint, folder, core, mounts, check_output, after_steps=None):
     """Only the bundled, local subset of steps used by the connector is supported."""
     expected = os.environ['CWC_PHP_PATCH']
-    if subprocess.check_output(['php', '-r', 'echo PHP_VERSION;'], text=True) != expected:
+    actual = subprocess.check_output(['php', '-r', 'echo PHP_VERSION;'], text=True)
+    if actual != expected:
         raise ValueError(f'Native PHP must be {expected}')
-    if hashlib.sha256(sqlite.read_bytes()).hexdigest() != SQLITE_SHA256:
-        raise ValueError('Unexpected SQLite package')
-    with tempfile.TemporaryDirectory(prefix='connector-native-') as directory:
+    with tempfile.TemporaryDirectory(prefix='cwc-wp-', dir='/tmp') as directory, database(Path(directory).resolve()) as info:
         root = Path(directory).resolve()
         wp = root / 'wordpress'
         content = wp / 'wp-content'
         with ZipFile(core) as archive:
             archive.extractall(root)
-        with ZipFile(sqlite) as archive:
-            archive.extractall(root)
-        driver = root / 'sqlite-database-integration'
-        dropin = (driver / 'db.copy').read_text()
-        (content / 'db.php').write_text(dropin.replace('{SQLITE_IMPLEMENTATION_FOLDER_PATH}', str(driver)))
         (wp / 'wp-config.php').write_text(CONFIG)
         (content / 'mu-plugins').mkdir(exist_ok=True)
         paths = {**mounts, '/wordpress': wp, '/tmp/cache-fixture': root / 'cache-fixture'}
@@ -94,7 +86,12 @@ def run_native(blueprint, folder, core, sqlite, mounts, check_output):
                 raise RuntimeError(result.stdout[-3000:])
             check_output(code, result.stdout)
 
+        info.update(php=actual, expected_php=expected)
+        env['CWC_DB_VERSION'] = info['mariadb']
         execute(INSTALL)
+        print(json.dumps(info), file=sys.stderr, flush=True)
+        if '/reports' in mounts:
+            (mounts['/reports'] / 'runtime.json').write_text(json.dumps(info))
         for step in blueprint['steps']:
             action = step['step']
             if action == 'runPHP':
@@ -129,3 +126,6 @@ def run_native(blueprint, folder, core, sqlite, mounts, check_output):
                     """ % (slug, slug))
             else:
                 raise ValueError('Unsupported step: ' + action)
+        if after_steps:
+            after_steps(root, info)
+        return info
