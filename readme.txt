@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.2.0
+Stable tag: 2.3.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -9,6 +9,14 @@ One reusable WordPress plugin for GeneratePress AI, WP Rocket and protected
 website configuration and tools through MCP. It protects PDFs from Imagify optimisation and adds PDF uploads, page/post/media metadata tools,
 optional Redirection, SEO, Yoast Duplicate Post, snippet and form-design management and Used CSS clearing. Install the same ZIP on
 each compatible website; no site-specific code or ZIP rebuild is needed.
+
+== Server Resources and OPcache ==
+
+On a bound website, open Settings → ChurchWeb Connector → Server Resources and OPcache. Refresh readings reloads the page. The same administrator-only, read-only church-connector/connection-status call with {} returns server_resources. No samples are stored. It never retrieves script names or changes PHP settings.
+
+Each UTC sample separates server (Linux host-visible RAM and swap), opcache (potentially shared instance) and request (current PHP allocation and peak). Each contains metrics, state, health, unavailable field names and warnings keyed by code. Null means unavailable, including ratios without a denominator. A limit of -1 is unlimited. Memory fields ending in _bytes use bytes. Configured OPcache memory and strings use MiB. OPcache times are Unix seconds, with zero for no recorded restart.
+
+Capacity warnings start at 85%, critical at 95%. A full cache or pending/active restart is critical. Hit rate below 90% after 1,000 lookups warrants review. Check actual key capacity separately from max_accelerated_files. Compare counter changes only on the same instance with unchanged start and restart history. These samples cannot attribute activity to a particular page.
 
 == Optional revision retention ==
 
@@ -650,6 +658,9 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.3.0 =
+* Added administrator and MCP resource diagnostics with shared warnings and manual refresh.
 
 = 2.2.0 =
 * Preview and clear site-wide WP Rocket optimised CSS and JavaScript through GeneratePress with separate authority, permission checks and local verification.
