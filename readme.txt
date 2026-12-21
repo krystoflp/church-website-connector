@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.3.2
+Stable tag: 2.4.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -306,8 +306,12 @@ Supported and locally tested native plugins:
 * WS Form PRO >=1.12.20 <1.13; tested Pro 1.12.20. List/read form designs, create
   drafts, edit labels, fields and layouts, add/update/remove fields, sections and
   tabs, and publish/unpublish. Selected per-form settings are label_render_off,
-  submit_on_enter and invalid_field_focus. Existing actions/conditionals remain
-  server-side; native deletion repairs references to removed design items. Submission responses, exports, resend actions,
+  submit_on_enter and invalid_field_focus. Use update with configuration alone to edit one existing
+  email, message or database action or per-form spam protection. Read configuration
+  and audit privately. Conditional routes are inspection only. Expiry mode can
+  affect previously dated entries even before publication. Review before saving.
+  Use update_field for autocomplete, min_length, max_length and feedback.
+  Native deletion repairs references to removed design items. Submission responses, exports, resend actions,
   notification credentials, licence settings and global WS Form options are not
   exposed. An explicit publication preview names the form and links to its WS Form
   editor. Review the actions, notification destinations, conditional rules and other
@@ -663,6 +667,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.4.0 =
+
+* Review WS Form routing, storage, expiry, spam and confirmation settings. Check configuration separately from delivery. Update accessible field feedback, lengths, autofill and responsive widths.
 
 = 2.3.2 =
 * Limit the dismissible welcome to new installations with unfinished setup. Keep all plugin warnings unchanged.
