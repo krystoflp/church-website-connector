@@ -29,7 +29,7 @@ if ( is_object( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
 		'church_connector_integration_lock_',
 		'church_connector_yoast_',
 	);
-	foreach ( array( 'release', 'defaults_result', 'settings_result', 'update_notice' ) as $suffix ) {
+	foreach ( array( 'release', 'defaults_result', 'settings_result', 'update_notice', 'welcome' ) as $suffix ) {
 		$connector_prefixes[] = '_transient_church_connector_' . $suffix . '_';
 		$connector_prefixes[] = '_transient_timeout_church_connector_' . $suffix . '_';
 	}

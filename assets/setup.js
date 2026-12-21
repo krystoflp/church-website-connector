@@ -114,14 +114,18 @@
 
 (function () {
     'use strict';
-    const notice = document.getElementById('cwc-rocket-notice');
-    if (!notice) { return; }
-    notice.addEventListener('click', function (event) {
-        if (!event.target.closest('.notice-dismiss')) { return; }
-        const body = new URLSearchParams({
-            action: 'church_connector_dismiss_rocket_notice', nonce: notice.dataset.nonce
+    function dismissal(id, action) {
+        const notice = document.getElementById(id);
+        if (!notice) { return; }
+        notice.addEventListener('click', function (event) {
+            if (!event.target.closest('.notice-dismiss')) { return; }
+            const body = new URLSearchParams({
+                action: action, nonce: notice.dataset.nonce
+            });
+            fetch(notice.dataset.url, {method: 'POST', credentials: 'same-origin', body: body})
+                .catch(function () { /* WordPress hides it now; an unsaved choice reappears next visit. */ });
         });
-        fetch(notice.dataset.url, {method: 'POST', credentials: 'same-origin', body: body})
-            .catch(function () { /* WordPress hides it now; an unsaved choice reappears next visit. */ });
-    });
+    }
+    dismissal('cwc-rocket-notice', 'church_connector_dismiss_rocket_notice');
+    dismissal('cwc-welcome', 'church_connector_dismiss_welcome');
 }());

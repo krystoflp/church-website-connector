@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.3.1
+Stable tag: 2.3.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -123,7 +123,7 @@ that sign-in, client discovery or an upload has completed successfully.
    shown there, including GeneratePress AI setup and licence activation.
 3. Open the connector settings to complete setup. New setups automatically
    install or activate the separate official MCP Adapter when needed. Review the
-   selected features and existing authorised GeneratePress clients, then save.
+   selected features and authorised GeneratePress clients. Save only changes.
    The single GeneratePress connection is already enabled for a fresh installation.
 4. Copy the setup message from that page into your website project chat. Reuse an
    existing connection for this exact website where available. A new connection
@@ -184,6 +184,11 @@ attempt. The automatic setup window expires after seven days; explicit setup rem
 available. Ordinary page visits, REST/MCP requests and automatic connector updates
 do not trigger installation. A deliberately deactivated adapter is not repeatedly
 reactivated after setup completes. The administrator can explicitly retry later.
+
+Only the activating administrator can see the welcome during the first day of a
+new installation while setup is incomplete. Dismiss it without saving settings.
+Dismissal leaves WP Rocket, Redirection and other dependency checks intact.
+Upgrades and reactivation do not create a new welcome.
 
 The missing-WP-Rocket setup warning is dismissible for each administrator on the
 current website. Dismissal hides only that warning; other warnings and readiness
@@ -658,6 +663,9 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.3.2 =
+* Limit the dismissible welcome to new installations with unfinished setup. Keep all plugin warnings unchanged.
 
 = 2.3.1 =
 * Refresh readings requests a new sample on every click, including when already viewing the resource panel.
