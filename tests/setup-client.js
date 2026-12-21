@@ -96,10 +96,10 @@ async function generatepressScenario(outcome, invalid = false) {
     assert.equal(progress.textContent.includes('FAKE-LICENCE'),false);checks++;
     assert.equal(spoken.length,2);checks++;assert.equal(prevented,2);checks++;
 }
-async function rocketNoticeScenario() {
+async function noticeScenario(noticeId, action) {
     const requests = [], listeners = {};
     const notice = {dataset:{url:'https://connector.example/wp-admin/admin-ajax.php',nonce:'fixture-dismiss'},addEventListener:(name,fn)=>listeners[name]=fn};
-    vm.runInNewContext(script,{document:{getElementById:id=>id==='cwc-rocket-notice'?notice:null},URLSearchParams,
+    vm.runInNewContext(script,{document:{getElementById:id=>id===noticeId?notice:null},URLSearchParams,
         fetch:async(url,options)=>{requests.push({url,options});throw new Error('offline');}});
     assert.equal(requests.length,0);checks++;
     listeners.click({target:{closest:()=>null}});assert.equal(requests.length,0);checks++;
@@ -110,7 +110,7 @@ async function rocketNoticeScenario() {
     assert.equal(requests[0].options.credentials,'same-origin');checks++;
     assert.equal(requests[0].url,notice.dataset.url);checks++;
     assert.equal(requests[0].options.body.get('nonce'),'fixture-dismiss');checks++;
-    assert.equal(requests[0].options.body.get('action'),'church_connector_dismiss_rocket_notice');checks++;
+    assert.equal(requests[0].options.body.get('action'),action);checks++;
 }
 (async () => {
     await scenario('1', true);
@@ -118,7 +118,8 @@ async function rocketNoticeScenario() {
     await scenario('1', false);
     await scenario('1', 'network');
     await scenario('1', true, true);
-    await rocketNoticeScenario();
+    await noticeScenario('cwc-rocket-notice', 'church_connector_dismiss_rocket_notice');
+    await noticeScenario('cwc-welcome', 'church_connector_dismiss_welcome');
     await clipboardScenario(false);
     await clipboardScenario(true);
     await generatepressScenario('complete');

@@ -95,6 +95,48 @@ function dependency_issues(): array {
 	return $issues;
 }
 
+/**
+ * Only a first activation creates this short-lived, per-administrator marker.
+ */
+function welcome_key(): string {
+	return 'church_connector_welcome_' . get_current_user_id();
+}
+
+/**
+ * A saved first-run flag alone says nothing about the current connection.
+ *
+ * @param array $status Local administrator status for the current website.
+ */
+function render_welcome( array $status ): void {
+	if ( ! $status['enabled_on_current_site'] || get_transient( welcome_key() ) !== current_identity() ) {
+		return;
+	}
+	$dependencies = $status['dependencies'];
+	if ( 'green' === $status['primary_connection']['level'] && $dependencies['wordpress_abilities'] && $dependencies['mcp_adapter']
+		&& $dependencies['generatepress_ai_version'] && true === $dependencies['generatepress_license_cached_active'] ) {
+		return;
+	}
+	echo '<div class="notice notice-info inline is-dismissible" id="cwc-welcome" data-url="' . esc_url( admin_url( 'admin-ajax.php' ) ) . '" data-nonce="' . esc_attr( wp_create_nonce( welcome_key() ) ) . '"><p><strong>' . esc_html__( 'Welcome to ChurchWeb Connector', 'church-website-connector' ) . '</strong></p><p>' . esc_html__( 'Check Status below for setup steps. You only need to save settings if you change them.', 'church-website-connector' ) . '</p></div>';
+}
+
+/** Remove only the current administrator’s welcome on this bound installation. */
+function dismiss_welcome(): void {
+	if ( ! AdminRequest\is_post() ) {
+		wp_send_json_error( null, 405 );
+	}
+	if ( ! current_user_can( 'manage_options' ) || ! is_bound() || ! is_string( $_POST['nonce'] ?? null ) ) {
+		wp_send_json_error( null, 403 );
+	}
+	$key = welcome_key();
+	check_ajax_referer( $key, 'nonce' );
+	if ( get_transient( $key ) === current_identity() && ! delete_transient( $key ) ) {
+		wp_send_json_error( null, 500 );
+	}
+	wp_send_json_success();
+}
+
+add_action( 'wp_ajax_church_connector_dismiss_welcome', __NAMESPACE__ . '\\dismiss_welcome' );
+
 /** Remember only this administrator's missing-Rocket warning choice on this website. */
 const ROCKET_NOTICE = 'church_connector_dismissed_rocket_notice';
 
@@ -500,8 +542,8 @@ function admin_page(): void {
 	if ( $status['used_css']['legacy_helpers_active'] ) {
 		echo '<div class="notice notice-warning"><p>An older Used CSS helper is active. Its existing tools remain available. This plugin waits before adding its replacement clearing tools. Keep an administrator browser session open while deactivating the old helper, then save these settings to grant your replacement clearing permission. Do not delete the old helper until the replacement is verified.</p></div>';
 	}
-	if ( $status['enabled_on_current_site'] && ! empty( $saved['setup_pending'] ) ) {
-		echo '<div class="notice notice-info"><p>' . esc_html__( 'Initial setup uses the saved settings shown below. The saved connection choices already apply; save only when you change an option. Finish any missing plugin or licence setup, and review existing authorised GeneratePress clients. Optional helpers wait when their plugin is unavailable.', 'church-website-connector' ) . '</p></div>';
+	if ( ! empty( $saved['setup_pending'] ) ) {
+		render_welcome( $status );
 	}
 	if ( $mcp_disabled ) {
 		echo '<div class="notice notice-warning" data-cwc-mcp-warning><p><strong>' . esc_html__( 'WordPress and plugin tools through MCP need a connection', 'church-website-connector' ) . '</strong></p><p>' . esc_html( $status['primary_connection']['message'] ) . ' <a href="#cwc-settings-title">' . esc_html__( 'Choose a connection in Settings', 'church-website-connector' ) . '</a></p></div>';
