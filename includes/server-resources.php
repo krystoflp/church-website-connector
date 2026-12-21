@@ -214,7 +214,9 @@ function render( array $sample ): void {
 		'request' => array( 'This PHP request', 'Allocated memory and peak so far for this diagnostic request only. Percentages use the active PHP limit. WordPress limits are configuration targets.', array( 'current', 'peak' ) ),
 	);
 	echo '<section id="cwc-resources" aria-labelledby="cwc-resources-heading"><h2 id="cwc-resources-heading">Server Resources and OPcache</h2>';
-	echo '<p><a class="button" href="' . esc_url( admin_url( 'options-general.php?page=church-website-connector#cwc-resources' ) ) . '">Refresh readings</a> ' . esc_html( $sample['sampled_at_utc'] ) . ' · Refresh reloads this page. Save any settings first.</p>';
+	// A fragment-only navigation reuses the current document. Vary the query on every render.
+	$refresh = admin_url( 'options-general.php?page=church-website-connector&cwc_refresh=' . random_int( 1, PHP_INT_MAX ) . '#cwc-resources' );
+	echo '<p><a class="button" href="' . esc_url( $refresh ) . '">Refresh readings</a> ' . esc_html( $sample['sampled_at_utc'] ) . ' · Refresh reloads this page. Save any settings first.</p>';
 	echo '<p>Capacity warnings begin at 85% and become critical at 95%. A hit rate below 90% after 1,000 lookups merits review. Missing readings can reflect hosting restrictions or an undefined percentage.</p>';
 	echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:12px">';
 	foreach ( $panels as $scope => list( $title, $description, $bars ) ) {
