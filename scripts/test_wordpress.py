@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the release ZIP and exercise the native WordPress updater using native PHP or supplementary Playground."""
+"""Install the release ZIP and exercise the native WordPress updater using native PHP."""
 import argparse
 import hashlib
 import json
@@ -14,6 +14,8 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
 SLUG = 'church-website-connector'
 
 
@@ -28,13 +30,13 @@ def latest_php():
 
 def check_php(version):
     # Release runs set this once for all private test processes.
-    expected = os.environ.get('CWC_PHP_PATCH')
-    if not re.fullmatch(r'8\.5\.\d+', version) or (expected and version != expected):
-        raise ValueError(f"Expected PHP {expected or '8.5.x'}, got {version}")
+    expected = os.environ.get('CWC_PHP_PATCH') or latest_php()
+    if not re.fullmatch(r'8\.5\.\d+', version) or version != expected:
+        raise ValueError(f"Expected PHP {expected}, got {version}")
 
 
 def check_diagnostics(output):
-    """Catch plain PHP CLI messages and HTML-formatted Playground diagnostics."""
+    """Catch plain PHP CLI messages and HTML-formatted diagnostics."""
     diagnostic = re.search(r'(?:PHP )?(?:<b>)?(?:Deprecated|Notice|Warning|Fatal error|Parse error)(?:</b>)?:[^\n]*', output)
     if diagnostic:
         raise RuntimeError(diagnostic[0][:500])
@@ -105,7 +107,6 @@ def check_native_output(code, output, expected=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--php-version', choices=['8.5'], default='8.5')
-    parser.add_argument('--cli', help='Run supplementary Playground checks instead of the native release check')
     parser.add_argument('--editor-chrome', help='Check saved PDF blocks in this Chrome or Chromium executable')
     args = parser.parse_args()
     wp = latest_wordpress()
@@ -149,23 +150,9 @@ if ( true !== ChurchWebsiteConnector\configure( $flags ) ) {
 }
 """})
         blueprint['steps'].extend(upgrade_steps(tests, version, future))
-        path = tmp / 'blueprint.json'
-        path.write_text(json.dumps(blueprint))
-        if args.cli:
-            core = Path.home() / '.wordpress-playground' / f'{wp}.zip'
-            result = subprocess.run([args.cli, 'run-blueprint', '--wp=' + wp, '--php=' + args.php_version,
-                            '--site-url=https://connector.example', '--define-bool', 'WP_DEBUG', 'true',
-                            '--define-bool', 'WP_DEBUG_DISPLAY', 'true', '--define-bool', 'WP_DISABLE_FATAL_ERROR_HANDLER', 'true',
-                            '--mount=' + str(reports) + ':/reports', '--mount=' + str(updates) + ':/update-fixtures',
-                            '--blueprint=' + str(path), '--blueprint-may-read-adjacent-files'], capture_output=True, text=True, timeout=300)
-            check_diagnostics(result.stdout + result.stderr)
-            if result.returncode:
-                raise RuntimeError((result.stdout + result.stderr)[-5000:])
-        else:
-            from native_wordpress import distributions, run_native
-            core, sqlite = distributions(tmp, wp)
-            run_native(blueprint, tmp, core, sqlite, {'/reports': reports, '/update-fixtures': updates},
-                       check_native_output)
+        from scripts.native_wordpress import distributions, run_native
+        core = distributions(tmp, wp)
+        run_native(blueprint, tmp, core, {'/reports': reports, '/update-fixtures': updates}, check_native_output)
         if args.editor_chrome:
             subprocess.run([sys.executable, str(tests / 'validate-file-editor.py'),
                             str(core),
@@ -179,12 +166,7 @@ if ( true !== ChurchWebsiteConnector\configure( $flags ) ) {
             return parts if len(parts) == 3 else parts + ['0']
         if version_parts(install['wordpress']) != version_parts(wp):
             raise ValueError(f"Requested WordPress {wp}, booted {install['wordpress']}")
-        if args.cli:
-            print(f"Supplementary Playground PHP {install['php']}, required native PHP {os.environ['CWC_PHP_PATCH']}")
-            if not re.fullmatch(r'8\.5\.\d+', install['php']):
-                raise ValueError('Playground must use PHP 8.5')
-        else:
-            check_php(install['php'])
+        check_php(install['php'])
         with ZipFile(updates / 'future.zip') as future_archive:
             if updater['installed_files_verified'] != len(future_archive.namelist()):
                 raise ValueError('Incomplete update archive comparison')

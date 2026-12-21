@@ -77,28 +77,25 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.5'
-          extensions: pdo_sqlite, sqlite3, zip, mbstring, xml
+          extensions: mysqli, zip, mbstring, xml
           coverage: none
         env:
           update: 'true'
+      - name: Install and verify the latest MariaDB 12.3 distribution
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libaio1t64 libnuma1
+          export CWC_MARIADB_BASE="$RUNNER_TEMP/mariadb"
+          python3 -c 'from scripts.mariadb_fixture import install_linux; from pathlib import Path; import os; install_linux(Path(os.environ["CWC_MARIADB_BASE"]))'
+          echo "CWC_MARIADB_BASE=$CWC_MARIADB_BASE" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/db-libs"
+          ln -s /usr/lib/x86_64-linux-gnu/libaio.so.1t64 "$RUNNER_TEMP/db-libs/libaio.so.1"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/db-libs" >> "$GITHUB_ENV"
       - name: Test the release ZIP on native PHP, WordPress and Chrome
         run: python3 scripts/test_wordpress.py --editor-chrome google-chrome
       - name: Record the tested release files
         id: tested
         run: echo "package_hash=$(sha256sum dist/*.zip dist/*.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-
-  playground:
-    name: Supplementary WordPress Playground compatibility
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 scripts/build.py
-      - run: npm install --prefix "$RUNNER_TEMP/playground" --no-audit --no-fund @wp-playground/cli@3.1.71
-      - run: python3 scripts/test_wordpress.py --cli "$RUNNER_TEMP/playground/node_modules/.bin/wp-playground-cli"
 
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'

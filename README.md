@@ -167,12 +167,15 @@ metadata and checksum in `dist/`. GitHub runs the portable checks and a required
 pull requests, on main and on release dispatches. The isolated check installs
 the ZIP on the latest stable WordPress with the latest native PHP 8.5 patch.
 Run `python3 scripts/test_wordpress.py --editor-chrome google-chrome` after building,
-with PHP CLI, PDO SQLite and Chrome installed. This creates a temporary site and
-downloads WordPress and a checksum-pinned SQLite driver. It exercises administrator
+with PHP CLI (mysqli), Chrome and the latest stable MariaDB 12.3 patch installed.
+Put `mariadbd` on PATH or set `CWC_MARIADB_BASE` to the installation containing
+`bin/mariadbd`, `bin/mariadb` and the database initialisation script.
+The runner checks the PHP and MariaDB patches against upstream, starts a fresh
+socket-only server with InnoDB and utf8mb4, verifies the WordPress connection
+and removes the temporary site and data on exit. CI checks the SHA-256 of the
+official MariaDB archive before extraction. It exercises administrator
 settings, single-page cache boundaries, permissions, the native upgrade and rejection of a damaged package.
 Chrome verifies the saved blocks against the matching WordPress editor.
-A separate supplementary job runs the same server-side cases in WordPress
-Playground and reports its bundled PHP 8.5 patch. It cannot authorise or block publication.
 All production PHP files must pass WordPress-Core. PHP warnings, notices and deprecations fail the portable tests. Licensed integration tests run separately in the maintained development toolkit.
 
 To publish, dispatch **Check and release** on main and select **Publish the tested

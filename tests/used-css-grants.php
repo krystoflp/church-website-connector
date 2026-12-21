@@ -77,12 +77,9 @@ $settings['used_css'] = true;
 update_option( C\SETTINGS, $settings, false );
 delete_option( C\UsedCss\GRANTEE );
 $database = $wpdb;
-$peer = null;
-if ( ! ( $wpdb instanceof WP_SQLite_DB ) ) {
-	$peer = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
-	$peer->set_prefix( $table_prefix );
-	grant_check( $peer->get_var( 'SELECT CONNECTION_ID()' ) !== $wpdb->get_var( 'SELECT CONNECTION_ID()' ), 'The native account editor has an independent MySQL connection' );
-}
+$peer = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+$peer->set_prefix( $table_prefix );
+grant_check( $peer->get_var( 'SELECT CONNECTION_ID()' ) !== $wpdb->get_var( 'SELECT CONNECTION_ID()' ), 'The native account editor has an independent MariaDB connection' );
 $edit = static function ( $callback ) use ( $database, $peer, $subject ) {
 	global $wpdb;
 	if ( $peer ) {
