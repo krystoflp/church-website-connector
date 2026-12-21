@@ -260,8 +260,11 @@ function read( array $target ) {
 	return $item + array( 'state_hash' => fingerprint( array( $target, status( $target['provider'] )['installed_version'], \ChurchWebsiteConnector\current_identity(), $item['state'] ) ) );
 }
 
-function public_item( array $target, array $item, int $page = 1 ): array|\WP_Error {
+function public_item( array $target, array $item, int $page = 1, bool $private_review = false ): array|\WP_Error {
 	$data = $item['data'];
+	if ( 'ws-form' === $target['provider'] && ! $private_review ) {
+		unset( $data['configuration']['actions'], $data['configuration']['routes'] );
+	}
 	if ( ! empty( $item['paged_design'] ) ) {
 		$data = Forms\design_page( $data, $page );
 		if ( is_wp_error( $data ) ) {
@@ -308,7 +311,7 @@ function capabilities( $input = array() ) {
 }
 
 function get_item( $input ) {
-	$ok = check( $input, array( 'site_url', 'integration', 'kind', 'id', 'section', 'design_page', 'state_hash' ) );
+	$ok = check( $input, array( 'site_url', 'integration', 'kind', 'id', 'section', 'design_page', 'state_hash', 'private_review', 'embed_ids' ) );
 	if ( is_wp_error( $ok ) ) {
 		return $ok;
 	}
@@ -327,7 +330,23 @@ function get_item( $input ) {
 	if ( ( $page > 1 || isset( $input['state_hash'] ) ) && ( $input['state_hash'] ?? null ) !== $item['state_hash'] ) {
 		return error( 'design_changed', 'Read page one again and use its current state hash for subsequent pages.', 409 );
 	}
-	return public_item( $target, $item, $page );
+	if ( isset( $input['private_review'] ) || isset( $input['embed_ids'] ) ) {
+		if ( 'ws-form' !== $target['provider'] || ! is_bool( $input['private_review'] ?? false ) || ! is_array( $input['embed_ids'] ?? array() ) || count( $input['embed_ids'] ?? array() ) > 20 ) {
+			return error( 'review', 'Choose a WS Form and up to twenty intended post IDs.' );
+		}
+		if ( ! empty( $input['private_review'] ) && ! \WS_Form_Common::can_user( 'edit_form' ) ) {
+			return error( 'forbidden', 'Private routing review requires form editing permission.', 403 );
+		}
+		foreach ( $input['embed_ids'] ?? array() as $id ) {
+			if ( ! is_int( $id ) || $id < 1 || ! current_user_can( 'read_post', $id ) ) {
+				return error( 'embed', 'Choose readable posts.' );
+			}
+		}
+		if ( ! empty( $input['embed_ids'] ) ) {
+			$item['data']['audit']['intended_embeds'] = Forms\embed_checks( $input['embed_ids'], $target['id'] );
+		}
+	}
+	return public_item( $target, $item, $page, $input['private_review'] ?? false );
 }
 
 function listing( $input ) {
@@ -721,11 +740,23 @@ function schemas(): array {
 			'Read supported SEO fields/settings, one snippet, or form design and settings, with a state_hash. SEO settings use ID 0. Rank Math also requires section general, titles or sitemap. Large WS Form designs return ordered nodes, design_page and next_design_page. Read the next page with its state_hash.',
 			'get_item',
 			$target + array(
-				'design_page' => array(
+				'private_review' => array(
+					'type'        => 'boolean',
+					'description' => 'Include private WS Form actions and routes for an authorised editor only.',
+				),
+				'embed_ids'      => array(
+					'type'     => 'array',
+					'maxItems' => 20,
+					'items'    => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+					),
+				),
+				'design_page'    => array(
 					'type'    => 'integer',
 					'minimum' => 1,
 				),
-				'state_hash'  => array(
+				'state_hash'     => array(
 					'type'    => 'string',
 					'pattern' => '^[a-f0-9]{64}$',
 				),

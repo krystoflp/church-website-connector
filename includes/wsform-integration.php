@@ -14,6 +14,7 @@ use ChurchWebsiteConnector\Integrations as I;
 defined( 'ABSPATH' ) || exit;
 const SETTINGS = array( 'label_render_off', 'submit_on_enter', 'invalid_field_focus' );
 
+require_once __DIR__ . '/wsform-configuration.php';
 require_once __DIR__ . '/enum-ws-form-node-kind.php';
 require_once __DIR__ . '/enum-ws-form-operation.php';
 
@@ -58,29 +59,37 @@ function permission( string $operation = 'read' ) {
 function schema(): array {
 	$toggle = array( 'type' => 'boolean' );
 	return array(
-		'update'      => array(
-			'label'    => array(
+		'field_updates' => array(
+			'autocomplete'            => HINTS,
+			'min_length'              => 'positive integer or empty',
+			'max_length'              => 'positive integer or empty',
+			'invalid_feedback_render' => 'on or empty',
+			'counter'                 => 'Use #character_count in help.',
+		),
+		'update'        => array(
+			'configuration' => configuration_schema(),
+			'label'         => array(
 				'type'      => 'string',
 				'minLength' => 1,
 				'maxLength' => 300,
 			),
-			'design'   => array(
+			'design'        => array(
 				'type'        => 'object',
 				'description' => 'The id, label and groups/sections/fields design returned by get-integration-item. Existing item IDs, types and structure must be preserved; use the dedicated structural operations to add/remove items. Actions and conditionals are not accepted.',
 			),
-			'settings' => array(
+			'settings'      => array(
 				'type'                 => 'object',
 				'properties'           => array_fill_keys( SETTINGS, $toggle ),
 				'additionalProperties' => false,
 			),
 		),
-		'create'      => array(
+		'create'        => array(
 			'design' => array(
 				'type'        => 'object',
 				'description' => 'A labelled draft with up to 20 tabs, 100 sections and 100 requested fields, subject to the native limit. Give each tab, section and field a label. Omit existing IDs, actions and conditionals. WS Form appends its standard consent checkbox and Submit button.',
 			),
 		),
-		'structure'   => array(
+		'structure'     => array(
 			'id'        => 'ID of the existing field, section or tab',
 			'parent_id' => 'Existing section ID for add_field; existing tab ID for add_section',
 			'label'     => 'Label text',
@@ -88,9 +97,9 @@ function schema(): array {
 			'meta'      => 'Only native WS Form AI editable field properties; use field_meta below',
 			'before_id' => 'Optional existing sibling to insert before',
 		),
-		'field_meta'  => I\status( 'ws-form' )['compatible'] ? field_meta_schema() : array(),
-		'settings'    => array_fill_keys( SETTINGS, $toggle ),
-		'submissions' => 'Unavailable. No submission, export, resend, credential, licence, notification-action or global WS Form option endpoint is exposed.',
+		'field_meta'    => I\status( 'ws-form' )['compatible'] ? field_meta_schema() : array(),
+		'settings'      => array_fill_keys( SETTINGS, $toggle ),
+		'submissions'   => 'Unavailable. No submission, export, resend, credential, licence, or global WS Form option endpoint is exposed.',
 	);
 }
 
@@ -191,8 +200,17 @@ function read( array $target ) {
 			}
 		}
 	}
+	$public_copy = $public ?? array();
+	if ( 'publish' === $raw_array['status'] && ! isset( $public ) ) {
+		$snapshot    = model( $target['id'] )->db_read_published();
+		$public_copy = $snapshot ? json_array( $snapshot ) : array();
+	}
+	$config = configuration( $raw_array );
 	return array(
 		'data'          => array(
+			'configuration'         => $config,
+			'audit'                 => audit_configuration( $raw_array, $config, $public_copy ),
+			'breakpoints'           => ai()->breakpoint_widths_legend(),
 			'label'                 => $raw_array['label'],
 			'status'                => $raw_array['status'],
 			'design'                => design( $target['id'] ),
@@ -606,7 +624,8 @@ function prepare( array $target, array $item, mixed $operation, array $changes )
 				'review_in_ws_form' => array( 'Actions, including notification destinations', 'Conditional rules', 'Other native form and field settings' ),
 			);
 
-			$warning = 'This publishes the entire saved draft. Show the form name, ID and editor link. Use get-integration-item for its layout and supported settings. Ask the user to check actions, notification destinations, conditional rules and other native settings in that editor before approving publication.';
+			$warning  = 'This publishes the entire saved draft. Show the form name, ID and editor link. Use get-integration-item for its layout and supported settings. Ask the user to check actions, notification destinations, conditional rules and other native settings in that editor before approving publication.';
+			$warning .= ' ' . implode( ' ', $item['data']['audit']['warnings'] ?? array() );
 		}
 		return array(
 			'changes' => array(),
@@ -618,6 +637,9 @@ function prepare( array $target, array $item, mixed $operation, array $changes )
 		? 'Applying this edit immediately publishes the reviewed change to the current public form.'
 		: 'Applying this edit saves the draft design only.';
 	if ( Operation::Update === $op ) {
+		if ( array_keys( $changes ) === array( 'configuration' ) && is_array( $changes['configuration'] ) ) {
+			return preview_configuration( $item, $changes['configuration'], $publication );
+		}
 		if ( ! $changes || array_diff( array_keys( $changes ), array( 'label', 'design', 'settings' ) ) ) {
 			return I\error( 'fields', 'Update label, design or the documented form settings.' );
 		}
@@ -716,7 +738,7 @@ function prepare( array $target, array $item, mixed $operation, array $changes )
 		return I\error( 'fields', 'Supply a label or editable field metadata for this update.' );
 	}
 	if ( isset( $valid['meta'] ) ) {
-		$clean_meta = meta( $valid['meta'], 'add' === $action );
+		$clean_meta = Operation::UpdateField === $op ? field_changes( $valid['meta'], $all[ $valid['id'] ], $item['data']['configuration']['fields'][ $valid['id'] ] ?? array() ) : meta( $valid['meta'], 'add' === $action );
 		if ( is_wp_error( $clean_meta ) ) {
 			return $clean_meta;
 		}
@@ -737,7 +759,7 @@ function prepare( array $target, array $item, mixed $operation, array $changes )
 		'changes' => $valid,
 		'diff'    => array(
 			$operation => array(
-				'before' => 'add' === $action ? null : $all[ $valid['id'] ],
+				'before' => 'add' === $action ? null : array_merge_recursive( $all[ $valid['id'] ], Operation::UpdateField === $op ? array( 'meta' => $item['data']['configuration']['fields'][ $valid['id'] ] ?? array() ) : array() ),
 				'after'  => 'delete' === $action ? null : $valid,
 			),
 		),
@@ -912,6 +934,12 @@ function write( array $target, array $item, mixed $operation, array $changes ) {
 function review_saved_scope( array $before, array $after, mixed $operation, array $changes ): bool {
 	$op    = Operation::parse( $operation );
 	$edits = array();
+	if ( Operation::Update === $op && isset( $changes['configuration'] ) ) {
+		$patch = configuration_patch( $before['state'], $changes['configuration'] );
+		if ( is_wp_error( $patch ) ) {
+			return false;}
+		$before['state']['meta'] = $patch + $before['state']['meta'];
+	}
 	if ( Operation::Update === $op ) {
 		$edits['form'][ $before['state']['id'] ] = array(
 			'label' => ( $changes['label'] ?? $changes['design']['label'] ?? $before['data']['label'] ) !== $before['data']['label'],
@@ -1064,8 +1092,15 @@ function write_draft( array $target, array $item, mixed $operation, array $chang
 			}
 			$ai->form_update_json( wp_json_encode( $design ) );
 		}
-		if ( isset( $changes['label'] ) || isset( $changes['settings'] ) ) {
+		if ( isset( $changes['label'] ) || isset( $changes['settings'] ) || isset( $changes['configuration'] ) ) {
 			$raw = $form->db_read( true, false );
+			if ( isset( $changes['configuration'] ) ) {
+				$patch = configuration_patch( $item['state'], $changes['configuration'] );
+				if ( is_wp_error( $patch ) ) {
+					return $patch;}
+				foreach ( $patch as $key => $value ) {
+					$raw->meta->{$key} = is_array( $value ) ? json_decode( wp_json_encode( $value ) ) : $value;}
+			}
 			if ( isset( $changes['label'] ) ) {
 				$raw->label = $changes['label'];
 			}
@@ -1083,7 +1118,7 @@ function write_draft( array $target, array $item, mixed $operation, array $chang
 		$before  = $changes['before_id'] ?? 0;
 		match ( $op ) {
 			Operation::AddField => add_field( $ai, $changes['parent_id'], $label, $changes['type'], $meta, $before ),
-			Operation::UpdateField => $ai->field_update( $node_id, $label, $meta ),
+			Operation::UpdateField => update_field( $ai, $node_id, $label, $meta ),
 			Operation::AddSection => $ai->section_add( $changes['parent_id'], $label, $before ),
 			Operation::UpdateSection => $ai->section_update( $node_id, $label ),
 			Operation::DeleteSection => $ai->section_delete( $node_id ),
@@ -1113,9 +1148,13 @@ function write_draft( array $target, array $item, mixed $operation, array $chang
 			return I\error( 'readback', 'The saved design differs from the approved design. Inspect before retrying.', 502 );
 		}
 	}
+	if ( ( isset( $changes['configuration'] ) || Operation::UpdateField === $op ) && ! review_saved_scope( $item, $after, $operation, $changes ) ) {
+		return I\error( 'readback', 'The saved configuration or layout differed from the review. Inspect the draft before retrying.', 502 );
+	}
 	if ( null !== $node ) {
 		$action       = $op->verb();
 		$kind         = $node->value;
+		$actual       = array();
 		$before_nodes = nodes( $item['data']['design'], $kind );
 		$after_nodes  = nodes( $after['data']['design'], $kind );
 		if ( 'delete' === $action && isset( $after_nodes[ $changes['id'] ] ) ) {
@@ -1133,10 +1172,10 @@ function write_draft( array $target, array $item, mixed $operation, array $chang
 		if ( 'delete' !== $action ) {
 			foreach ( array( 'label', 'type' ) as $key ) {
 				if ( isset( $changes[ $key ] ) && ( $actual[ $key ] ?? null ) !== $changes[ $key ] ) {
-							return I\error( 'readback', 'A design item did not match the approved value.', 502 );
+						return I\error( 'readback', 'A design item did not match the approved value.', 502 );
 				}
 			}
-			if ( isset( $changes['meta'] ) && ! meta_matches( $changes['meta'], $actual['meta'] ?? array() ) ) {
+			if ( isset( $changes['meta'] ) && ! meta_matches( $changes['meta'], ( $actual['meta'] ?? array() ) + ( $after['data']['configuration']['fields'][ $actual['id'] ] ?? array() ) ) ) {
 				return I\error( 'readback', 'An approved field property was not saved.', 502 );
 			}
 		}
@@ -1277,7 +1316,7 @@ function meta_matches( array $expected, array $actual ): bool {
 			$wanted = ai()->breakpoint_widths_parse( array( 'widths' => $value ) ) ?? array();
 			$saved  = ai()->breakpoint_widths_parse( array( 'widths' => $actual[ $key ] ?? array() ) ) ?? array();
 			foreach ( $wanted as $breakpoint => $width ) {
-				if ( null !== $width && ( $saved[ $breakpoint ] ?? null ) !== $width ) {
+				if ( ( $saved[ $breakpoint ] ?? null ) !== $width ) {
 					return false;
 				}
 			}

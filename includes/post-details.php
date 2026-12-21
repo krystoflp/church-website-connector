@@ -135,7 +135,7 @@ function get_blocks( $input ): array|\WP_Error {
 			$row['editable_fields'] = $field ? array( $field['description'] ) : array();
 		}
 		$index = $previous[ $block['parent'] ] ?? null;
-		if ( 'core/details' === $row['name'] && isset( $list[ $index ]['link'] )
+		if ( 'core/details' === $row['name'] && null !== $index && isset( $list[ $index ]['link'] )
 			&& '' === placement_gap( $content, $blocks[ $list[ $index ]['block'] ]['end'], $block['start'] ) ) {
 			$row['paired_poster_block']             = $list[ $index ]['block'];
 			$list[ $index ]['paired_details_block'] = $number;

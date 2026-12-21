@@ -142,6 +142,18 @@ on the native automatic publication setting.
   its public version goes live immediately. If the form has earlier unpublished
   changes, the connector stops the edit and links to the form in WordPress.
 
+From 2.4.0, read the form audit and check intended shortcode pages with
+`embed_ids`. Use `private_review` only when reviewing destinations privately
+with form editing permission. Check the advertised `field_updates` for
+autofill, lengths and feedback. Use `update` with `configuration` alone for
+one existing email, confirmation or storage action, or for per-form spam
+settings. Review the before and after destinations and the status of any
+test addresses. The audit does not establish delivery.
+
+Existing submission expiry dates remain in place. Changing the deletion
+method can affect those entries even before the draft is published. Confirm
+the policy and recovery plan before applying.
+
 Explicit publication makes the entire current draft live. Check actions,
 notification destinations, conditional rules and other native settings in the
 linked WS Form editor before approving.
