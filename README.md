@@ -8,6 +8,34 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets a
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## ChurchWeb menu and post attribution
+
+From 2.7.0, open ChurchWeb in the WordPress admin menu. Settings opens the existing Connector controls. Old Settings bookmarks still work.
+
+On a bound site, administrators can open ChurchWeb → Post attribution to review who receives credit in the JSON-LD on published, unprotected posts. All posts is the default for new installations and upgrades without a saved choice. It includes named authors and future posts. Technical accounts only uses the selected WordPress user IDs and preserves explicit contributor credits. An empty selection changes nothing. Off restores native provider output. Choices survive updates. This setting is independent of the optional SEO editing tools.
+
+The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires one supported provider (Rank Math Free 1.0.282–1.0.285 or The SEO Framework 5.2.1) and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
+
+Select Preview attribution. Check the provider, accounts, published post counts and sample publisher, current author and proposed author. Counts are potential matches. Individual graphs can be ineligible. Save attribution only after review. Refresh affected page caches as needed. Verify fresh and cached signed-out examples, including a named author. To undo a change, restore the previous choice or choose Off and verify again.
+
+## Review legacy GenerateBlocks
+
+From 2.7.0, `church-connector/get-details-blocks` groups legacy GenerateBlocks under `legacy.sections`. Use the bound `site_url`, kind, id and root block number with `church-connector/get-legacy-block-migration`. Inspect the exact source, dependencies, possible CSS selectors and blockers. Check shared styles and external uses independently. Unknown or unsupported blocks need manual review.
+
+Keep a recovery copy and a rendered baseline. In a separate, ordinary WordPress draft with full markup permissions, use the installed editor with `assets/validate-draft-blocks.js` and `assets/migrate-generateblocks.js`. Call `await prepareGenerateBlocksMigration(assessment)` on the draft assessment. Inspect steps and send the returned edit fields with the draft target and `state_hash` to `church-connector/preview-legacy-block-migration`. Each section is limited to 64 KiB. Review the complete before and after, then use `church-connector/apply-post-edit` once with explicit approval. Reopen the saved draft in the editor.
+
+Compare responsive page and section screenshots, computed styles, dynamic content, keyboard behaviour and accessible names in equivalent page contexts. Stop on missing evidence or unexplained differences. When removing legacy instances, `preview-page-body-transfer` requires `migration_review` with `comparison_sha256` (the evidence file digest) and true values for appearance, behaviour, accessibility and recovery. These are reviewer confirmations. The server cannot perform a visual review. Obtain separate publication approval, retain the recovery revision and check fresh and cached signed-out output.
+
+Only when requested, an administrator may call `church-connector/get-legacy-block-inventory` with `site_url` and requested set to true. Resume on that site and account with `next_cursor` as cursor. Each read examines up to ten items and 1 MiB of saved content in the reported editor types. Check `batch_issues`, `total_skipped`, unknown blocks and complete. This scan never converts or schedules anything.
+
+## Find a CSS class
+
+Discover `church-connector/lookup-css-selector` on the bound GeneratePress connection as an administrator. From 2.7.0, pass `{"selector":".stretch-link"}` for one case-sensitive class starting with an ASCII letter or underscore, followed by letters, digits, underscores or hyphens (128 characters including the dot). No URL, path or write is accepted.
+
+From 2.7.0, compare `child_theme` and `parent_theme` (installed `name` and `version`) with `stylesheet_version`. With an active child theme the lookup makes one signed-out GET to the bound homepage (four seconds, 512 KiB, no redirects). Only use it when this public read is in scope. It checks the `ver` parameter on the exact same-host child stylesheet link. A cached page may show an older value. A missing link, conflicting versions, optimisation, a CDN or a failed request can leave this field null. Never substitute a file timestamp or the theme version. Without a child theme all three fields are null.
+
+Read `child_stylesheet` (active child style.css) and `additional_css` (published Customiser content for the active stylesheet) independently. `found` includes matching rules and surrounding group conditions. `absent` applies only to that source. `unavailable` is inconclusive, including a missing child theme, ambiguous syntax such as escaped selectors or nested style rules, or limits of 256 KiB input, 20 matches and 16 KiB matched CSS per source. Drafts, imported files and optimised CSS are excluded. This checks selector text, not whether a rule applies to an element.
+
 ## Rank Math category robots
 
 From 2.6.0 use the integration workflow with integration=rank-math, kind=category, the exact term ID and no section. Requires permission to edit that category and Rank Math advanced metadata. Read the current state_hash, then preview update with changes such as `{"robots_add":["noindex","nofollow"]}`. Review inheritance and the predicted archive and paginated directives. Apply only after approval. Use robots_remove for selected removals or robots alone to restore the prior list ([] restores inheritance). Verify the saved item and public HTML separately. Feed headers are outside this operation.
@@ -22,7 +50,7 @@ Repeat the same inputs with the returned `preview`, `expires` and `confirm: true
 
 ## Optional revision retention
 
-In Settings → ChurchWeb Connector → Revision retention, save the limits with the checkbox off and use the read-only preview. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
+In ChurchWeb → Settings → Revision retention, save the limits with the checkbox off and use the read-only preview. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
 
 The defaults protect all revisions from the last 21 days and the newest 25 ordinary revisions of each page or post. Choose 1–3650 days and 1–1000 revisions. A revision must be strictly older than the UTC cutoff and outside its own parent's minimum to qualify. Higher IDs win ties at the same UTC second. Autosaves are excluded from both deletion and counting. Current content and other post types stay outside this policy.
 
@@ -42,13 +70,13 @@ Administrators can review the classic GP Premium Copyright setting through the n
 
 ## Routine weekly PDF notices
 
-An administrator can select a published reference post under **Settings → ChurchWeb Connector → Routine weekly notices**. Check its editing behaviour and public listing before enabling the rule. The supported reference has one directly editable PDF File block and a written service date in its title and PDF label. Clear the reference ID to disable standing approval.
+An administrator can select a published reference post under **ChurchWeb → Settings → Routine weekly notices**. Check its editing behaviour and public listing before enabling the rule. The supported reference has one directly editable PDF File block and a written service date in its title and PDF label. Clear the reference ID to disable standing approval.
 
 When the current request authorises immediate publication, check the original PDF, prepared draft, rendered design and listing rules, then use `preview-routine-notice` and `apply-routine-notice` on the bound GeneratePress connection. Verify the public post, PDF and reader-facing listing after publication. A hold, scheduled request or draft-only task uses its own workflow.
 
 ## Public discussion
 
-**Settings → ChurchWeb Connector → Disable comments, pingbacks and trackbacks sitewide** closes new public discussion, including on posts that previously accepted comments. Published comments remain visible. This setting defaults on and remembers an administrator’s opt-out.
+**ChurchWeb → Settings → Disable comments, pingbacks and trackbacks sitewide** closes new public discussion, including on posts that previously accepted comments. Published comments remain visible. This setting defaults on and remembers an administrator’s opt-out.
 
 ## Yoast Duplicate Post
 
@@ -95,7 +123,7 @@ versions. A missing plugin header value is reported as null.
    [Releases](https://github.com/krystoflp/church-website-connector/releases).
 2. In WordPress, open **Plugins → Add Plugin → Upload Plugin**. Upload the ZIP,
    activate it, or replace the existing connector when upgrading.
-3. Open **Settings → ChurchWeb Connector**. On an upgrade from older address
+3. Open **ChurchWeb → Settings**. On an upgrade from older address
    records or after copying a site, review both the Site Address and WordPress
    Address. Confirm only once you recognise this installation. The copied setup
    message identifies any remaining prerequisite and the selected connection.
@@ -138,7 +166,7 @@ is installed from ordinary site visits or automatic connector upgrades.
 
 ## Optional integrations
 
-Choose the integrations in **Settings → ChurchWeb Connector**, then
+Choose the integrations in **ChurchWeb → Settings**, then
 refresh your connection. The SEO Framework and Rank Math cover individual SEO
 fields and selected site-wide settings, including sitemaps. Code Snippets Free
 supports reviewed management; new snippets stay inactive, and activation or
@@ -215,13 +243,13 @@ GPL-2.0-or-later. See [LICENSE](LICENSE).
 
 ## Checking for connector updates
 
-From 1.13.7, opening **Settings → ChurchWeb Connector** with plugin-update permission
+From 1.13.7, opening **ChurchWeb → Settings** with plugin-update permission
 checks GitHub for the latest stable release when a fresh check is due. A newer
 release marks the installed version amber and shows both version numbers. Settings
 visits reuse successful checks for 12 hours and retry failures after 15 minutes.
 WordPress continues to manage automatic installation according to the site's settings.
 
-In **Settings → ChurchWeb Connector → Automatic updates**, select **Check for updates
+In **ChurchWeb → Settings → Automatic updates**, select **Check for updates
 now**. The nonce-protected administrator action bypasses both successful and failed
 GitHub caches and refreshes only the connector’s native WordPress update entry.
 It reports whether a stable update is available, the installed version is current
@@ -250,7 +278,7 @@ notice, readiness row and setup panel. Failure, interruption or a blocked setup
 shows the action needed. Other dependency warnings and native readiness checks
 remain accurate; installers still run only in authorised administrator setup.
 
-Settings → ChurchWeb Connector starts with a compact version, update-history,
+ChurchWeb → Settings starts with a compact version, update-history,
 auto-update and connection summary. It includes a copyable diagnostic report that
 is also available in native Site Health Info. The report is allowlisted and omits
 addresses, credentials, licence data, raw errors, account/activity records, content,
@@ -290,7 +318,7 @@ the installed package versions.
 
 ## Website configuration in 1.8.0
 
-**Settings → ChurchWeb Connector → Settings** includes **Prevent Imagify
+**ChurchWeb → Settings** includes **Prevent Imagify
 from optimising PDFs**. It uses the documented `imagify_get_mime_types` filter to
 remove only `pdf`, across ordinary uploads, bulk/manual optimisation and background
 workers, independently of MCP sign-in. Images and other code’s exclusions stay in
@@ -311,7 +339,7 @@ existing identity and update channel. See [the plugin guide](readme.txt).
 
 ## GeneratePress AI setup in 1.9.2
 
-At the top of **Settings → ChurchWeb Connector**, fill the GeneratePress One licence
+At the top of **ChurchWeb → Settings**, fill the GeneratePress One licence
 field through your 1Password browser extension, or paste the key, then choose
 **Install and activate GeneratePress AI**. Additional-field autofill may need a
 one-time mapping. WordPress administrator permissions, the saved website binding

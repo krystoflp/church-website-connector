@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace ChurchWebsiteConnector\PageBody;
 
+use ChurchWebsiteConnector\LegacyBlocks;
 use ChurchWebsiteConnector\PostTools;
 use ChurchWebsiteConnector\RestTools;
 
@@ -21,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
  * @return array|\WP_Error The staged review or a refusal.
  */
 function preview( $input ): array|\WP_Error {
-	return PostTools\preview( 'replace_page_body', $input, array( 'source_id', 'source_state_hash' ), true );
+	return PostTools\preview( 'replace_page_body', $input, array( 'source_id', 'source_state_hash', 'migration_review' ), true );
 }
 
 /**
@@ -69,6 +70,16 @@ function plan( array $state, array $input ): array|\WP_Error {
 	if ( strlen( $page->post_content ) + strlen( $draft->post_content ) > 64000 || ! wp_revisions_enabled( $page ) ) {
 		return RestTools\error( 'page_body_review', 'Page revisions must be enabled and the two bodies must fit the 64,000-byte revision comparison.', 409 );
 	}
+	$migration = LegacyBlocks\needs_review( $page->post_content, $draft->post_content );
+	if ( $migration ) {
+		$checks = $input['migration_review'] ?? null;
+		if ( ! is_array( $checks ) || ! is_string( $checks['comparison_sha256'] ?? null )
+			|| ! preg_match( '/\A[a-f0-9]{64}\z/', $checks['comparison_sha256'] ) || 5 !== count( $checks )
+			|| true !== ( $checks['appearance'] ?? null ) || true !== ( $checks['behaviour'] ?? null )
+			|| true !== ( $checks['accessibility'] ?? null ) || true !== ( $checks['recovery'] ?? null ) ) {
+			return RestTools\error( 'migration_review', 'Removing legacy GenerateBlocks requires the evidence digest and a completed visual, functional, accessibility and recovery review.', 409 );
+		}
+	}
 	$files = PostTools\review_files( $source, $page, array( 'post_content' => $draft->post_content ) );
 	if ( is_wp_error( $files ) ) {
 		// A draft file correction belongs to the source page, which has its own approval.
@@ -87,6 +98,9 @@ function plan( array $state, array $input ): array|\WP_Error {
 		'before'                => $page->post_content,
 		'after'                 => $draft->post_content,
 	);
+	if ( $migration ) {
+		$review['change']['migration_review'] = $input['migration_review'];
+	}
 	return array(
 		'review'         => $review,
 		'body'           => array( 'content' => $draft->post_content ),

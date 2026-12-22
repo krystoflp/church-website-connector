@@ -814,7 +814,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 				'message'  => 'WordPress wrote the edit but the saved item could not be verified. Read its blocks before any further edit.',
 			) + array_intersect_key( $plan, array( 'recovery_revision_id' => true ) );
 		}
-		if ( 'edit_draft_blocks' === $operation && $conditional_write ) {
+		if ( in_array( $operation, array( 'edit_draft_blocks', 'migrate_legacy_blocks' ), true ) && $conditional_write ) {
 			$verified = ! is_wp_error( $review );
 			RestTools\audit( $saved, $verified ? 'verified' : 'saved_needs_review' );
 			return array(
@@ -910,7 +910,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	$request->set_body_params( $plan['body'] );
 	$unpublish = $plan['unpublish_context'] ?? null;
 	$actor     = get_current_user_id();
-	if ( null !== $unpublish || isset( $plan['source_page'] ) || ! empty( $plan['custom_html'] ) ) {
+	if ( null !== $unpublish || isset( $plan['source_page'] ) || isset( $plan['migration_site'] ) || ! empty( $plan['custom_html'] ) ) {
 		$request->set_query_params( array( '_fields' => 'id,status' ) );
 	}
 
@@ -943,7 +943,8 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		if ( ! str_starts_with( ltrim( $sql ), 'UPDATE ' ) || ! RestTools\is_post_update_query( $id ) || ( null !== $related_condition && ! RestTools\is_rest_metadata_write( $request ) ) ) {
 			return $sql;
 		}
-		if ( ! empty( $plan['custom_html'] ) && ( get_current_user_id() !== $actor || true !== permission()
+		if ( ( ! empty( $plan['custom_html'] ) || isset( $plan['migration_site'] ) ) && ( get_current_user_id() !== $actor || true !== permission()
+			|| ( isset( $plan['migration_site'] ) && Connector\current_identity() !== $plan['migration_site'] )
 			|| ! current_user_can( 'edit_post', $id ) || ! current_user_can( 'unfiltered_html' ) ) ) {
 			$conflict = true;
 			$blocked  = true;

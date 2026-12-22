@@ -122,7 +122,7 @@ function ready( string $provider ): true|\WP_Error {
 	}
 	$s = status( $provider );
 	if ( ! $s['enabled'] ) {
-		return error( 'disabled', 'Enable this integration separately in Settings > ChurchWeb Connector.', 403 );
+		return error( 'disabled', 'Enable this integration separately in ChurchWeb.', 403 );
 	}
 	if ( ! $s['compatible'] ) {
 		return error( 'unavailable', $s['label'] . ' requires its supported version and native interfaces. See integration-capabilities.', 503 );

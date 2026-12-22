@@ -138,7 +138,7 @@ function admin_post(): void {
 		wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => (int) AdminRequest\error_status( $result ) ) );
 	}
 	set_transient( 'church_connector_defaults_result_' . get_current_user_id(), $result, 5 * MINUTE_IN_SECONDS );
-	wp_safe_redirect( admin_url( 'options-general.php?page=church-website-connector' ) );
+	wp_safe_redirect( admin_url( 'admin.php?page=church-website-connector' ) );
 	exit;
 }
 

@@ -215,7 +215,7 @@ function render( array $sample ): void {
 	);
 	echo '<section id="cwc-resources" aria-labelledby="cwc-resources-heading"><h2 id="cwc-resources-heading">Server Resources and OPcache</h2>';
 	// A fragment-only navigation reuses the current document. Vary the query on every render.
-	$refresh = admin_url( 'options-general.php?page=church-website-connector&cwc_refresh=' . random_int( 1, PHP_INT_MAX ) . '#cwc-resources' );
+	$refresh = admin_url( 'admin.php?page=church-website-connector&cwc_refresh=' . random_int( 1, PHP_INT_MAX ) . '#cwc-resources' );
 	echo '<p><a class="button" href="' . esc_url( $refresh ) . '">Refresh readings</a> ' . esc_html( $sample['sampled_at_utc'] ) . ' · Refresh reloads this page. Save any settings first.</p>';
 	echo '<p>Capacity warnings begin at 85% and become critical at 95%. A hit rate below 90% after 1,000 lookups merits review. Missing readings can reflect hosting restrictions or an undefined percentage.</p>';
 	echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:12px">';

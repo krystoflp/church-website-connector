@@ -334,12 +334,12 @@ function activation_screen(): bool {
 /** Automatic requests remain limited to the existing administrator setup screens. */
 function automatic_screen(): bool {
 	global $pagenow;
-	return ( 'options-general.php' === $pagenow && 'church-website-connector' === ( $_GET['page'] ?? '' ) ) || activation_screen();
+	return ( in_array( $pagenow, array( 'admin.php', 'options-general.php' ), true ) && 'church-website-connector' === ( $_GET['page'] ?? '' ) ) || activation_screen();
 }
 
 /** Enqueue setup and dismissible-notice clients only where needed. */
 function enqueue( string $hook ): void {
-	if ( 'settings_page_church-website-connector' === $hook || ( current_user_can( 'manage_options' ) && ( ! status()['compatible'] || ( ! defined( 'WP_ROCKET_VERSION' ) && ! Connector\rocket_notice_dismissed() ) ) ) ) {
+	if ( 'toplevel_page_church-website-connector' === $hook || ( current_user_can( 'manage_options' ) && ( ! status()['compatible'] || ( ! defined( 'WP_ROCKET_VERSION' ) && ! Connector\rocket_notice_dismissed() ) ) ) ) {
 		wp_enqueue_script( 'church-connector-setup', plugins_url( 'assets/setup.js', dirname( __DIR__ ) . '/church-website-connector.php' ), array( 'wp-a11y' ), Connector\VERSION, true );
 	}
 }
