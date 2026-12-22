@@ -25,7 +25,7 @@ defined( 'ABSPATH' ) || exit;
  * @param array $input Bound tool arguments.
  */
 function preview( $input ): array|\WP_Error {
-	return PostTools\preview( 'migrate_legacy_blocks', $input, array( 'block', 'section_id', 'markup', 'editor_wordpress', 'editor_sha256' ), true );
+	return PostTools\preview( 'migrate_legacy_blocks', $input, array( 'block', 'section_id', 'markup', 'editor_wordpress', 'editor_sha256', 'editor_receipt' ), true );
 }
 
 /**
@@ -390,6 +390,9 @@ function plan( array $state, array $input ): array|\WP_Error {
 	$sources = source_state( $blocks, $block );
 	if ( is_wp_error( $sources ) ) {
 		return $sources;
+	}
+	if ( array_key_exists( 'editor_receipt', $input ) && ! Connector\MigrationEditor\matches( $state, $input, $section, $sources ) ) {
+		return Connector\MigrationEditor\stale();
 	}
 	$updated = substr_replace( $content, $after, $block['start'], $length );
 	if ( strlen( $updated ) > MB_IN_BYTES ) {

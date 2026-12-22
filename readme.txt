@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.7.0
+Stable tag: 2.8.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -653,7 +653,7 @@ and verifying its player are separate checks.
 
 From 2.7.0, church-connector/get-details-blocks groups legacy GenerateBlocks under legacy.sections. Use the bound site_url, kind, id and root block number with church-connector/get-legacy-block-migration. Inspect the exact source, dependencies, possible CSS selectors and blockers. Check shared styles and external uses independently. Unknown or unsupported blocks need manual review.
 
-Keep a recovery copy and a rendered baseline. In a separate, ordinary WordPress draft with full markup permissions, use the installed editor with assets/validate-draft-blocks.js and assets/migrate-generateblocks.js. Call await prepareGenerateBlocksMigration(assessment) on the draft assessment. Inspect steps and send the returned edit fields with the draft target and state_hash to church-connector/preview-legacy-block-migration. Each section is limited to 64 KiB. Review the complete before and after, then use church-connector/apply-post-edit once with explicit approval. Reopen the saved draft in the editor.
+Keep a recovery copy and a rendered baseline. From 2.8.0, open a separate saved draft with full markup permissions under the same account as MCP. Resolve locks, autosaves and unsaved changes first. In the editor open ChurchWeb, choose the assessed root and select Prepare block migration. Inspect the source, dependencies, steps and proposed markup. Nothing is saved to the draft. Within 15 minutes use church-connector/get-legacy-block-migration-result with site_url, kind, id, state_hash, block and section_id. Only the latest preparation is retained per user on this site. Send all edit fields including editor_receipt with the same draft target and state_hash to church-connector/preview-legacy-block-migration. If the result expires or anything changes, reopen and prepare again. Each section is limited to 64 KiB. Review the complete before and after, then use church-connector/apply-post-edit once with explicit approval. Reopen the saved draft in the editor.
 
 Compare responsive page and section screenshots, computed styles, dynamic content, keyboard behaviour and accessible names in equivalent page contexts. Stop on missing evidence or unexplained differences. When removing legacy instances, preview-page-body-transfer requires migration_review with comparison_sha256 (the evidence file digest) and true values for appearance, behaviour, accessibility and recovery. These are reviewer confirmations. The server cannot perform a visual review. Obtain separate publication approval, retain the recovery revision and check fresh and cached signed-out output.
 
@@ -712,6 +712,9 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.8.0 =
+* Prepare a single legacy section inside the draft editor and retrieve it for separate MCP review. No automatic edits or publication.
 
 = 2.7.0 =
 * Review and restore category robots settings in The SEO Framework. Control nosnippet and noimageindex independently on posts, pages and category archives.
