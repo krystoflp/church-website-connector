@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.10.1
+Stable tag: 2.10.4
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -271,7 +271,7 @@ updater. Vendor plugin updates remain managed by their own update systems.
   ports. Different paths on that host, including subdirectory sites, are supported.
 * GeneratePress AI, an active GeneratePress One licence and GenerateBlocks 2.3 or
   newer. Pro authoring needs the corresponding licensed plugins.
-* MCP Adapter 0.7.3 or newer, or any higher minimum required by GeneratePress AI.
+* MCP Adapter 0.7.4 or newer, or any higher minimum required by GeneratePress AI.
   A bundled adapter can satisfy this when its loaded version is verifiable.
   On an older adapter, connection status remains available for diagnosis.
 * WP Rocket is optional for the primary GeneratePress connection. An active
@@ -657,6 +657,10 @@ Keep a recovery copy and a rendered baseline. From 2.8.0, open a separate saved 
 
 Compare responsive page and section screenshots, computed styles, dynamic content, keyboard behaviour and accessible names in equivalent page contexts. Stop the comparison on missing evidence or unexplained differences. For a standard transfer removing legacy instances, preview-page-body-transfer requires migration_review with comparison_sha256 (the evidence file digest) and true values for appearance, behaviour, accessibility and recovery. These are reviewer confirmations. The server cannot perform a visual review. Obtain separate publication approval, retain the recovery revision and check fresh and cached signed-out output.
 
+From 2.10.2, status reports only the requested page. Resolve differences for the saved pair with a full matching comparison. Retrying or letting the session expire cannot clear a known difference. Resume and reassess if a decision no longer has a matching recent activity record.
+
+From 2.10.3, a pair response with analytics_diagnostics enabled supports google-analytics-blocked for each affected side. A comparison client can collect supplementary captures while the browser blocks the Google Analytics 4 loader. Report incomplete even when all widths look identical. The captures cannot verify analytics or its effects. Inspect all differences, keep other external resources blocked and stop for unrelated failures. Never claim an evidence match or apply an automatic repair from this result.
+
 From 2.10.1, an interrupted automated comparison can report incomplete through prepare-card-migration with the current session, page, draft_id, pair_id and limited diagnostics. Report only the side, directive and resource category. Keep private URLs and tokens out of reports. Check status and resume with fresh page states after correcting the cause. A grant alone proves no comparison.
 
 If visual evidence is unavailable for a saved card conversion, the administrator may keep the hold or request assess_exception. Verify the saved editor result first. Show the exact body change, both pages, public URL, passed, failed and unavailable checks, consequences and recovery plan. Only after explicit acceptance use accept_exception for that assessment. Pass the returned migration_exception alone in place of migration_review for the transfer preview. Never attest to missing evidence. Reassess after expiry or changed states. Obtain separate publication approval, retain the recovery revision and check fresh and cached public results.
@@ -716,6 +720,19 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.10.4 =
+* Administrators can request the saved source of one editable classic GP Premium Hook as untrusted text. The reader checks for common secret markers and never executes the source. Review only hooks suitable for sharing with your client.
+
+= 2.10.3 =
+
+* Allow an isolated comparison client to report a blocked Google Analytics loader while collecting supplementary visual and interaction evidence. Keep the comparison incomplete, retain differences and require separate decisions for outstanding risk and publication.
+
+= 2.10.2 =
+
+* Require MCP Adapter 0.7.4 or later. Keep connection status available on older running adapters for recovery.
+* Keep known card differences on hold across retries until a matching comparison is recorded. Keep status specific to the requested page.
+* Verify saved risk decisions before recording completion. Require the corresponding activity entry when using a decision.
 
 = 2.10.1 =
 

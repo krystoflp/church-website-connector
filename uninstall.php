@@ -24,6 +24,7 @@ if ( is_object( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
 	$connector_prefixes = array(
 		'church_connector_rest_preview_',
 		'church_connector_rest_lock_',
+		'church_connector_card_difference_',
 		'church_connector_redirect_preview_',
 		'church_connector_integration_preview_',
 		'church_connector_integration_lock_',

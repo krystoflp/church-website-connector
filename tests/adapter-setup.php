@@ -38,13 +38,18 @@ namespace {
         if ( 'unknown' !== $version ) { define( 'WP_MCP_VERSION', $version ); }
         class_alias( AdapterVersionFixture::class, 'WP\MCP\Core\McpAdapter' );
         $status = A\status();
-        $supported = in_array( $version, array( '0.7.3', '0.8.0' ), true );
+        $supported = in_array( $version, array( '0.7.4', '0.7.5', '0.8.0' ), true );
         check( $status['level'] === ( $supported ? 'green' : 'red' ) && $status['compatible'] === $supported, 'Adapter version policy ' . $version );
         $ability = array( 'meta' => array( 'mcp' => array( 'public' => true ) ) );
         check( A\require_supported_ability( $ability, 'church-connector/list-active-plugins' )['meta']['mcp']['public'] === $supported, 'Minimum controls connector tool exposure' );
         check( is_wp_error( A\require_supported_call( array(), 'church-connector-list-active-plugins' ) ) === ! $supported, 'Minimum controls calls even on an explicitly registered server' );
         check( A\require_supported_ability( $ability, 'church-connector/connection-status' ) === $ability && A\require_supported_call( array(), 'church-connector-connection-status' ) === array(), 'Connection status remains available for diagnosis' );
         check( A\require_supported_ability( $ability, 'generatepress-ai/get-capabilities' ) === $ability, 'Native provider tools retain their existing scope' );
+        if ( '0.7.4' === $version ) {
+            eval('class GeneratePress_AI_MCP { const MIN_ADAPTER_VERSION="0.7.5"; }');
+            check( '0.7.5' === A\minimum_version() && ! A\status()['compatible'], 'Higher GeneratePress minimum retained' );
+            check( is_wp_error( A\package_url( (object) array( 'slug'=>'mcp-adapter', 'version'=>'0.7.4', 'download_link'=>'https://downloads.wordpress.org/plugin/mcp-adapter.0.7.4.zip' ) ) ), 'Higher minimum enforced on installation' );
+        }
         echo 'Adapter version policy passed: ' . $version . PHP_EOL;
         return;
     }
@@ -72,9 +77,9 @@ namespace {
     }
     $_GET=[];
     $expired=$saved;$expired['expires']=time()-1;update_option(A\STATE,$expired);check(!A\automatic_allowed()&&is_wp_error(A\run(true)),'Expired setup does not auto-install');update_option(A\STATE,$saved);
-    $info=(object)['slug'=>'mcp-adapter','version'=>'0.7.3','download_link'=>'https://downloads.wordpress.org/plugin/mcp-adapter.0.7.3.zip'];check(A\package_url($info)===$info->download_link,'Exact official adapter package accepted');
-    foreach(['https://evil.example/plugin/mcp-adapter.0.7.3.zip','http://downloads.wordpress.org/plugin/mcp-adapter.0.7.3.zip','https://downloads.wordpress.org/plugin/other.0.7.3.zip','https://downloads.wordpress.org/plugin/mcp-adapter.0.7.3.zip?redirect=1'] as $url){$bad=clone $info;$bad->download_link=$url;check(is_wp_error(A\package_url($bad)),'Unexpected package URL denied');}
-    foreach(['0.1.0','0.7.2','0.7.3-beta','../other','8.3;bad'] as $version){$bad=clone $info;$bad->version=$version;check(is_wp_error(A\package_url($bad)),'Unsupported version metadata denied');}
+    $info=(object)['slug'=>'mcp-adapter','version'=>'0.7.4','download_link'=>'https://downloads.wordpress.org/plugin/mcp-adapter.0.7.4.zip'];check(A\package_url($info)===$info->download_link,'Exact official adapter package accepted');
+    foreach(['https://evil.example/plugin/mcp-adapter.0.7.4.zip','http://downloads.wordpress.org/plugin/mcp-adapter.0.7.4.zip','https://downloads.wordpress.org/plugin/other.0.7.4.zip','https://downloads.wordpress.org/plugin/mcp-adapter.0.7.4.zip?redirect=1'] as $url){$bad=clone $info;$bad->download_link=$url;check(is_wp_error(A\package_url($bad)),'Unexpected package URL denied');}
+    foreach(['0.1.0','0.7.2','0.7.3','0.7.4-beta','../other','8.3;bad'] as $version){$bad=clone $info;$bad->version=$version;check(is_wp_error(A\package_url($bad)),'Unsupported version metadata denied');}
     $bad=clone $info;$bad->slug='other';check(is_wp_error(A\package_url($bad)),'Other plugin slug denied');
     // Stored completion must not overrule the adapter's current availability.
     define('WP_PLUGIN_DIR',sys_get_temp_dir().'/connector-adapter-state-'.uniqid());
@@ -89,11 +94,11 @@ namespace {
         check(!str_contains($p['message'],'setup completed')&&$GLOBALS['options']===$before&&!A\automatic_allowed(),'Stale completion reporting is read-only and never reactivates an adapter');
     }
     unlink(WP_PLUGIN_DIR.'/'.A\PLUGIN_FILE);rmdir(WP_PLUGIN_DIR.'/mcp-adapter');rmdir(WP_PLUGIN_DIR);unset($GLOBALS['options']['active_plugins']);update_option(A\STATE,$saved);
-    eval('namespace WP\\MCP\\Core { class McpAdapter { const VERSION="0.7.3"; } }');
+    eval('namespace WP\\MCP\\Core { class McpAdapter { const VERSION="0.7.4"; } }');
     $result=A\run(true);check(!is_wp_error($result)&&$result['status']==='complete','Existing native adapter reused without installer files or network');
     check(!A\automatic_allowed()&&is_wp_error(A\run(true)),'Completed setup cannot auto-reactivate later');
     check(get_option(A\LOCK)===false,'Setup lock released');
-    check(A\status()['compatible'] && A\status()['level']==='green' && A\minimum_version() === '0.7.3', 'Supported adapter clears the dependency warning');
+    check(A\status()['compatible'] && A\status()['level']==='green' && A\minimum_version() === '0.7.4', 'Supported adapter clears the dependency warning');
     A\schedule();add_option(A\LOCK,['expires'=>time()+60,'token'=>'other']);$before=$GLOBALS['options'];check(is_wp_error(A\run(true))&&$GLOBALS['options']===$before,'Concurrent setup refused without changing the pending request');
     update_option(A\LOCK,['expires'=>'1','token'=>'other']);$before=$GLOBALS['options'];
     check(is_wp_error(A\run(true)) && $GLOBALS['options']===$before,'Malformed adapter lock remains in place');

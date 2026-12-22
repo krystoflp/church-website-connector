@@ -32,6 +32,32 @@ function status(): array {
 			'message' => 'No active review. Reassess expired work.',
 		);
 	}
+	if ( 'exception accepted' === $job['status'] && ! decision_recorded( $job ) ) {
+		$job['status']  = 'blocked';
+		$job['message'] = 'Decision record unavailable. Resume and reassess before continuing.';
+	}
+	if ( isset( $job['body'], $job['original'] ) ) {
+		$hold = RestTools\option_bytes( difference_key( $job ) );
+		if ( false === $hold ) {
+			$job['status']  = 'blocked';
+			$job['message'] = 'Cannot check previous differences. Retry after storage recovers.';
+		} elseif ( null !== $hold ) {
+			$rows = $job['diagnostics'] ?? array();
+			if ( ! in_array( 'differences', array_column( $rows, 'category' ), true ) ) {
+				$rows               = array_slice( $rows, 0, 11 );
+				$rows[]             = array(
+					'side'      => 'both',
+					'directive' => 'none',
+					'category'  => 'differences',
+				);
+				$job['diagnostics'] = $rows;
+			}
+			if ( in_array( $job['status'], array( 'review required', 'awaiting approval', 'exception proposed', 'exception accepted' ), true ) ) {
+				$job['status'] = 'blocked';
+			}
+			$job['message'] = 'Unresolved differences. Repeat the full comparison before transfer. ' . ( 'blocked' === $job['status'] ? '' : $job['message'] );
+		}
+	}
 	return array_intersect_key( $job, array_flip( array( 'status', 'message', 'page', 'draft', 'section', 'expires', 'comparison', 'code', 'diagnostics', 'checks' ) ) );
 }
 
@@ -339,7 +365,22 @@ function reviewed( \WP_Post $page, \WP_Post $draft, string $digest ): bool {
 	$job    = get_transient( key_name() );
 	if ( ! $marker ) {
 		if ( ( $job['draft'] ?? null ) !== $draft->ID || ! isset( $job['body'] ) ) {
-			return 'independent' === $link;
+			if ( 'independent' !== $link ) {
+				return false;
+			}
+			// A manual review of an unrelated layout has no automatic comparison stamp.
+			$origin = original( $page->ID );
+			if ( is_wp_error( $origin ) ) {
+				return true;
+			}
+			$pair = array(
+				'site'     => Connector\current_identity(),
+				'page'     => $page->ID,
+				'draft'    => $draft->ID,
+				'original' => $origin['stamp'],
+				'body'     => hash( 'sha256', $draft->post_content ),
+			);
+			return null === RestTools\option_bytes( difference_key( $pair ) );
 		}
 		return 'awaiting approval' === status()['status'] && $job['page'] === $page->ID && $job['comparison'] === $digest && current( $job );
 	}
@@ -368,6 +409,10 @@ function render_grant( array &$job, bool $paired = false ): array|\WP_Error {
 	$job['review_key'] = key_name();
 	$job['actor']      = get_current_user_id();
 	$job['deadline']   = min( time() + 90, $job['expires'] );
+	$job['difference'] = RestTools\option_bytes( difference_key( $job ) );
+	if ( false === $job['difference'] ) {
+		return RestTools\error( 'migration_storage', 'Cannot check previous differences. Retry after storage recovers.', 409 );
+	}
 	unset( $job['comparison'], $job['evidence'], $job['pair_id'], $job['diagnostics'] );
 	if ( $paired ) {
 		$job['pair_id'] = bin2hex( random_bytes( 32 ) );
@@ -582,10 +627,17 @@ function operation( array $input ): array|\WP_Error {
 	$op = $input['operation'];
 	if ( 'status' === $op ) {
 		$error = get_transient( key_name() . '_error' );
+		$row   = status();
 		if ( ( $error['page'] ?? null ) === $input['id'] ) {
-			return status() + array( 'last_failure' => $error );
+			if ( isset( $row['page'] ) && $row['page'] !== $input['id'] ) {
+				$row = array(
+					'page'    => $input['id'],
+					'status'  => 'inactive',
+					'message' => 'No active review for this page. Check the last failure.',
+				);
+			}
+			return $row + array( 'last_failure' => $error );
 		}
-		$row = status();
 		return isset( $row['page'] ) && $row['page'] !== $input['id'] ? MigrationEditor\stale() : $row;
 	}
 	$job = get_transient( key_name() );
@@ -634,13 +686,14 @@ function operation( array $input ): array|\WP_Error {
 		unset( $job['operator'] );
 		$grant = render_grant( $job, true );
 		return is_wp_error( $grant ) ? $grant : $grant + array(
-			'pair_id'      => $job['pair_id'],
-			'mapping'      => $origin['map'],
-			'original'     => $job['original'],
-			'draft'        => $job['draft'],
-			'page'         => $job['page'],
-			'source_gap'   => parse_blocks( $origin['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null,
-			'destinations' => array_map( static fn( $card ) => get_permalink( $card[2] ), $origin['map']['cards'] ),
+			'pair_id'               => $job['pair_id'],
+			'analytics_diagnostics' => true,
+			'mapping'               => $origin['map'],
+			'original'              => $job['original'],
+			'draft'                 => $job['draft'],
+			'page'                  => $job['page'],
+			'source_gap'            => parse_blocks( $origin['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null,
+			'destinations'          => array_map( static fn( $card ) => get_permalink( $card[2] ), $origin['map']['cards'] ),
 		);
 	} elseif ( 'validate' === $op ) {
 		if ( ! isset( $job['body'] ) || ! current( $job ) ) {
@@ -678,8 +731,8 @@ function operation( array $input ): array|\WP_Error {
 	} elseif ( 'compare' === $op && 'comparing' === $job['status'] && empty( $job['operator'] ) && current( $job ) && ! get_transient( $job['render'] )
 		&& hash_equals( hash_hmac( 'sha256', $job['render'], wp_salt() ), $input['render_proof'] ?? '' ) && isset( $input['comparison_sha256'] ) && ! empty( $input['matched'] ) ) {
 		$job['comparison'] = $input['comparison_sha256'];
-		$result            = remember( $job, 'review required', 'Review screenshots, accessibility, behaviour and recovery.' ) ? status() : MigrationEditor\stale();
-	} elseif ( 'review' === $op && 'review required' === $job['status'] && current( $job ) && ( $input['comparison_sha256'] ?? '' ) === $job['comparison'] && ! empty( $input['approved'] ) ) {
+		$result            = remember_match( $job, 'Review screenshots, accessibility, behaviour and recovery.' ) ? status() : MigrationEditor\stale();
+	} elseif ( 'review' === $op && 'review required' === status()['status'] && current( $job ) && ( $input['comparison_sha256'] ?? '' ) === $job['comparison'] && ! empty( $input['approved'] ) ) {
 		$result = remember( $job, 'awaiting approval', 'Use a separate approved page transfer. Keep the recovery revision.' ) ? status() : MigrationEditor\stale();
 	} else {
 		$result = RestTools\error( 'migration_blocked', 'Editor validation, rendering, comparison or review incomplete. Reassess this draft.', 409 );
