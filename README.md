@@ -10,7 +10,7 @@ Rocket product. Vendor plugins and commercial licences are separate.
 
 ## Relevanssi search
 
-On a bound single site with the GeneratePress bridge, administrators can call `church-connector/get-search-health` with `{}`. Detailed checks support Standard 4.28.10 and 4.28.11 with up to 25,000 eligible and indexed IDs each. Compare missing and extra candidates separately from the completion flag. Late exclusions and documents without indexable text can explain missing IDs. Supply a short public `query` and optional integer `expected_id` to check the engine. Verify the rendered result separately.
+On a bound single site with the GeneratePress bridge, administrators can call `church-connector/get-search-health` with `{}`. From Connector 2.5.1 the response includes `minimum_version` for Standard. Detailed checks and index management require a reviewed version (currently 4.28.12 only) with up to 25,000 eligible and indexed IDs each. Compare missing and extra candidates separately from the completion flag. Late exclusions and documents without indexable text can explain missing IDs. Supply a short public `query` and optional integer `expected_id` to check the engine. Verify the rendered result separately.
 
 Use `church-connector/manage-search-index` with the exact `site_url` and `action` to preview one batch. Choose `counts`, `missing`, `selected` with up to ten integer `ids`, `initial`, `rebuild` or `resume`. Initial and rebuild clear the index. Searches can be incomplete until the final batch. Avoid concurrent indexing from other tools. Review the site, scope and interruption warning before authorising changes.
 

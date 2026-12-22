@@ -13,6 +13,9 @@ use ChurchWebsiteConnector as Connector;
 
 defined( 'ABSPATH' ) || exit;
 
+// Only enable versions verified against the native search and indexing fixtures.
+const REVIEWED_STANDARD = array( '4.28.12' );
+
 const STATE   = 'church_connector_search_checkpoint';
 const BATCH   = 10;
 const ACTIONS = array( 'counts', 'missing', 'selected', 'initial', 'rebuild', 'resume' );
@@ -165,12 +168,13 @@ function snapshot(): array {
 		'installed'        => isset( $plugins[ $file ] ),
 		'active'           => is_plugin_active( $file ),
 		'version'          => $plugins[ $file ]['Version'] ?? null,
+		'minimum_version'  => REVIEWED_STANDARD[0],
 		'edition'          => isset( $plugins[ $file ] ) ? ( $premium === $file ? 'premium' : 'standard' ) : null,
 	);
 	if ( ! $base['active'] ) {
 		return array( 'report' => $base + array( 'health' => 'inactive' ) );
 	}
-	if ( ( function_exists( 'relevanssi_log_debug' ) && relevanssi_log_debug() ) || $file === $premium || ! in_array( $base['version'], array( '4.28.10', '4.28.11' ), true ) || is_multisite() || function_exists( 'relevanssi_premium_indexing' ) ) {
+	if ( ( function_exists( 'relevanssi_log_debug' ) && relevanssi_log_debug() ) || $file === $premium || ! in_array( $base['version'], REVIEWED_STANDARD, true ) || is_multisite() || function_exists( 'relevanssi_premium_indexing' ) ) {
 		return array( 'report' => $base + array( 'health' => 'unsupported' ) );
 	}
 	$previous = $GLOBALS['wpdb']->suppress_errors();
