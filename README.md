@@ -8,6 +8,10 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets a
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## Rank Math category robots
+
+From 2.6.0 use the integration workflow with integration=rank-math, kind=category, the exact term ID and no section. Requires permission to edit that category and Rank Math advanced metadata. Read the current state_hash, then preview update with changes such as `{"robots_add":["noindex","nofollow"]}`. Review inheritance and the predicted archive and paginated directives. Apply only after approval. Use robots_remove for selected removals or robots alone to restore the prior list ([] restores inheritance). Verify the saved item and public HTML separately. Feed headers are outside this operation.
+
 ## Relevanssi search
 
 On a bound single site with the GeneratePress bridge, administrators can call `church-connector/get-search-health` with `{}`. From Connector 2.5.1 the response includes `minimum_version` for Standard. Detailed checks and index management require a reviewed version (currently 4.28.12 only) with up to 25,000 eligible and indexed IDs each. Compare missing and extra candidates separately from the completion flag. Late exclusions and documents without indexable text can explain missing IDs. Supply a short public `query` and optional integer `expected_id` to check the engine. Verify the rendered result separately.

@@ -33,6 +33,21 @@ function storage( array $target, bool $lock = false ): array|\WP_Error {
 		$table = $wpdb->options;
 		$name  = option_name( $target );
 		$sql   = $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $table, $name );
+	} elseif ( 'category' === $target['kind'] ) {
+		$table = $wpdb->termmeta;
+		// Lock the category identity even when there is no override yet.
+		$sql = $wpdb->prepare(
+			'SELECT t.name, t.slug, tt.term_taxonomy_id, tt.parent, tt.count, m.meta_id, m.meta_key, m.meta_value
+			FROM %i t JOIN %i tt ON t.term_id = tt.term_id
+			LEFT JOIN %i m ON t.term_id = m.term_id AND m.meta_key = %s
+			WHERE t.term_id = %d AND tt.taxonomy = %s ORDER BY m.meta_id',
+			$wpdb->terms,
+			$wpdb->term_taxonomy,
+			$table,
+			'rank_math_robots',
+			$target['id'],
+			'category'
+		);
 	} else {
 		$table = $wpdb->postmeta;
 		$keys  = array_values( 'seo-framework' === $target['provider'] ? I\Seo\tsf_map() : I\Seo\rank_map() );
@@ -50,6 +65,25 @@ function storage( array $target, bool $lock = false ): array|\WP_Error {
 	foreach ( $rows as $row ) {
 		$key              = $row['meta_key'] ?? 'record';
 		$values[ $key ][] = $row;
+	}
+	if ( 'category' === $target['kind'] ) {
+		if ( ! $rows ) {
+			return I\error( 'category', 'The category could not be verified.', 409 );
+		}
+		$term = array_intersect_key( $rows[0], array_flip( array( 'name', 'slug', 'term_taxonomy_id', 'parent', 'count' ) ) );
+		unset( $values['record'] );
+		$defaults = storage(
+			array(
+				'provider' => 'rank-math',
+				'kind'     => 'settings',
+				'section'  => 'titles',
+			),
+			$lock
+		);
+		if ( is_wp_error( $defaults ) ) {
+			return $defaults;
+		}
+		return compact( 'table', 'values', 'term', 'defaults' );
 	}
 	return array(
 		'table'  => $table,
@@ -91,8 +125,8 @@ function native_write_key( array $target ): ?string {
 			}
 			$key = 'record';
 		}
-		if ( 'post' === $target['kind'] && '' === $class && in_array( $function, array( 'add_metadata', 'delete_metadata', 'update_metadata' ), true ) ) {
-			if ( 'post' !== $frame['args'][0] || $target['id'] !== (int) $frame['args'][1] ) {
+		if ( in_array( $target['kind'], array( 'post', 'category' ), true ) && '' === $class && in_array( $function, array( 'add_metadata', 'delete_metadata', 'update_metadata' ), true ) ) {
+			if ( ( 'category' === $target['kind'] ? 'term' : 'post' ) !== $frame['args'][0] || $target['id'] !== (int) $frame['args'][1] ) {
 				return null;
 			}
 			$key = $frame['args'][2];
@@ -166,7 +200,7 @@ function run( array $target, array $item, string $operation, callable $write ) {
 				return $sql;
 			}
 			$current = storage( $target );
-			if ( $conflict || is_wp_error( $current ) || ( $current['values'][ $key ] ?? array() ) !== ( $baseline['values'][ $key ] ?? array() ) ) {
+			if ( $conflict || is_wp_error( $current ) || ( 'category' === $target['kind'] && $current !== $baseline ) || ( $current['values'][ $key ] ?? array() ) !== ( $baseline['values'][ $key ] ?? array() ) ) {
 				$conflict = true;
 				return '';
 			}

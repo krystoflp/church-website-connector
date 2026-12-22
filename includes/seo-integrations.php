@@ -30,7 +30,7 @@ function definition( string $provider ): array {
 			'constant'   => 'RANK_MATH_VERSION',
 			'minimum'    => '1.0.282',
 			'before'     => '1.1',
-			'tested'     => '1.0.282',
+			'tested'     => '1.0.285',
 			'interfaces' => array( 'rank_math', '\\RankMath\\Helper::get_settings', '\\RankMath\\Rest\\Rest_Helper::get_post_permissions_check', '\\RankMath\\Admin\\Sanitize_Settings::sanitize' ),
 			'operations' => array( 'update' ),
 		);
@@ -191,10 +191,15 @@ function schemas( string $provider ): array {
 		),
 	);
 	return array(
-		'post'    => $post,
-		'general' => $general,
-		'titles'  => $titles,
-		'sitemap' => $sitemap,
+		'category' => array(
+			'robots'        => category_schema() + array( 'description' => 'Exact override for restoration. An empty list restores inheritance.' ),
+			'robots_add'    => category_schema() + array( 'description' => 'Set selected directives and replace their opposites.' ),
+			'robots_remove' => category_schema() + array( 'description' => 'Remove selected directives from the current policy.' ),
+		),
+		'post'     => $post,
+		'general'  => $general,
+		'titles'   => $titles,
+		'sitemap'  => $sitemap,
 	);
 }
 
@@ -234,6 +239,20 @@ function rank_map(): array {
 }
 
 function permission( array $target ): true|\WP_Error {
+	if ( 'category' === $target['kind'] ) {
+		$term = get_term( $target['id'], 'category' );
+		if ( ! $term instanceof \WP_Term || ! current_user_can( 'edit_term', $term->term_id ) || ! \RankMath\Helper::has_cap( 'onpage_advanced' ) ) {
+			return I\error( 'forbidden', 'Select an existing category with term and Rank Math advanced permissions.', 403 );
+		}
+		$request = new \WP_REST_Request( 'POST', '/rankmath/v1/updateMeta' );
+		$request->set_body_params(
+			array(
+				'objectID'   => $term->term_id,
+				'objectType' => 'term',
+			)
+		);
+		return true === \RankMath\Rest\Rest_Helper::get_term_permissions_check( $request ) ? true : I\error( 'forbidden', 'Rank Math declined this category.', 403 );
+	}
 	if ( 'seo-framework' === $target['provider'] && \The_SEO_Framework\is_headless( 'post' === $target['kind'] ? 'meta' : 'settings' ) ) {
 		return I\error( 'headless', 'The SEO Framework is managing these values in headless mode. Its stored settings cannot be reliably reviewed here.', 409 );
 	}
@@ -301,6 +320,39 @@ function visible( array $target, array $raw ): array {
 	return $out;
 }
 
+/**
+ * Refresh the provider cache against the physical option snapshot.
+ *
+ * @param array $target Provider and settings section.
+ * @param array $storage Current option rows.
+ */
+function refresh_settings( array $target, array $storage ): true|\WP_Error {
+	$name       = I\WriteGuard\option_name( $target );
+	$stored     = $storage['values']['record'][0]['option_value'] ?? null;
+	$autoload   = wp_cache_get( 'alloptions', 'options' );
+	$absent     = wp_cache_get( 'notoptions', 'options' );
+	$individual = wp_cache_get( $name, 'options', false, $found );
+	if ( $found && $individual !== $stored ) {
+		wp_cache_delete( $name, 'options' );
+	}
+	if ( isset( $autoload[ $name ] ) && $autoload[ $name ] !== $stored ) {
+		wp_cache_delete( 'alloptions', 'options' );
+	}
+	if ( null !== $stored && isset( $absent[ $name ] ) ) {
+		wp_cache_delete( 'notoptions', 'options' );
+	}
+	if ( 'seo-framework' === $target['provider'] ) {
+		\The_SEO_Framework\Data\Plugin::refresh_static_properties();
+	} else {
+		$settings = rank_math()->settings;
+		if ( ! is_callable( array( $settings, 'reset' ) ) ) {
+			return I\error( 'unavailable', 'Rank Math could not refresh its settings. Check the installed plugin before retrying.', 503 );
+		}
+		$settings->reset();
+	}
+	return true;
+}
+
 function read( array $target ) {
 	$ok = permission( $target );
 	if ( is_wp_error( $ok ) ) {
@@ -318,28 +370,19 @@ function read( array $target ) {
 			\The_SEO_Framework\Data\Plugin\Post::refresh_static_properties();
 		}
 	} else {
-		$name       = I\WriteGuard\option_name( $target );
-		$stored     = $storage['values']['record'][0]['option_value'] ?? null;
-		$autoload   = wp_cache_get( 'alloptions', 'options' );
-		$absent     = wp_cache_get( 'notoptions', 'options' );
-		$individual = wp_cache_get( $name, 'options', false, $found );
-		if ( $found && $individual !== $stored ) {
-			wp_cache_delete( $name, 'options' );
+		$category = 'category' === $target['kind'];
+		$ready    = refresh_settings(
+			$category ? array(
+				'provider' => 'rank-math',
+				'section'  => 'titles',
+			) : $target,
+			$category ? $storage['defaults'] : $storage
+		);
+		if ( is_wp_error( $ready ) ) {
+			return $ready;
 		}
-		if ( isset( $autoload[ $name ] ) && $autoload[ $name ] !== $stored ) {
-			wp_cache_delete( 'alloptions', 'options' );
-		}
-		if ( null !== $stored && isset( $absent[ $name ] ) ) {
-			wp_cache_delete( 'notoptions', 'options' );
-		}
-		if ( 'seo-framework' === $target['provider'] ) {
-			\The_SEO_Framework\Data\Plugin::refresh_static_properties();
-		} else {
-			$settings = rank_math()->settings;
-			if ( ! is_callable( array( $settings, 'reset' ) ) ) {
-				return I\error( 'unavailable', 'Rank Math could not refresh its settings. Check the installed plugin before retrying.', 503 );
-			}
-			$settings->reset();
+		if ( $category ) {
+			return read_category( $target, $storage );
 		}
 	}
 	$raw   = raw( $target );
@@ -368,6 +411,9 @@ function rank_field_types( array $fields ): array {
 function prepare( array $target, array $item, string $operation, array $changes ) {
 	if ( 'update' !== $operation ) {
 		return I\error( 'operation', 'SEO integrations support reviewed field updates.' );
+	}
+	if ( 'category' === $target['kind'] ) {
+		return preview_category( $target, $item['data'], $changes );
 	}
 	$schema = schema( $target );
 	$clean  = I\validate_fields( $changes, $schema );
@@ -452,7 +498,7 @@ function save( array $target, array $item, array $changes ) {
 			\The_SEO_Framework\Sitemap\Registry::refresh_sitemaps();
 			\The_SEO_Framework\Helper\Query\Exclusion::clear_excluded_post_ids_cache();
 		}
-	} elseif ( 'post' === $target['kind'] ) {
+	} elseif ( in_array( $target['kind'], array( 'post', 'category' ), true ) ) {
 		$meta = array();
 		foreach ( $changes as $name => $value ) {
 			$meta[ rank_map()[ $name ] ] = $value;
@@ -462,7 +508,7 @@ function save( array $target, array $item, array $changes ) {
 			'/rankmath/v1/updateMeta',
 			array(
 				'objectID'   => $target['id'],
-				'objectType' => 'post',
+				'objectType' => 'category' === $target['kind'] ? 'term' : 'post',
 				'meta'       => $meta,
 			)
 		);
@@ -485,7 +531,15 @@ function save( array $target, array $item, array $changes ) {
 			return $result;
 		}
 	}
-	$after = visible( $target, raw( $target ) );
+	if ( 'category' === $target['kind'] ) {
+		$saved = read( $target );
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
+		}
+		$after = $saved['data'];
+	} else {
+		$after = visible( $target, raw( $target ) );
+	}
 	foreach ( $changes as $key => $value ) {
 		if ( I\canonical( $after[ $key ] ?? null ) !== I\canonical( $value ) ) {
 			return I\error( 'readback', 'The plugin normalised or refused an approved field. Inspect the saved SEO values.', 502 );
@@ -527,4 +581,144 @@ function listing( string $provider, int $page, int $limit, $type ) {
 		}
 	}
 	return $items;
+}
+
+/** Rank Math's taxonomy renderer accepts these basic directives. */
+function category_schema(): array {
+	$schema                  = robots();
+	$schema['items']['enum'] = array_diff( $schema['items']['enum'], array( 'notranslate' ) );
+	return $schema;
+}
+
+/**
+ * Check a list against the supported basic category directives.
+ *
+ * @param mixed $values Stored or requested directives.
+ */
+function valid_robots( mixed $values ): bool {
+	return is_array( $values ) && array_is_list( $values )
+		&& count( array_filter( $values, 'is_string' ) ) === count( $values )
+		&& ! array_diff( $values, category_schema()['items']['enum'] )
+		&& count( array_unique( $values ) ) === count( $values )
+		&& count( array_intersect( $values, array( 'index', 'noindex' ) ) ) < 2
+		&& count( array_intersect( $values, array( 'follow', 'nofollow' ) ) ) < 2;
+}
+
+/**
+ * Model basic directives before frontend filters and advanced limits.
+ *
+ * @param array $data Category and inherited policy.
+ * @param array $robots Term override or an empty list.
+ */
+function category_policy( array $data, array $robots ): array {
+	$base = $robots ? $robots : $data['inherited'];
+	if ( ! $robots && $data['empty_noindex'] && ! $data['custom_defaults'] ) {
+		$base = array();
+	}
+	$effective = array_values( array_diff( $base, array( 'index', 'noindex', 'follow', 'nofollow' ) ) );
+	$index     = $data['empty_noindex'] || ! $data['public'] || in_array( 'noindex', $base, true ) ? 'noindex' : 'index';
+	$follow    = ! $data['public'] || in_array( 'nofollow', $base, true ) ? 'nofollow' : 'follow';
+	return array(
+		'robots'          => $robots,
+		'inherits'        => ! $robots,
+		'effective'       => array_merge( array( $index, $follow ), $effective ),
+		'effective_paged' => array_merge( array( $data['paged_noindex'] ? 'noindex' : $index, $follow ), $effective ),
+	);
+}
+
+/**
+ * Read the reviewed term and its basic robots policy.
+ *
+ * @param array $target Verified category target.
+ * @param array $storage Current term and settings snapshot.
+ */
+function read_category( array $target, array $storage ): array|\WP_Error {
+	$id   = $target['id'];
+	$term = $storage['term'];
+	$rows = $storage['values']['rank_math_robots'] ?? array();
+	wp_cache_delete( $id, 'term_meta' );
+	$robots = $rows ? get_term_meta( $id, 'rank_math_robots', true ) : array();
+	$custom = (bool) \RankMath\Helper::get_settings( 'titles.tax_category_custom_robots' );
+	$base   = \RankMath\Helper::get_settings( $custom ? 'titles.tax_category_robots' : 'titles.robots_global' );
+	$base   = $base ? $base : array( 'index', 'follow' );
+	if ( count( $rows ) > 1 || array_diff_key( $storage['values'], array( 'rank_math_robots' => true ) ) || ! valid_robots( $robots ) || ! valid_robots( $base ) || ( $rows && maybe_serialize( $robots ) !== $rows[0]['meta_value'] ) ) {
+		return I\error( 'robots', 'Inspect ambiguous or unsupported category directives in Rank Math before editing.', 409 );
+	}
+	$empty = false;
+	if ( 0 === (int) $term['count'] && \RankMath\Helper::get_settings( 'titles.noindex_empty_taxonomies' ) ) {
+		$children = get_terms(
+			array(
+				'taxonomy' => 'category',
+				'parent'   => $id,
+				'number'   => 1,
+				'fields'   => 'ids',
+			)
+		);
+		if ( is_wp_error( $children ) ) {
+			return $children;
+		}
+		$empty = ! $children;
+	}
+	$data  = array(
+		'taxonomy'        => 'category',
+		'term_id'         => $id,
+		'name'            => $term['name'],
+		'slug'            => $term['slug'],
+		'inherited'       => $base,
+		'custom_defaults' => $custom,
+		'empty_noindex'   => $empty,
+		'paged_noindex'   => (bool) \RankMath\Helper::get_settings( 'titles.noindex_archive_subpages' ),
+		'public'          => (bool) get_option( 'blog_public' ),
+	);
+	$data += category_policy( $data, $robots );
+	return array(
+		'data'          => $data,
+		'state'         => array( $data, I\fingerprint( $storage ) ),
+		'write_storage' => $storage,
+	);
+}
+
+/**
+ * Resolve a scoped edit into the exact override for approval.
+ *
+ * @param array $target Verified category target.
+ * @param array $data Current basic policy.
+ * @param array $changes Requested edits or restoration.
+ */
+function preview_category( array $target, array $data, array $changes ): array|\WP_Error {
+	$add    = $changes['robots_add'] ?? array();
+	$remove = $changes['robots_remove'] ?? array();
+	$error  = I\error( 'robots', 'Use distinct supported directives or an exact robots list alone. Use robots [] to restore inheritance.' );
+	if ( ! $changes || array_diff_key( $changes, schemas( 'rank-math' )['category'] ) || ( isset( $changes['robots'] ) && count( $changes ) > 1 ) ) {
+		return $error;
+	}
+	foreach ( $changes as $values ) {
+		if ( ! valid_robots( $values ) ) {
+			return $error;
+		}
+	}
+	if ( isset( $changes['robots'] ) ) {
+		$next = $changes['robots'];
+	} else {
+		if ( array_intersect( $add, $remove ) ) {
+			return $error;
+		}
+		$base     = $data['inherits'] ? $data['inherited'] : $data['robots'];
+		$opposite = array(
+			'index'    => 'noindex',
+			'noindex'  => 'index',
+			'follow'   => 'nofollow',
+			'nofollow' => 'follow',
+		);
+		$drop     = array_intersect_key( $opposite, array_flip( $add ) );
+		$next     = array_merge( array_diff( $base, $remove, $drop ), array_diff( $add, $base ) );
+		if ( ! $next || $next === $base ) {
+			return $error;
+		}
+	}
+	return array(
+		'changes' => array( 'robots' => $next ),
+		'diff'    => I\diff( $data, category_policy( $data, $next ) ),
+		'warning' => sprintf( 'Category %d (%s). %s Verify the archive and pagination after saving. Filters can change the rendered directives.', $target['id'], $data['slug'], $next ? 'A term override replaces inheritance.' : 'Restore inherited directives.' ),
+	);
 }
