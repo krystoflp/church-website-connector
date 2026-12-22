@@ -38,6 +38,7 @@ const ABILITIES = array(
 	'church-connector/get-publication-workflow',
 	'church-connector/get-details-blocks',
 	'church-connector/get-legacy-block-migration',
+	'church-connector/get-legacy-block-migration-result',
 	'church-connector/preview-legacy-block-migration',
 	'church-connector/get-legacy-block-inventory',
 	'church-connector/preview-details-create',
