@@ -10,6 +10,8 @@ use ChurchWebsiteConnector\UsedCss;
 
 defined( 'ABSPATH' ) || exit;
 
+const OPTIMISED_VERSION = '3.24.4';
+
 function available(): bool {
 	return Connector\feature_enabled( 'generatepress_bridge' ) && Connector\GeneratePressBridge\environment_ready()
 		&& defined( 'WP_ROCKET_VERSION' ) && version_compare( WP_ROCKET_VERSION, '3.24', '>=' ) && version_compare( WP_ROCKET_VERSION, '3.25', '<' );
@@ -110,7 +112,7 @@ function register(): void {
 	if ( ! available() || ! function_exists( 'wp_register_ability' ) ) {
 		return;
 	}
-	if ( defined( 'WP_ROCKET_VERSION' ) && '3.24.4' === WP_ROCKET_VERSION ) {
+	if ( defined( 'WP_ROCKET_VERSION' ) && OPTIMISED_VERSION === WP_ROCKET_VERSION ) {
 		require_once __DIR__ . '/optimised-files.php';
 		Connector\OptimisedFiles\register();
 	}

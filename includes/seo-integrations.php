@@ -13,6 +13,7 @@ use ChurchWebsiteConnector\Integrations as I;
 
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/integration-write-guard.php';
+require_once __DIR__ . '/tsf-robots.php';
 
 function definition( string $provider ): array {
 	return 'seo-framework' === $provider
@@ -21,8 +22,8 @@ function definition( string $provider ): array {
 			'constant'   => 'THE_SEO_FRAMEWORK_VERSION',
 			'minimum'    => '5.2.1',
 			'before'     => '5.3',
-			'tested'     => '5.2.1',
-			'interfaces' => array( 'tsf', '\\The_SEO_Framework\\is_headless', '\\The_SEO_Framework\\Helper\\Post_Type::is_supported', '\\The_SEO_Framework\\Data\\Filter\\Post::filter_meta_update', '\\The_SEO_Framework\\Data\\Filter\\Plugin::filter_settings_update' ),
+			'tested'     => '5.2.3',
+			'interfaces' => array( 'tsf', '\\The_SEO_Framework\\is_headless', '\\The_SEO_Framework\\Helper\\Post_Type::is_supported', '\\The_SEO_Framework\\Data\\Filter\\Post::filter_meta_update', '\\The_SEO_Framework\\Data\\Filter\\Plugin::filter_settings_update', '\\The_SEO_Framework\\Helper\\Taxonomy::is_supported', '\\The_SEO_Framework\\Data\\Plugin\\Term::save_meta', '\\The_SEO_Framework\\Data\\Filter\\Term::filter_meta_update', '\\The_SEO_Framework\\Meta\\Robots::get_generated_meta' ),
 			'operations' => array( 'update' ),
 		)
 		: array(
@@ -85,6 +86,8 @@ function schemas( string $provider ): array {
 				'type' => 'integer',
 				'enum' => array( -1, 0, 1 ),
 			),
+			'nosnippet'            => toggle() + array( 'description' => 'Suppress snippets for this item. False restores native output.' ),
+			'noimageindex'         => toggle() + array( 'description' => 'Request no image indexing for this item. False restores native output.' ),
 			'og_title'             => text(),
 			'og_description'       => text( 5000 ),
 			'twitter_title'        => text(),
@@ -134,6 +137,7 @@ function schemas( string $provider ): array {
 		);
 		return array(
 			'post'     => $post,
+			'category' => array_intersect_key( $post, TSF_NATIVE + TSF_FLAGS ),
 			'settings' => $settings,
 		);
 	}
@@ -239,8 +243,15 @@ function rank_map(): array {
 }
 
 function permission( array $target ): true|\WP_Error {
+	if ( 'seo-framework' === $target['provider'] && \The_SEO_Framework\is_headless( 'settings' === $target['kind'] ? 'settings' : 'meta' ) ) {
+		return I\error( 'headless', 'The SEO Framework is managing these values in headless mode. Its stored settings cannot be reliably reviewed here.', 409 );
+	}
 	if ( 'category' === $target['kind'] ) {
 		$term = get_term( $target['id'], 'category' );
+		if ( 'seo-framework' === $target['provider'] ) {
+			return $term instanceof \WP_Term && current_user_can( 'edit_term', $term->term_id ) && \The_SEO_Framework\Helper\Taxonomy::is_supported( 'category' )
+				? true : I\error( 'forbidden', 'Select an editable category supported by The SEO Framework.', 403 );
+		}
 		if ( ! $term instanceof \WP_Term || ! current_user_can( 'edit_term', $term->term_id ) || ! \RankMath\Helper::has_cap( 'onpage_advanced' ) ) {
 			return I\error( 'forbidden', 'Select an existing category with term and Rank Math advanced permissions.', 403 );
 		}
@@ -252,9 +263,6 @@ function permission( array $target ): true|\WP_Error {
 			)
 		);
 		return true === \RankMath\Rest\Rest_Helper::get_term_permissions_check( $request ) ? true : I\error( 'forbidden', 'Rank Math declined this category.', 403 );
-	}
-	if ( 'seo-framework' === $target['provider'] && \The_SEO_Framework\is_headless( 'post' === $target['kind'] ? 'meta' : 'settings' ) ) {
-		return I\error( 'headless', 'The SEO Framework is managing these values in headless mode. Its stored settings cannot be reliably reviewed here.', 409 );
 	}
 	if ( 'post' === $target['kind'] ) {
 		$post = get_post( $target['id'] );
@@ -291,7 +299,7 @@ function permission( array $target ): true|\WP_Error {
 }
 
 function schema( array $target ): array {
-	return schemas( $target['provider'] )[ 'post' === $target['kind'] ? 'post' : ( 'rank-math' === $target['provider'] ? $target['section'] : 'settings' ) ];
+	return schemas( $target['provider'] )[ 'settings' === $target['kind'] && 'rank-math' === $target['provider'] ? $target['section'] : $target['kind'] ];
 }
 
 function raw( array $target ): array {
@@ -312,7 +320,7 @@ function visible( array $target, array $raw ): array {
 	$fields = schema( $target );
 	$out    = array();
 	$map    = 'post' === $target['kind'] ? ( 'seo-framework' === $target['provider'] ? tsf_map() : rank_map() ) : array_combine( array_keys( $fields ), array_keys( $fields ) );
-	foreach ( $fields as $name => $spec ) {
+	foreach ( array_intersect_key( $fields, $map ) as $name => $spec ) {
 		$value        = $raw[ $map[ $name ] ] ?? null;
 		$out[ $name ] = match ( $spec['type'] ) {
 			'boolean' => in_array( $value, array( true, 1, '1', 'on' ), true ), 'integer' => (int) $value, 'array' => is_array( $value ) ? $value : array(), default => is_string( $value ) ? $value : '' };
@@ -373,7 +381,7 @@ function read( array $target ) {
 		$category = 'category' === $target['kind'];
 		$ready    = refresh_settings(
 			$category ? array(
-				'provider' => 'rank-math',
+				'provider' => $target['provider'],
 				'section'  => 'titles',
 			) : $target,
 			$category ? $storage['defaults'] : $storage
@@ -382,17 +390,25 @@ function read( array $target ) {
 			return $ready;
 		}
 		if ( $category ) {
-			return read_category( $target, $storage );
+			return 'seo-framework' === $target['provider'] ? read_tsf_category( $target, $storage ) : read_category( $target, $storage );
 		}
 	}
 	$raw   = raw( $target );
 	$state = $raw;
+	$data  = visible( $target, $raw );
 	if ( 'post' === $target['kind'] ) {
+		if ( 'seo-framework' === $target['provider'] ) {
+			$flags = read_tsf_flags( $target, $storage );
+			if ( is_wp_error( $flags ) ) {
+				return $flags;
+			}
+			$data += $flags;
+		}
 		$post  = get_post( $target['id'] );
 		$state = array( $raw, $post->post_type, $post->post_status, $post->post_modified_gmt, hash( 'sha256', $post->post_content ) );
 	}
 	return array(
-		'data'          => visible( $target, $raw ),
+		'data'          => $data,
 		'state'         => array( $state, I\fingerprint( $storage ) ),
 		'raw'           => $raw,
 		'write_storage' => $storage,
@@ -412,7 +428,7 @@ function prepare( array $target, array $item, string $operation, array $changes 
 	if ( 'update' !== $operation ) {
 		return I\error( 'operation', 'SEO integrations support reviewed field updates.' );
 	}
-	if ( 'category' === $target['kind'] ) {
+	if ( 'category' === $target['kind'] && 'rank-math' === $target['provider'] ) {
 		return preview_category( $target, $item['data'], $changes );
 	}
 	$schema = schema( $target );
@@ -426,9 +442,15 @@ function prepare( array $target, array $item, string $operation, array $changes 
 		}
 	}
 	if ( 'seo-framework' === $target['provider'] ) {
+		if ( ! valid_tsf_robots( $clean ) ) {
+			return I\error( 'robots', 'Use integers -1, 0 or 1 for native directives and booleans for nosnippet and noimageindex.' );
+		}
+		if ( 'category' === $target['kind'] ) {
+			return preview_tsf_category( $item, $clean );
+		}
 		$merged = $item['raw'];
 		$map    = 'post' === $target['kind'] ? tsf_map() : array_combine( array_keys( $schema ), array_keys( $schema ) );
-		foreach ( $clean as $name => $value ) {
+		foreach ( array_diff_key( $clean, TSF_FLAGS ) as $name => $value ) {
 			$merged[ $map[ $name ] ] = is_bool( $value ) ? (int) $value : $value;
 		}
 		$normalised = 'post' === $target['kind'] ? \The_SEO_Framework\Data\Filter\Post::filter_meta_update( $merged ) : \The_SEO_Framework\Data\Filter\Plugin::filter_settings_update( $merged, THE_SEO_FRAMEWORK_SITE_OPTIONS, $merged );
@@ -437,7 +459,7 @@ function prepare( array $target, array $item, string $operation, array $changes 
 			// TSF clears the attached image ID when its URL is removed. Include this in the approval.
 			$clean['social_image_id'] = $normalised['social_image_id'];
 		}
-		$clean = array_intersect_key( $normalised, $clean );
+		$clean = array_intersect_key( $normalised, $clean ) + array_intersect_key( $clean, TSF_FLAGS );
 	} elseif ( 'settings' === $target['kind'] ) {
 		$normalised = \RankMath\Admin\Sanitize_Settings::sanitize( $clean, rank_field_types( $schema ) );
 		$clean      = array_intersect_key( visible( $target, $normalised ), $clean );
@@ -462,17 +484,26 @@ function write( array $target, array $item, string $operation, array $changes ) 
 	if ( is_wp_error( $allowed ) ) {
 		return $allowed;
 	}
+	if ( 'seo-framework' === $target['provider'] && 'category' === $target['kind'] && array_intersect_key( $changes, TSF_NATIVE ) ) {
+		$item['expected_term'] = array_replace( $item['raw'], array_intersect_key( $changes, TSF_NATIVE ) );
+	}
 	return I\WriteGuard\run( $target, $item, $operation, static fn() => save( $target, $item, $changes ) );
 }
 
 function save( array $target, array $item, array $changes ) {
 	if ( 'seo-framework' === $target['provider'] ) {
 		$values = 'post' === $target['kind'] ? $item['raw'] : array();
-		foreach ( $changes as $name => $value ) {
+		$native = array_diff_key( $changes, TSF_FLAGS );
+		foreach ( $native as $name => $value ) {
 			$key            = 'post' === $target['kind'] ? tsf_map()[ $name ] : $name;
 			$values[ $key ] = is_bool( $value ) ? (int) $value : $value;
 		}
-		if ( 'post' === $target['kind'] ) {
+		if ( 'category' === $target['kind'] && $native ) {
+			$result = save_tsf_category( $target['id'], $item['expected_term'] );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+		} elseif ( 'post' === $target['kind'] && $native ) {
 			$keys       = array_intersect_key( tsf_map(), $changes );
 			$unreviewed = array_diff_key( $item['raw'], array_flip( $keys ) );
 			$modifiers  = array( 'add_post_metadata', 'update_post_metadata', 'delete_post_metadata' );
@@ -493,10 +524,13 @@ function save( array $target, array $item, array $changes ) {
 			if ( I\canonical( $actual ) !== I\canonical( $unreviewed ) ) {
 				return I\error( 'readback', 'Other SEO metadata changed during the save. Inspect the page before retrying.', 409 );
 			}
-		} else {
+		} elseif ( 'settings' === $target['kind'] ) {
 			tsf()->data()->plugin()->update_option( $values );
 			\The_SEO_Framework\Sitemap\Registry::refresh_sitemaps();
 			\The_SEO_Framework\Helper\Query\Exclusion::clear_excluded_post_ids_cache();
+		}
+		if ( array_intersect_key( $changes, TSF_FLAGS ) ) {
+			save_tsf_flags( $target, $changes + $item['data'] );
 		}
 	} elseif ( in_array( $target['kind'], array( 'post', 'category' ), true ) ) {
 		$meta = array();
@@ -531,7 +565,7 @@ function save( array $target, array $item, array $changes ) {
 			return $result;
 		}
 	}
-	if ( 'category' === $target['kind'] ) {
+	if ( 'category' === $target['kind'] || ( 'seo-framework' === $target['provider'] && 'post' === $target['kind'] ) ) {
 		$saved = read( $target );
 		if ( is_wp_error( $saved ) ) {
 			return $saved;

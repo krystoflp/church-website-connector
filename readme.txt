@@ -16,7 +16,9 @@ From 2.7.0, open ChurchWeb in the WordPress admin menu. Settings opens the exist
 
 On a bound site, administrators can open ChurchWeb → Post attribution to review who receives credit in the JSON-LD on published, unprotected posts. All posts is the default for new installations and upgrades without a saved choice. It includes named authors and future posts. Technical accounts only uses the selected WordPress user IDs and preserves explicit contributor credits. An empty selection changes nothing. Off restores native provider output. Choices survive updates. This setting is independent of the optional SEO editing tools.
 
-The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires one supported provider (Rank Math Free 1.0.282–1.0.285 or The SEO Framework 5.2.1) and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
+The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires one supported provider (Rank Math Free 1.0.x from 1.0.282 or The SEO Framework 5.2.x from 5.2.1, including later stable patches) and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
+
+If a plugin version blocks an enabled feature, ChurchWeb → Settings displays a red compatibility error. Check ChurchWeb → Post attribution for the effect on public author credit. The provider may still name the original author. Administrators can read feature_errors through church-connector/connection-status or the authenticated integration-capabilities endpoint. Recheck after updating, then inspect a signed-out post and its cached response.
 
 Select Preview attribution. Check the provider, accounts, published post counts and sample publisher, current author and proposed author. Counts are potential matches. Individual graphs can be ineligible. Save attribution only after review. Refresh affected page caches as needed. Verify fresh and cached signed-out examples, including a named author. To undo a change, restore the previous choice or choose Off and verify again.
 
@@ -301,7 +303,7 @@ require an administrator on this connector's bound website plus native plugin
 permissions. No new role, licence or OAuth grant is created.
 
 Supported and locally tested native plugins:
-* The SEO Framework >=5.2.1 <5.3; tested 5.2.1. Page/post titles, descriptions,
+* The SEO Framework >=5.2.1 <5.3. Category robots, page/post titles, descriptions,
   canonical URLs, robots flags, social metadata and search/archive exclusions;
   selected site-wide homepage/title/social/indexing and sitemap settings.
 * Rank Math >=1.0.282 <1.1; tested Free 1.0.282 and 1.0.285. Category robots, page/post SEO, focus keywords,
@@ -372,6 +374,22 @@ preview one operation with changes, review its returned diff and effects, then
 apply preview_token with approved=true only after the user's approval. Creating
 snippets/forms uses id=0 and operation=create. Publishing and snippet activation
 need separate previews; a new form is a draft and a new snippet is inactive.
+
+For The SEO Framework from Connector 2.7.0, use kind=category and the exact
+category ID without a section, or kind=post for a post or page. Read the
+current values and preview only the fields you intend to change. Native
+noindex, nofollow and noarchive use 1 to restrict, 0 to inherit and -1 to
+request the opposite. Category reads include predictions for both the first
+and later pages. Native protections and frontend filters can affect output.
+
+Set nosnippet or noimageindex to true to add that directive to the same
+robots tag. False clears the selected override. The Connector keeps these
+two choices in protected post or term metadata. Nosnippet replaces the native
+snippet length while active. Image preview settings are preserved. Public
+output requires an active, bound Connector and The SEO Framework as the only
+supported SEO provider. Disabling editing alone preserves the directives.
+Verify the signed-out HTML after clearing relevant caches. Archive choices
+cover pagination. Check individual posts, pages, feeds and PDF headers separately.
 
 For Rank Math category robots, use kind=category and the exact term ID without
 a section. Preview update with robots_add or robots_remove lists. Setting noindex
@@ -696,6 +714,8 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 == Changelog ==
 
 = 2.7.0 =
+* Review and restore category robots settings in The SEO Framework. Control nosnippet and noimageindex independently on posts, pages and category archives.
+* Report version-blocked features in ChurchWeb, REST and MCP, including an explicit warning if the original author may remain in structured data.
 * Move administrator settings to ChurchWeb and preserve old bookmarks.
 * Credit the existing WebSite organisation on posts by default for supported Rank Math and The SEO Framework versions. Preview the change, restrict it to selected technical accounts or switch it off.
 * Identify legacy GenerateBlocks, inspect a single section and preview an editor-validated draft replacement. Require a comparison review for page transfers removing legacy blocks. Add an optional read-only inventory.

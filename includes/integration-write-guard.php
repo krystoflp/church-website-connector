@@ -35,23 +35,28 @@ function storage( array $target, bool $lock = false ): array|\WP_Error {
 		$sql   = $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $table, $name );
 	} elseif ( 'category' === $target['kind'] ) {
 		$table = $wpdb->termmeta;
+		$tsf   = 'seo-framework' === $target['provider'];
 		// Lock the category identity even when there is no override yet.
 		$sql = $wpdb->prepare(
 			'SELECT t.name, t.slug, tt.term_taxonomy_id, tt.parent, tt.count, m.meta_id, m.meta_key, m.meta_value
 			FROM %i t JOIN %i tt ON t.term_id = tt.term_id
-			LEFT JOIN %i m ON t.term_id = m.term_id AND m.meta_key = %s
+			LEFT JOIN %i m ON t.term_id = m.term_id AND m.meta_key IN (%s, %s)
 			WHERE t.term_id = %d AND tt.taxonomy = %s ORDER BY m.meta_id',
 			$wpdb->terms,
 			$wpdb->term_taxonomy,
 			$table,
-			'rank_math_robots',
+			$tsf ? THE_SEO_FRAMEWORK_TERM_OPTIONS : 'rank_math_robots',
+			$tsf ? I\Seo\TSF_META : 'rank_math_robots',
 			$target['id'],
 			'category'
 		);
 	} else {
 		$table = $wpdb->postmeta;
 		$keys  = array_values( 'seo-framework' === $target['provider'] ? I\Seo\tsf_map() : I\Seo\rank_map() );
-		$in    = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		if ( 'seo-framework' === $target['provider'] ) {
+			$keys[] = I\Seo\TSF_META;
+		}
+		$in = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only %s placeholders are generated. The table, ID and every key from the fixed provider map are bound separately.
 		$sql = $wpdb->prepare( "SELECT meta_id, meta_key, meta_value FROM %i WHERE post_id = %d AND meta_key IN ($in) ORDER BY meta_id", array_merge( array( $table, $target['id'] ), $keys ) );
 	}
@@ -74,7 +79,7 @@ function storage( array $target, bool $lock = false ): array|\WP_Error {
 		unset( $values['record'] );
 		$defaults = storage(
 			array(
-				'provider' => 'rank-math',
+				'provider' => $target['provider'],
 				'kind'     => 'settings',
 				'section'  => 'titles',
 			),
@@ -132,6 +137,8 @@ function native_write_key( array $target ): ?string {
 			$key = $frame['args'][2];
 		}
 		if ( ( 'The_SEO_Framework\Data\Plugin\Post' === $class && 'save_meta' === $function )
+			|| ( 'The_SEO_Framework\Data\Plugin\Term' === $class && 'save_meta' === $function )
+			|| ( 'ChurchWebsiteConnector\Integrations\Seo\save_tsf_flags' === $function && I\Seo\TSF_META === $key )
 			|| ( 'RankMath\Rest\Shared' === $class && 'update_metadata' === $function )
 			|| ( 'The_SEO_Framework\Data\Plugin' === $class && 'update_option' === $function )
 			|| ( 'RankMath\Admin\Option_Center' === $class && 'save_settings' === $function )
@@ -191,7 +198,8 @@ function run( array $target, array $item, string $operation, callable $write ) {
 		// can still edit the same item, so compare the specific key at its actual SQL write.
 		$conflict = false;
 		$writes   = 0;
-		$guard    = static function ( $sql ) use ( $target, $operation, $table, $baseline, &$conflict, &$writes ) {
+		$expected = $item['expected_term'] ?? null;
+		$guard    = static function ( $sql ) use ( $target, $operation, $table, $baseline, $expected, &$conflict, &$writes ) {
 			if ( ! is_string( $sql ) || ! preg_match( '/^\s*(?:UPDATE\s+|INSERT\s+INTO\s+|DELETE\s+FROM\s+)`?' . preg_quote( $table, '/' ) . '`?(?:\s|\()/i', $sql ) ) {
 				return $sql;
 			}
@@ -200,6 +208,16 @@ function run( array $target, array $item, string $operation, callable $write ) {
 				return $sql;
 			}
 			$current = storage( $target );
+			// A combined TSF save writes the reviewed native term first. Accept only that
+			// exact change when checking the second row, including when it is deleted.
+			if ( null !== $expected && I\Seo\TSF_META === $key && ! is_wp_error( $current ) ) {
+				$rows = $current['values'][ THE_SEO_FRAMEWORK_TERM_OPTIONS ] ?? array();
+				if ( 1 !== count( $rows ) || maybe_serialize( $expected ) !== $rows[0]['meta_value'] ) {
+					$conflict = true;
+					return '';
+				}
+				unset( $current['values'][ THE_SEO_FRAMEWORK_TERM_OPTIONS ], $baseline['values'][ THE_SEO_FRAMEWORK_TERM_OPTIONS ] );
+			}
 			if ( $conflict || is_wp_error( $current ) || ( 'category' === $target['kind'] && $current !== $baseline ) || ( $current['values'][ $key ] ?? array() ) !== ( $baseline['values'][ $key ] ?? array() ) ) {
 				$conflict = true;
 				return '';

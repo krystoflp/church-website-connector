@@ -86,6 +86,9 @@ function save( array $input ): true|\WP_Error {
 	if ( ! $choice || ! is_string( $input['_wpnonce'] ?? null ) || ! wp_verify_nonce( $input['_wpnonce'], review_action( $choice, $stored ) ) ) {
 		return Connector\settings_conflict();
 	}
+	if ( Connector\FeatureErrors\attribution( $choice ) ) {
+		return Connector\settings_conflict();
+	}
 	$next                     = $stored;
 	$next['post_attribution'] = $choice + array( 'binding' => $stored['binding_hash'] );
 	$result                   = Connector\save_reviewed_settings( $next, $stored, $identity );
@@ -227,6 +230,12 @@ function sample_request(): void {
  * @param array $choice Proposed mode and accounts.
  */
 function preview( array $choice ): void {
+	$error = Connector\FeatureErrors\attribution( $choice );
+	if ( $error ) {
+		Connector\FeatureErrors\render( array( $error ) );
+		echo '<p>The proposed attribution cannot take effect. Check compatibility before saving.</p>';
+		return;
+	}
 	$before = scope( preferences() );
 	$after  = scope( $choice );
 	echo '<h2>Review the change</h2><p>' . esc_html( MODES[ preferences()['mode'] ] . ' → ' . MODES[ $choice['mode'] ] ) . '</p>';
@@ -264,7 +273,10 @@ function screen(): void {
 	$current  = preferences();
 	$provider = provider();
 	echo '<p>Provider: <strong>' . esc_html( $provider['label'] ) . '</strong> · Saved choice: <strong>' . esc_html( MODES[ $current['mode'] ] ) . '</strong></p>';
-	if ( ! $provider['hook'] ) {
+	$error = Connector\FeatureErrors\attribution( $current );
+	if ( $error ) {
+		Connector\FeatureErrors\render( array( $error ) );
+	} elseif ( ! $provider['hook'] ) {
 		echo '<div class="notice notice-warning inline"><p>Attribution is inactive. One supported SEO provider must be active.</p></div>';
 	}
 	if ( AdminRequest\is_post() ) {

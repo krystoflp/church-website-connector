@@ -84,13 +84,25 @@ function definition( string $provider ): array {
 	};
 }
 
+/**
+ * Apply the same supported interval in execution and version diagnostics.
+ *
+ * @param array  $definition Integration policy.
+ * @param string $version    Loaded plugin version.
+ */
+function version_supported( array $definition, string $version ): bool {
+	$minimum = $definition['minimum'] ?? null;
+	$before  = $definition['before'] ?? null;
+	return '' !== $version && null !== $minimum && version_compare( $version, $minimum, '>=' )
+		&& ( null === $before || version_compare( $version, $before, '<' ) );
+}
+
 function status( string $provider ): array {
 	$definition = definition( $provider );
 	$version    = isset( $definition['constant'] ) && defined( $definition['constant'] ) ? (string) constant( $definition['constant'] ) : '';
 	$minimum    = $definition['minimum'] ?? null;
 	$before     = $definition['before'] ?? null;
-	$compatible = '' !== $version && null !== $minimum && version_compare( $version, $minimum, '>=' )
-		&& ( null === $before || version_compare( $version, $before, '<' ) );
+	$compatible = version_supported( $definition, $version );
 	if ( $compatible ) {
 		foreach ( $definition['interfaces'] as $interface ) {
 			if ( ! is_callable( $interface ) ) {
@@ -144,7 +156,7 @@ function valid_target( mixed $target ): bool {
 		return false;
 	}
 	return match ( $provider ) {
-		'seo-framework' => ( 'post' === $kind && $id > 0 && '' === $section ) || ( 'settings' === $kind && 0 === $id && '' === $section ),
+		'seo-framework' => ( in_array( $kind, array( 'post', 'category' ), true ) && $id > 0 && '' === $section ) || ( 'settings' === $kind && 0 === $id && '' === $section ),
 		'rank-math' => ( in_array( $kind, array( 'post', 'category' ), true ) && $id > 0 && '' === $section ) || ( 'settings' === $kind && 0 === $id && in_array( $section, array( 'general', 'titles', 'sitemap' ), true ) ),
 		'code-snippets' => 'snippet' === $kind && '' === $section,
 		'ws-form' => 'form' === $kind && '' === $section,
@@ -304,6 +316,7 @@ function capabilities( $input = array() ) {
 	return array(
 		'site_url'                 => \ChurchWebsiteConnector\bound_site(),
 		'integrations'             => $output,
+		'feature_errors'           => \ChurchWebsiteConnector\FeatureErrors\collect(),
 		'preview_lifetime_seconds' => TTL,
 		'workflow'                 => 'Read the current item; preview one change with its state_hash; review the concrete diff; apply its owner-bound token only after approval. Creation uses ID 0. One pending integration preview per account.',
 		'scope'                    => 'Fixed SEO, snippet and form-design operations only. No arbitrary routes, plugin installation, credentials, licence settings, submissions or bulk changes.',
@@ -711,7 +724,7 @@ function schemas(): array {
 		),
 	);
 	return array(
-		'integration-capabilities'   => array( 'Integration capabilities', 'Read installed versions, switches, supported operations and editable schemas for The SEO Framework, Rank Math, Code Snippets and WS Form Pro. No credentials or submissions.', 'capabilities', $site + $provider, array( 'site_url' ), true ),
+		'integration-capabilities'   => array( 'Integration capabilities', 'Read site-wide feature_errors, installed versions, switches, supported operations and editable schemas for The SEO Framework, Rank Math, Code Snippets and WS Form Pro. No credentials or submissions.', 'capabilities', $site + $provider, array( 'site_url' ), true ),
 		'list-integration-items'     => array(
 			'List integration items',
 			'List bounded SEO post/page IDs, snippet summaries or form summaries. Snippet code and submission data are omitted from lists.',
