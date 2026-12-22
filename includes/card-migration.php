@@ -587,6 +587,40 @@ function execute( $input ): array|\WP_Error {
 		$error = RestTools\error( 'migration_session', 'Review expired or session mismatch. Read both pages and resume with fresh evidence.', 409 );
 		report_failure( $error, $input );
 		return $error;
+	} elseif ( 'pair' === $op && in_array( $job['status'], array( 'draft approval', 'comparing', 'review required' ), true ) ) {
+		$origin = original( $job['page'] );
+		if ( is_wp_error( $origin ) || ! current( $job ) || $origin['stamp'] !== $job['original'] ) {
+			return RestTools\error( 'migration_pair_changed', 'Read both pages and dependencies before comparing.', 409 );
+		}
+		unset( $job['operator'] );
+		$grant = render_grant( $job );
+		return is_wp_error( $grant ) ? $grant : $grant + array(
+			'mapping'      => $origin['map'],
+			'original'     => $job['original'],
+			'draft'        => $job['draft'],
+			'page'         => $job['page'],
+			'source_gap'   => parse_blocks( $origin['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null,
+			'destinations' => array_map( static fn( $card ) => get_permalink( $card[2] ), $origin['map']['cards'] ),
+		);
+	} elseif ( 'validate' === $op && isset( $job['body'] ) && current( $job ) ) {
+		return status() + array(
+			'original'    => $job['original'],
+			'body_sha256' => $job['body'],
+		);
+	} elseif ( 'repair' === $op && ! empty( $input['approved'] ) && isset( $job['saved_hash'], $job['render'] )
+		&& hash_equals( hash_hmac( 'sha256', $job['render'], wp_salt() ), $input['render_proof'] ?? '' ) ) {
+		return PostTools\preview(
+			'restore_card_gap',
+			array(
+				'site_url'   => Connector\bound_site(),
+				'kind'       => 'page',
+				'id'         => $job['draft'],
+				'state_hash' => $job['saved_hash'],
+				'pair_hash'  => hash( 'sha256', $job['session'] ),
+			),
+			array( 'pair_hash' ),
+			true
+		);
 	} elseif ( 'evidence' === $op ) {
 		if ( in_array( $job['status'], array( 'review required', 'awaiting approval' ), true ) && ! empty( $job['evidence'] ) && current( $job ) ) {
 			return $job['evidence'];
@@ -618,4 +652,85 @@ function execute( $input ): array|\WP_Error {
 		delete_transient( key_name() . '_error' );
 	}
 	return $result;
+}
+
+/**
+ * Restore one explicit pixel gap. Reconstruct both serializations without client CSS.
+ *
+ * @param array $state Draft snapshot.
+ * @param array $input Preview binding.
+ */
+function gap_plan( array $state, array $input ): array|\WP_Error {
+	$job   = get_transient( key_name() );
+	$post  = $state['post'];
+	$error = RestTools\error( 'migration_gap', 'Only a verified draft grid with a changed explicit pixel row gap can be restored. Review the layout.', 409 );
+	if ( 'comparing' !== status()['status'] || ! isset( $job['session'], $job['saved_hash'], $job['render'] )
+		|| get_transient( $job['render'] ) || ! empty( $job['operator'] )
+		|| ! allowed( array( 'site_url' => Connector\bound_site() ) ) || $job['draft'] !== $post->ID
+		|| hash( 'sha256', $job['session'] ) !== ( $input['pair_hash'] ?? '' )
+		|| ! current( $job ) || ! wp_revisions_enabled( $post ) ) {
+		return $error;
+	}
+	$source = original( $job['page'] );
+	$blocks = PostDetails\locations( $post->post_content );
+	if ( is_wp_error( $source ) || $job['original'] !== $source['stamp'] || is_wp_error( $blocks ) ) {
+		return $error;
+	}
+	$map    = $source['map'];
+	$gap    = parse_blocks( $source['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null;
+	$styles = array();
+	foreach ( $blocks as $block ) {
+		$styles[ LegacyBlocks\identifier( $block ) ] = $block['attrs'];
+	}
+	$grid = $map['grid'];
+	$old  = $styles[ $grid ]['styles']['rowGap'] ?? null;
+	if ( ! is_int( $gap ) || $gap < 0 || $gap > 200 || ! is_string( $old ) || ! preg_match( '/^\d{1,3}px$/D', $old )
+		|| $gap . 'px' === $old || convert( $map, $styles ) !== $post->post_content ) {
+		return $error;
+	}
+	$css   = $styles[ $grid ]['css'];
+	$match = '/(?<=[;{])row-gap:' . preg_quote( $old, '/' ) . '(?=[;}])/';
+	if ( ! str_starts_with( $css, '.gb-element-' . $grid . '{' ) || 1 !== substr_count( $css, '{' ) || 1 !== preg_match_all( $match, $css ) ) {
+		return $error;
+	}
+	$styles[ $grid ]['styles']['rowGap'] = $gap . 'px';
+	$styles[ $grid ]['css']              = preg_replace( $match, 'row-gap:' . $gap . 'px', $css );
+	$content                             = convert( $map, $styles );
+	$review                              = $state['review'];
+	$review['change']                    = array(
+		'grid'        => $grid,
+		'before'      => $old,
+		'after'       => $gap . 'px',
+		'body_sha256' => hash( 'sha256', $content ),
+	);
+	return array(
+		'review'         => $review,
+		'body'           => array( 'content' => $content ),
+		'expected'       => array( 'post_content' => $content ),
+		'related_fields' => $state['related_fields'],
+		'verify_files'   => true,
+		'pair_hash'      => $input['pair_hash'],
+	);
+}
+
+/**
+ * Rebind an existing automatic marker only after verified read-back.
+ *
+ * @param array $plan Exact repair.
+ * @param array $review Verified result.
+ */
+function finish_gap( array $plan, array $review ): array|\WP_Error {
+	$job = get_transient( key_name() );
+	if ( ! isset( $job['session'] ) || hash( 'sha256', $job['session'] ) !== $plan['pair_hash'] ) {
+		return MigrationEditor\stale();
+	}
+	delete_transient( key_name() );
+	if ( isset( $job['receipt'] ) ) {
+		$marker = get_post_meta( $job['draft'], '_churchweb_card_review', true );
+		if ( ( $marker['receipt'] ?? null ) !== $job['receipt'] || $marker['body'] !== $job['body']
+			|| ! update_post_meta( $job['draft'], '_churchweb_card_review', array_merge( $marker, array( 'body' => hash( 'sha256', $plan['body']['content'] ) ) ), $marker ) ) {
+			return MigrationEditor\stale();
+		}
+	}
+	return $review;
 }
