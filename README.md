@@ -540,3 +540,5 @@ For Redirection use `search-redirection-rules`, `get-redirection-group-details`,
 `export-plain-redirection-rules`. Review group, selected batch, disabled-import
 and rule-default changes with `preview-redirection-admin` before applying with
 `apply-redirection-admin`. Permanent removals need explicit confirmation.
+
+From 2.9.1, resume also verifies ordinary Yoast duplicates against the selected original. Never unlink a draft automatically. Check ChurchWeb and status for the latest failure. For static cards an authorised operator can use Compare migration to inspect protected paired views, select full-frame PNGs and retain the private measurements. Retrieve the digest record with the evidence operation and the same session. Hold if scripts, missing assets or incomplete interaction checks prevent equivalent review. Images remain local. Inspect them before human review and separate publication approval.

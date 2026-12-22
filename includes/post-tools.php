@@ -968,6 +968,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		}
 		if ( isset( $plan['source_page'] ) && ( get_current_user_id() !== $actor || true !== permission() || Connector\current_identity() !== $plan['site_identity']
 			|| ! current_user_can( 'edit_post', $id ) || ! current_user_can( 'edit_post', $plan['source_page']->ID ) || ! PageBody\can_publish()
+			|| ( isset( $plan['review']['change']['migration_review'] ) && ! Connector\CardMigration\reviewed( $post, $plan['source_page'], $plan['review']['change']['migration_review']['comparison_sha256'] ) )
 			|| ! PageBody\revision_matches( $plan['recovery_revision_id'], $post ) ) ) {
 			$conflict = true;
 			$blocked  = true;

@@ -32,11 +32,12 @@ function status(): array {
 			'message' => 'No active review. Reassess expired work.',
 		);
 	}
-	return array_intersect_key( $job, array_flip( array( 'status', 'message', 'page', 'draft', 'section', 'expires', 'comparison' ) ) );
+	return array_intersect_key( $job, array_flip( array( 'status', 'message', 'page', 'draft', 'section', 'expires', 'comparison', 'code' ) ) );
 }
 
 /** Display plain text only on the ChurchWeb settings page. */
 function notice(): void {
+	operator_notice();
 	$row = status();
 	if ( 'inactive' !== $row['status'] ) {
 		echo '<p><strong>Block migration</strong> ' . esc_html( sprintf( 'Page %d, draft %d, section %s — %s. %s', $row['page'], $row['draft'], $row['section'], $row['status'], $row['message'] ) ) . '</p>';
@@ -317,7 +318,8 @@ function current( array $job ): bool {
 			return false;
 		}
 	}
-	return ! is_wp_error( $origin ) && $job['original'] === $origin['stamp'] && $draft && MigrationEditor\available( $draft )
+	return ( $job['link'] ?? 'independent' ) === relationship( $job['page'], $job['draft'] )
+		&& ! is_wp_error( $origin ) && $job['original'] === $origin['stamp'] && $draft && MigrationEditor\available( $draft )
 		&& isset( $job['body'] ) && hash( 'sha256', $draft->post_content ) === $job['body'];
 }
 
@@ -329,11 +331,15 @@ function current( array $job ): bool {
  * @param string   $digest Compared evidence.
  */
 function reviewed( \WP_Post $page, \WP_Post $draft, string $digest ): bool {
+	$link = relationship( $page->ID, $draft->ID );
+	if ( is_wp_error( $link ) ) {
+		return false;
+	}
 	$marker = get_post_meta( $draft->ID, '_churchweb_card_review', true );
 	$job    = get_transient( key_name() );
 	if ( ! $marker ) {
 		if ( ( $job['draft'] ?? null ) !== $draft->ID || ! isset( $job['body'] ) ) {
-			return true;
+			return 'independent' === $link;
 		}
 		return 'awaiting approval' === status()['status'] && $job['page'] === $page->ID && $job['comparison'] === $digest && current( $job );
 	}
@@ -348,7 +354,7 @@ function reviewed( \WP_Post $page, \WP_Post $draft, string $digest ): bool {
  */
 function render_grant( array &$job ): array|\WP_Error {
 	if ( ! current( $job ) || ! is_ssl() || ! str_starts_with( get_permalink( $job['page'] ), home_url( '/' ) ) ) {
-		return MigrationEditor\stale();
+		return RestTools\error( 'migration_render_state', 'Check the saved pages, dependencies and secure same-site permalink before rendering.', 409 );
 	}
 	$state = PostTools\snapshot( $job['draft'], 'page', true );
 	if ( is_wp_error( $state ) ) {
@@ -361,7 +367,7 @@ function render_grant( array &$job ): array|\WP_Error {
 	$job['review_key'] = key_name();
 	$job['actor']      = get_current_user_id();
 	$job['deadline']   = min( time() + 90, $job['expires'] );
-	unset( $job['comparison'] );
+	unset( $job['comparison'], $job['evidence'] );
 	$job['before'] = hash( 'sha256', get_post( $job['page'] )->post_content );
 	if ( ! remember( $job, 'comparing', 'Compare the protected rendering and original before review.' )
 		|| ! set_transient( $key, array_diff_key( $job, array_flip( array( 'session', 'receipt' ) ) ), 90 ) ) {
@@ -386,6 +392,7 @@ function render(): void {
 	header( 'X-Robots-Tag: noindex, nofollow' );
 	header( 'Referrer-Policy: no-referrer' );
 	if ( ! is_ssl() || 'POST' !== sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ?? '' ) ) || ! $grant || ! delete_transient( $key )
+		|| ( $grant['link'] ?? 'independent' ) !== relationship( $grant['page'], $grant['draft'] )
 		|| $grant['deadline'] <= time() || ! Connector\is_bound() || Connector\current_identity() !== $grant['site']
 		|| ! Connector\feature_enabled( 'rest_tools' ) || ! Connector\feature_enabled( 'generatepress_bridge' )
 		|| ! user_can( $grant['actor'], 'manage_options' ) || ! user_can( $grant['actor'], 'unfiltered_html' )
@@ -443,18 +450,43 @@ function mark( int $id, array $changes ): bool {
 function existing( array $input ): array|\WP_Error {
 	$id     = $input['draft_id'] ?? 0;
 	$origin = original( $input['id'] );
-	if ( ! $id || is_wp_error( $origin ) || ( $input['state_hash'] ?? null ) !== $origin['read']['post']['state_hash'] ) {
-		return MigrationEditor\stale();
+	if ( is_wp_error( $origin ) ) {
+		return $origin;
+	}
+	if ( ! $id || ( $input['state_hash'] ?? null ) !== $origin['read']['post']['state_hash'] ) {
+		return RestTools\error( 'migration_original_changed', 'Read the original again and select the saved conversion.', 409 );
 	}
 	$state = PostTools\snapshot( $id, 'page', true );
-	if ( is_wp_error( $state ) || ( $input['draft_hash'] ?? null ) !== $state['review']['state_hash'] || ! MigrationEditor\available( $state['post'] )
-		|| get_post_meta( $id, '_dp_original', true ) || get_post_meta( $id, '_dp_is_rewrite_republish_copy', true ) || get_post_meta( $id, '_churchweb_card_review', true ) ) {
-		return MigrationEditor\stale();
+	if ( is_wp_error( $state ) ) {
+		return $state;
+	}
+	if ( ( $input['draft_hash'] ?? null ) !== $state['review']['state_hash'] ) {
+		return RestTools\error( 'migration_draft_changed', 'Read the changed draft again before resuming.', 409 );
+	}
+	$link = relationship( $input['id'], $id );
+	if ( is_wp_error( $link ) ) {
+		return $link;
+	}
+	if ( metadata_exists( 'post', $id, '_churchweb_card_review' ) ) {
+		return RestTools\error( 'migration_existing_review', 'Check the existing review and its administrator before resuming.', 409 );
+	}
+	if ( ! MigrationEditor\available( $state['post'] ) ) {
+		if ( ! current_user_can( 'edit_post', $id ) ) {
+			return RestTools\error( 'migration_permission', 'Use an administrator with draft editing permission.', 403 );
+		}
+		require_once ABSPATH . 'wp-admin/includes/post.php';
+		if ( wp_check_post_lock( $id ) ) {
+			return RestTools\error( 'migration_locked', 'Wait for the current editor to close the draft.', 409 );
+		}
+		if ( 'draft' === $state['post']->post_status && ! $state['post']->post_password ) {
+			return RestTools\error( 'migration_autosave', 'Resolve the newer autosave in the editor and read both pages again.', 409 );
+		}
+		return RestTools\error( 'migration_unavailable', 'Select an unprotected ordinary draft page.', 409 );
 	}
 	$body   = $state['post']->post_content;
 	$blocks = PostDetails\locations( $body );
 	if ( strlen( $body ) > 65536 || is_wp_error( $blocks ) || count( $blocks ) !== 2 + 3 * count( $origin['map']['cards'] ) ) {
-		return MigrationEditor\stale();
+		return RestTools\error( 'migration_structure', 'Check the converted block count, markup and size against the original grid.', 409 );
 	}
 	$styles = array();
 	foreach ( $blocks as $block ) {
@@ -466,13 +498,15 @@ function existing( array $input ): array|\WP_Error {
 		return RestTools\error( 'migration_pair', 'This saved draft does not match the original dynamic grid. Stop and review.', 409 );
 	}
 	return array(
-		'body'     => hash( 'sha256', $body ),
-		'original' => $origin['stamp'],
-		'page'     => $input['id'],
-		'draft'    => $id,
-		'section'  => $origin['map']['root'],
-		'site'     => Connector\current_identity(),
-		'actor'    => get_current_user_id(),
+		'saved_hash' => $input['draft_hash'],
+		'link'       => $link,
+		'body'       => hash( 'sha256', $body ),
+		'original'   => $origin['stamp'],
+		'page'       => $input['id'],
+		'draft'      => $id,
+		'section'    => $origin['map']['root'],
+		'site'       => Connector\current_identity(),
+		'actor'      => get_current_user_id(),
 	);
 }
 
@@ -484,6 +518,9 @@ function existing( array $input ): array|\WP_Error {
 function resume( array $input ): array|\WP_Error {
 	$id  = $input['draft_id'] ?? 0;
 	$job = get_post_meta( $id, '_churchweb_card_review', true );
+	if ( $job && ( ! is_array( $job ) || ( $job['actor'] ?? null ) !== get_current_user_id() || ( $job['page'] ?? null ) !== $input['id'] ) ) {
+		return RestTools\error( 'migration_existing_review', 'Use the original administrator and page for this reviewed draft.', 409 );
+	}
 	if ( ! $job && $id && ! empty( $input['approved'] ) ) {
 		$job = existing( $input );
 		if ( is_wp_error( $job ) ) {
@@ -492,7 +529,7 @@ function resume( array $input ): array|\WP_Error {
 	}
 	if ( empty( $input['approved'] ) || ! is_array( $job ) || get_current_user_id() !== $job['actor'] || Connector\current_identity() !== $job['site']
 		|| $job['draft'] !== $id || $job['page'] !== $input['id'] || ! current( $job ) ) {
-		return MigrationEditor\stale();
+		return RestTools\error( 'migration_saved_state', 'Confirm approval and recheck the saved draft, original and dependencies before resuming.', 409 );
 	}
 	$job['session'] = bin2hex( random_bytes( 32 ) );
 	$job['expires'] = time() + 900;
@@ -513,6 +550,10 @@ function execute( $input ): array|\WP_Error {
 	}
 	$op = $input['operation'];
 	if ( 'status' === $op ) {
+		$error = get_transient( key_name() . '_error' );
+		if ( ( $error['page'] ?? null ) === $input['id'] ) {
+			return status() + array( 'last_failure' => $error );
+		}
 		$row = status();
 		return isset( $row['page'] ) && $row['page'] !== $input['id'] ? MigrationEditor\stale() : $row;
 	}
@@ -520,21 +561,18 @@ function execute( $input ): array|\WP_Error {
 	if ( 'resume' === $op ) {
 		$result = resume( $input );
 		if ( is_wp_error( $result ) ) {
-			remember(
-				array(
-					'site'    => Connector\current_identity(),
-					'page'    => $input['id'],
-					'draft'   => $input['draft_id'] ?? 0,
-					'section' => '1',
-					'expires' => time() + 900,
-				),
-				'blocked',
-				$result->get_error_message()
-			);
+			report_failure( $result, $input );
+		} else {
+			delete_transient( key_name() . '_error' );
 		}
 		return $result;
 	}
 	if ( 'start' === $op ) {
+		if ( 'inactive' !== status()['status'] && ( $job['page'] !== $input['id'] || ( isset( $job['body'] ) && ( $input['draft_id'] ?? 0 ) !== $job['draft'] ) ) ) {
+			$error = RestTools\error( 'migration_busy', 'Finish the active review or wait for expiry before starting a different page.', 409 );
+			report_failure( $error, $input );
+			return $error;
+		}
 		$job    = array(
 			'page'    => $input['id'],
 			'draft'   => 0,
@@ -546,13 +584,21 @@ function execute( $input ): array|\WP_Error {
 		$result = is_wp_error( $origin ) ? $origin : start( $input, $job, $origin );
 	} elseif ( ! isset( $job['session'] ) || 'inactive' === status()['status'] || $job['page'] !== $input['id']
 		|| ! hash_equals( $job['session'], $input['session'] ?? '' ) ) {
-		return MigrationEditor\stale();
+		$error = RestTools\error( 'migration_session', 'Review expired or session mismatch. Read both pages and resume with fresh evidence.', 409 );
+		report_failure( $error, $input );
+		return $error;
+	} elseif ( 'evidence' === $op ) {
+		if ( in_array( $job['status'], array( 'review required', 'awaiting approval' ), true ) && ! empty( $job['evidence'] ) && current( $job ) ) {
+			return $job['evidence'];
+		}
+		return RestTools\error( 'migration_evidence', 'No current operator comparison. Repeat the paired captures.', 409 );
 	} elseif ( 'stage' === $op && 'validating' === $job['status'] ) {
 		$origin = original( $job['page'] );
 		$result = ! is_wp_error( $origin ) && $origin['stamp'] === $job['original'] ? stage( $input, $job, $origin ) : MigrationEditor\stale();
 	} elseif ( 'render' === $op && in_array( $job['status'], array( 'draft approval', 'comparing', 'review required' ), true ) ) {
+		unset( $job['operator'] );
 		$result = render_grant( $job );
-	} elseif ( 'compare' === $op && 'comparing' === $job['status'] && current( $job ) && ! get_transient( $job['render'] )
+	} elseif ( 'compare' === $op && 'comparing' === $job['status'] && empty( $job['operator'] ) && current( $job ) && ! get_transient( $job['render'] )
 		&& hash_equals( hash_hmac( 'sha256', $job['render'], wp_salt() ), $input['render_proof'] ?? '' ) && isset( $input['comparison_sha256'] ) && ! empty( $input['matched'] ) ) {
 		$job['comparison'] = $input['comparison_sha256'];
 		$result            = remember( $job, 'review required', 'Review screenshots, accessibility, behaviour and recovery.' ) ? status() : MigrationEditor\stale();
@@ -562,7 +608,14 @@ function execute( $input ): array|\WP_Error {
 		$result = RestTools\error( 'migration_blocked', 'Editor validation, rendering, comparison or review incomplete. Reassess this draft.', 409 );
 	}
 	if ( is_wp_error( $result ) ) {
-		remember( $job, 'blocked', $result->get_error_message() );
+		$job['code'] = $result->get_error_code();
+		if ( 'start' === $op && 'inactive' !== status()['status'] ) {
+			report_failure( $result, $input );
+		} else {
+			remember( $job, 'blocked', $result->get_error_message() );
+		}
+	} else {
+		delete_transient( key_name() . '_error' );
 	}
 	return $result;
 }
