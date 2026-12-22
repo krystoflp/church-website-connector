@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 2.9.0
+ * Version: 2.9.1
  * Requires at least: 7.2
  * Requires PHP: 8.5
  * Author: Church Website Toolkit
@@ -17,7 +17,7 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '2.9.0';
+const VERSION  = '2.9.1';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
@@ -382,6 +382,7 @@ function load_editorial_tools(): void {
 	require_once __DIR__ . '/includes/legacy-migration.php';
 	require_once __DIR__ . '/includes/migration-editor.php';
 	require_once __DIR__ . '/includes/card-migration.php';
+	require_once __DIR__ . '/includes/card-comparison.php';
 	require_once __DIR__ . '/includes/block-fields.php';
 	require_once __DIR__ . '/includes/page-body.php';
 	require_once __DIR__ . '/includes/editorial.php';

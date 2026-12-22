@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.9.0
+Stable tag: 2.9.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -712,6 +712,11 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.9.1 =
+
+* Verify ordinary Yoast duplicate relationships during card comparison. Explain blocked reviews and retain unrelated sessions.
+* Compare migration in ChurchWeb with protected paired views and private operator evidence before separate approval.
 
 = 2.9.0 =
 * Prepare, validate and review independent dynamic card drafts with an isolated editor and a protected comparison. Keep publication separate.

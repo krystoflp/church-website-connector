@@ -21,7 +21,7 @@ def main():
             raise ValueError('Plugin and readme must both require PHP 8.5')
     files = [ROOT / name for name in [SLUG + '.php', 'uninstall.php', 'readme.txt', 'LICENSE']]
     files += sorted((ROOT / 'includes').glob('*.php'))
-    files += [ROOT / 'assets/setup.js', ROOT / 'assets/validate-draft-blocks.js', ROOT / 'assets/migrate-generateblocks.js', ROOT / 'assets/editor-migration.js']
+    files += [ROOT / 'assets/setup.js', ROOT / 'assets/validate-draft-blocks.js', ROOT / 'assets/migrate-generateblocks.js', ROOT / 'assets/editor-migration.js', ROOT / 'assets/card-comparison.js']
     output = ROOT / 'dist'
     output.mkdir(exist_ok=True)
     archive = output / (SLUG + '-' + version + '.zip')
