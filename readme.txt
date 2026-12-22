@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.5.1
+Stable tag: 2.6.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -294,7 +294,7 @@ Supported and locally tested native plugins:
 * The SEO Framework >=5.2.1 <5.3; tested 5.2.1. Page/post titles, descriptions,
   canonical URLs, robots flags, social metadata and search/archive exclusions;
   selected site-wide homepage/title/social/indexing and sitemap settings.
-* Rank Math >=1.0.282 <1.1; tested Free 1.0.282. Page/post SEO, focus keywords,
+* Rank Math >=1.0.282 <1.1; tested Free 1.0.282 and 1.0.285. Category robots, page/post SEO, focus keywords,
   robots and social fields; selected general, titles and sitemap settings. Finish
   native setup (including its normal free-account skip option if preferred).
 * Code Snippets 4.2.0 or later. Tested with Free 4.2.0. List/read, create inactive, edit,
@@ -356,12 +356,19 @@ execution is hidden, so it cannot bypass the preview workflow.
 
 Every request identifies the exact saved site_url. Item requests include
 integration (seo-framework, rank-math, code-snippets, ws-form), kind (post,
-settings, snippet, form) and integer id. SEO settings use id=0; Rank Math settings
+category, settings, snippet, form) and integer id. SEO settings use id=0; Rank Math settings
 also require section=general, titles or sitemap. Read the current state_hash,
 preview one operation with changes, review its returned diff and effects, then
 apply preview_token with approved=true only after the user's approval. Creating
 snippets/forms uses id=0 and operation=create. Publishing and snippet activation
 need separate previews; a new form is a draft and a new snippet is inactive.
+
+For Rank Math category robots, use kind=category and the exact term ID without
+a section. Preview update with robots_add or robots_remove lists. Setting noindex
+replaces index and setting nofollow replaces follow. A first edit copies other
+inherited directives into an override. Restore the previous robots list with
+the robots field alone, or pass an empty list to resume inheritance. Check both
+the public archive and pagination because filters can affect the output.
 
 One integration preview per account expires after 15 minutes. Tokens are bound
 to the account, website, installed plugin version and current item/settings state;
@@ -667,6 +674,9 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.6.0 =
+* Review and change Rank Math robots directives for one category, including restoration of inherited settings.
 
 = 2.5.1 =
 * Require Relevanssi Standard 4.28.12 for detailed search checks and index management. Report minimum_version even when the plugin is absent or unsupported. Later versions require review. Other Connector tools work without Relevanssi.

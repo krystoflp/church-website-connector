@@ -64,5 +64,11 @@ namespace {
     check($snippets['supported_versions']==='>=4.2.0','Code Snippets advertises its minimum and no upper limit');
     check($snippets['compatible']===(CODE_SNIPPETS_VERSION==='5.0.0'),'Code Snippets rejects 4.1.1 and accepts a later version with the native interface');
     check(\ChurchWebsiteConnector\Integrations\status('rank-math')['supported_versions']==='>=1.0.282 <1.1','Other integrations retain their version bounds');
+    $category=['provider'=>'rank-math','kind'=>'category','id'=>17,'section'=>''];
+    check(\ChurchWebsiteConnector\Integrations\valid_target($category),'Rank Math category term');
+    foreach([['id'=>0],['section'=>'titles'],['provider'=>'seo-framework'],['kind'=>'post_tag']] as $bad){
+        check(!\ChurchWebsiteConnector\Integrations\valid_target(array_replace($category,$bad)),'Refuse invalid category scope');
+    }
+    check(!\ChurchWebsiteConnector\Integrations\Seo\valid_robots(['follow','nofollow']),'Reject conflicting category robots');
     echo 'Integration boundary checks passed ('.$checks.' checks)'.PHP_EOL;
 }

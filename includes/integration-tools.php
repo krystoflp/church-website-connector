@@ -145,7 +145,7 @@ function valid_target( mixed $target ): bool {
 	}
 	return match ( $provider ) {
 		'seo-framework' => ( 'post' === $kind && $id > 0 && '' === $section ) || ( 'settings' === $kind && 0 === $id && '' === $section ),
-		'rank-math' => ( 'post' === $kind && $id > 0 && '' === $section ) || ( 'settings' === $kind && 0 === $id && in_array( $section, array( 'general', 'titles', 'sitemap' ), true ) ),
+		'rank-math' => ( in_array( $kind, array( 'post', 'category' ), true ) && $id > 0 && '' === $section ) || ( 'settings' === $kind && 0 === $id && in_array( $section, array( 'general', 'titles', 'sitemap' ), true ) ),
 		'code-snippets' => 'snippet' === $kind && '' === $section,
 		'ws-form' => 'form' === $kind && '' === $section,
 		default => false,
@@ -692,7 +692,7 @@ function schemas(): array {
 	$target   = $site + $provider + array(
 		'kind'    => array(
 			'type' => 'string',
-			'enum' => array( 'post', 'settings', 'snippet', 'form' ),
+			'enum' => array( 'post', 'category', 'settings', 'snippet', 'form' ),
 		),
 		'id'      => array(
 			'type'    => 'integer',
@@ -737,7 +737,7 @@ function schemas(): array {
 		),
 		'get-integration-item'       => array(
 			'Read an integration item',
-			'Read supported SEO fields/settings, one snippet, or form design and settings, with a state_hash. SEO settings use ID 0. Rank Math also requires section general, titles or sitemap. Large WS Form designs return ordered nodes, design_page and next_design_page. Read the next page with its state_hash.',
+			'Read supported SEO fields/settings, one snippet, or form design and settings, with a state_hash. SEO settings use ID 0. Rank Math settings require section general, titles or sitemap. For category robots use kind category and the term ID without a section. Large WS Form designs return ordered nodes, design_page and next_design_page. Read the next page with its state_hash.',
 			'get_item',
 			$target + array(
 				'private_review' => array(
