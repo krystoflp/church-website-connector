@@ -124,6 +124,12 @@ function stale(): \WP_Error {
  */
 function matches( array $state, array $input, array $section, string $sources ): bool {
 	$saved = get_transient( key_name() );
+	if ( isset( $saved['origin'] ) ) {
+		$origin = Connector\CardMigration\original( $saved['page'] );
+		if ( is_wp_error( $origin ) || $saved['origin'] !== $origin['stamp'] || 'draft approval' !== Connector\CardMigration\status()['status'] ) {
+			return false;
+		}
+	}
 	return isset( $saved['edit'] ) && $saved['expires'] > time() && available( $state['post'] )
 		&& binding( $state, $section, $sources ) === $saved['binding']
 		&& ! array_diff_key( $saved['edit'], $input )
