@@ -128,14 +128,40 @@ function register(): void {
 		),
 		'prepare-card-migration'            => array(
 			'Prepare and review an independent dynamic card draft',
-			'Administrator. Start with a published page id and state_hash, approved=true and optional identical draft_id. Otherwise creates a draft. Stage the private editor styles and editor_sha256 with session. Apply the returned preview separately after draft approval. Use resume, draft_id and approved for a saved draft. Supply both state_hash and draft_hash for an earlier editor conversion. Request render for a single private POST, compare with render_proof, matched and comparison_sha256, then review that digest with approved=true only after human checks. Use pair for automated private comparison, validate to recheck the same review, and repair with approved=true only to preview restoring the original row gap on the working draft. Apply separately and repeat comparison. Alternatively use ChurchWeb Compare migration and retrieve evidence with the original session before review. Status and blocked reports use the original page id. Never publishes.',
+			'Administrator. Start with a published page id and state_hash, approved=true and optional identical draft_id. Otherwise creates a draft. Stage the private editor styles and editor_sha256 with session. Apply the returned preview separately after draft approval. Use resume, draft_id and approved for a saved draft. Supply both state_hash and draft_hash for an earlier editor conversion. Request render for a single private POST, compare with render_proof, matched and comparison_sha256, then review that digest with approved=true only after human checks. Use pair for automated private comparison, validate to recheck the same review, and repair with approved=true only to preview restoring the original row gap on the working draft. Apply separately and repeat comparison. Alternatively use ChurchWeb Compare migration and retrieve evidence with the original session before review. Use incomplete with session, pair_id, draft_id and limited diagnostics to close a stopped attempt. Use status to confirm. For unavailable visual checks only, assess_exception with session, draft_id, both hashes, editor_verified and honest checks. Show the complete assessment and risks. Only after explicit administrator acceptance use accept_exception with the same session, IDs, hashes, decision_id, approved, accept_risks and recovery true. This allows preview only. Never publishes.',
 			'CardMigration\execute',
-			$item + array( 'operation' => $text + array( 'enum' => array( 'start', 'resume', 'stage', 'render', 'compare', 'review', 'blocked', 'status', 'evidence', 'pair', 'repair', 'validate' ) ) ),
+			$item + array( 'operation' => $text + array( 'enum' => array( 'start', 'resume', 'stage', 'render', 'compare', 'review', 'blocked', 'status', 'evidence', 'pair', 'repair', 'validate', 'incomplete', 'assess_exception', 'accept_exception' ) ) ),
 			array(
 				'state_hash'        => $token,
 				'approved'          => $yes,
 				'draft_id'          => $id,
 				'session'           => $token,
+				'pair_id'           => $token,
+				'diagnostics'       => array(
+					'type'     => 'array',
+					'minItems' => 1,
+					'maxItems' => 12,
+					'items'    => array(
+						'type'                 => 'object',
+						'additionalProperties' => false,
+						'required'             => array( 'side', 'directive', 'category' ),
+						'properties'           => array(
+							'side'      => $text + array( 'enum' => Connector\CardMigration\SIDES ),
+							'directive' => $text + array( 'enum' => Connector\CardMigration\DIRECTIVES ),
+							'category'  => $text + array( 'enum' => Connector\CardMigration\REASONS ),
+						),
+					),
+				),
+				'decision_id'       => $token,
+				'editor_verified'   => $yes,
+				'accept_risks'      => $yes,
+				'recovery'          => $yes,
+				'checks'            => array(
+					'type'                 => 'object',
+					'additionalProperties' => false,
+					'required'             => array_keys( Connector\CardMigration\CHECK_RISKS ),
+					'properties'           => array_fill_keys( array_keys( Connector\CardMigration\CHECK_RISKS ), $text + array( 'enum' => Connector\CardMigration\OUTCOMES ) ),
+				),
 				'render_proof'      => $token,
 				'draft_hash'        => $token,
 				'styles'            => $text + array( 'maxLength' => 65536 ),
@@ -166,14 +192,15 @@ function register(): void {
 		),
 		'preview-page-body-transfer'        => array(
 			'Preview replacing a published page body from a draft',
-			'Read both pages with get-details-blocks for their current state hashes. Use kind page and the published destination ID and state_hash, plus source_id and source_state_hash for the reviewed draft. When replacing legacy GenerateBlocks, supply migration_review only after verifying the appearance, behaviour, accessibility and recovery plan. Show both pages, the public URL and the body change. After explicit approval use apply-post-edit. Applying changes the live page immediately and keeps the source draft.',
+			'Read both pages with get-details-blocks for their current state hashes. Use kind page and the published destination ID and state_hash, plus source_id and source_state_hash for the reviewed draft. When replacing legacy GenerateBlocks, supply migration_review only after verifying the appearance, behaviour, accessibility and recovery plan. For an accepted unavailable-visual-check exception supply only migration_exception instead of migration_review. Show the decision, risks, both pages, the public URL and the body change. After explicit approval use apply-post-edit. Applying changes the live page immediately and keeps the source draft.',
 			'PageBody\preview',
 			$state + array(
 				'source_id'         => $id,
 				'source_state_hash' => $token,
 			),
 			array(
-				'migration_review' => array(
+				'migration_exception' => $token,
+				'migration_review'    => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
 					'required'             => array( 'comparison_sha256', 'appearance', 'behaviour', 'accessibility', 'recovery' ),

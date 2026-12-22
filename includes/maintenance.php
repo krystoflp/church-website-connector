@@ -374,6 +374,8 @@ function recent_changes() {
 		'update',
 		'edit_draft_blocks',
 		'migrate_legacy_blocks',
+		'accept_card_exception',
+		'replace_page_body',
 		'edit_block_field',
 		'replace_pdf',
 		'set_draft_date',
@@ -446,6 +448,9 @@ function recent_changes() {
 					'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision' => 'Editorial workflow',
 					default     => 'Post workflow',
 				};
+			}
+			if ( 'Metadata' === $label && in_array( $operation, array( 'accept_card_exception', 'replace_page_body' ), true ) ) {
+				$source = 'Editorial workflow';
 			}
 			if ( 'Metadata' === $label && str_starts_with( $operation, 'design_' ) ) {
 				$source = 'Design workflow';

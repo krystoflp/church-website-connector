@@ -15,6 +15,41 @@ use Yoast\WP\Duplicate_Post\Permissions_Helper;
 
 defined( 'ABSPATH' ) || exit;
 
+const SIDES      = array( 'original', 'draft', 'both' );
+const DIRECTIVES = array( 'script-src-elem', 'script-src-attr', 'script-src', 'style-src-elem', 'style-src-attr', 'style-src', 'img-src', 'font-src', 'connect-src', 'frame-src', 'worker-src', 'default-src', 'other', 'none' );
+const REASONS    = array( 'external-origin', 'local-mapping', 'unsupported-local', 'missing-local', 'unavailable-local', 'inline', 'generated', 'restricted', 'script-error', 'page-unavailable', 'runner', 'interaction', 'paused', 'differences', 'state-changed' );
+
+/**
+ * Close only the named attempt. Never persist a client message, URI or proof.
+ *
+ * @param array $job Current locked review.
+ * @param array $input Session-bound report.
+ */
+function incomplete( array $job, array $input ): array|\WP_Error {
+	$rows = $input['diagnostics'] ?? null;
+	if ( 'comparing' !== $job['status'] || ! isset( $job['pair_id'], $job['render'] ) || ! empty( $job['operator'] )
+		|| ( $input['draft_id'] ?? null ) !== $job['draft'] || ( $input['pair_id'] ?? null ) !== $job['pair_id']
+		|| ! is_array( $rows ) || ! array_is_list( $rows ) || ! $rows || count( $rows ) > 12
+		|| array_diff( array_keys( $input ), array( 'site_url', 'id', 'operation', 'session', 'draft_id', 'pair_id', 'diagnostics' ) ) ) {
+		return RestTools\error( 'migration_attempt', 'Check the current page pair and comparison attempt.', 409 );
+	}
+	foreach ( $rows as $row ) {
+		if ( ! is_array( $row ) || 3 !== count( $row ) || ! in_array( $row['side'] ?? null, SIDES, true )
+			|| ! in_array( $row['directive'] ?? null, DIRECTIVES, true ) || ! in_array( $row['category'] ?? null, REASONS, true ) ) {
+			return RestTools\error( 'migration_diagnostic', 'Use the supported comparison categories only.' );
+		}
+	}
+	$key = $job['render'];
+	unset( $job['render'], $job['pair_id'], $job['comparison'], $job['evidence'] );
+	$job['diagnostics'] = $rows;
+	$message            = sprintf( '%s, %s, %s. Check the private report and resume after correction. No approval recorded.', $rows[0]['side'], $rows[0]['directive'], $rows[0]['category'] );
+	if ( ! remember( $job, 'incomplete', $message ) ) {
+		return RestTools\error( 'migration_storage', 'Check the native comparison status before resuming.', 409 );
+	}
+	delete_transient( $key );
+	return status();
+}
+
 /**
  * Validate both directions of a saved copy without changing Yoast metadata.
  *
@@ -76,7 +111,7 @@ function operator_notice(): void {
 		echo '<p role="alert">' . esc_html( sprintf( 'Page %d, draft %d — %s. %s', $error['page'], $error['draft'], $error['code'], $error['message'] ) ) . '</p>';
 	}
 	$job = get_transient( key_name() );
-	if ( ! in_array( status()['status'], array( 'draft approval', 'comparing' ), true ) || ! isset( $job['session'], $job['body'] )
+	if ( ! in_array( status()['status'], array( 'draft approval', 'comparing' ), true ) || ! isset( $job['session'], $job['body'] ) || isset( $job['pair_id'] )
 		|| ! allowed( array( 'site_url' => Connector\bound_site() ) ) || ! current( $job ) ) {
 		return;
 	}
@@ -120,15 +155,37 @@ function record_pair( array $job, array $input ): array|\WP_Error {
 
 /** Require a session-specific WordPress nonce and administrator permission. */
 function capture(): void {
-	$job = get_transient( key_name() );
-	if ( ! isset( $job['session'] ) || 'inactive' === status()['status'] || ! allowed( array( 'site_url' => Connector\bound_site() ) )
-		|| ! check_ajax_referer( 'churchweb_compare_' . $job['session'], 'nonce', false ) || ! current( $job ) ) {
+	if ( ! allowed( array( 'site_url' => Connector\bound_site() ) ) ) {
 		wp_send_json_error( 'Review unavailable. Check permissions and resume.', 403 );
+	}
+	$lock = RestTools\lock_item( 'card_review', get_current_user_id() );
+	if ( is_wp_error( $lock ) ) {
+		wp_send_json_error( 'Review busy.', 409 );
+	}
+	try {
+		$result = operator_request();
+	} finally {
+		RestTools\conditional_delete( $lock[0], $lock[1] );
+	}
+	if ( is_wp_error( $result ) ) {
+		wp_send_json_error( $result->get_error_message(), $result->get_error_data()['status'] ?? 409 );
+	}
+	wp_send_json_success( $result );
+}
+
+/**
+ * Read the session after claiming the lock. Release it before sending JSON.
+ */
+function operator_request(): array|\WP_Error {
+	$job = get_transient( key_name() );
+	if ( ! isset( $job['session'] ) || isset( $job['pair_id'] ) || 'inactive' === status()['status']
+		|| ! check_ajax_referer( 'churchweb_compare_' . $job['session'], 'nonce', false ) || ! current( $job ) ) {
+		return RestTools\error( 'migration_capture', 'Review unavailable. Check permissions and resume.', 403 );
 	}
 	$raw   = sanitize_text_field( wp_unslash( $_POST['manifest'] ?? '' ) );
 	$input = strlen( $raw ) <= 16384 ? json_decode( $raw, true, 6 ) : null;
 	if ( ! is_array( $input ) ) {
-		wp_send_json_error( 'Invalid capture request.', 400 );
+		return RestTools\error( 'migration_manifest', 'Invalid capture request.', 400 );
 	}
 	if ( isset( $input['widths'] ) ) {
 		$widths = $input['widths'];
@@ -136,7 +193,7 @@ function capture(): void {
 			|| ! is_array( $widths ) || ! array_is_list( $widths ) || count( $widths ) > 32
 			|| ! array_all( $widths, static fn( $w ) => is_int( $w ) && $w >= 240 && $w <= 3000 )
 			|| array_diff( array( 320, 390, 766, 767, 768, 1023, 1024, 1025, 1440 ), $widths ) ) {
-			wp_send_json_error( 'Check the review and required widths.', 409 );
+			return RestTools\error( 'migration_widths', 'Check the review and required widths.', 409 );
 		}
 		sort( $widths );
 		$job['operator'] = array_values( array_unique( $widths ) );
@@ -147,9 +204,6 @@ function capture(): void {
 	} else {
 		$result = record_pair( $job, $input );
 	}
-	if ( is_wp_error( $result ) ) {
-		wp_send_json_error( $result->get_error_message(), 409 );
-	}
-	wp_send_json_success( $result );
+	return $result;
 }
 add_action( 'wp_ajax_churchweb_compare', __NAMESPACE__ . '\\capture' );

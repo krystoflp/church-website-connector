@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.10.0
+Stable tag: 2.10.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -655,7 +655,11 @@ From 2.7.0, church-connector/get-details-blocks groups legacy GenerateBlocks und
 
 Keep a recovery copy and a rendered baseline. From 2.8.0, open a separate saved draft with full markup permissions under the same account as MCP. Resolve locks, autosaves and unsaved changes first. In the editor open ChurchWeb, choose the assessed root and select Prepare block migration. Inspect the source, dependencies, steps and proposed markup. Nothing is saved to the draft. Within 15 minutes use church-connector/get-legacy-block-migration-result with site_url, kind, id, state_hash, block and section_id. Only the latest preparation is retained per user on this site. Send all edit fields including editor_receipt with the same draft target and state_hash to church-connector/preview-legacy-block-migration. If the result expires or anything changes, reopen and prepare again. Each section is limited to 64 KiB. Review the complete before and after, then use church-connector/apply-post-edit once with explicit approval. Reopen the saved draft in the editor.
 
-Compare responsive page and section screenshots, computed styles, dynamic content, keyboard behaviour and accessible names in equivalent page contexts. Stop on missing evidence or unexplained differences. When removing legacy instances, preview-page-body-transfer requires migration_review with comparison_sha256 (the evidence file digest) and true values for appearance, behaviour, accessibility and recovery. These are reviewer confirmations. The server cannot perform a visual review. Obtain separate publication approval, retain the recovery revision and check fresh and cached signed-out output.
+Compare responsive page and section screenshots, computed styles, dynamic content, keyboard behaviour and accessible names in equivalent page contexts. Stop the comparison on missing evidence or unexplained differences. For a standard transfer removing legacy instances, preview-page-body-transfer requires migration_review with comparison_sha256 (the evidence file digest) and true values for appearance, behaviour, accessibility and recovery. These are reviewer confirmations. The server cannot perform a visual review. Obtain separate publication approval, retain the recovery revision and check fresh and cached signed-out output.
+
+From 2.10.1, an interrupted automated comparison can report incomplete through prepare-card-migration with the current session, page, draft_id, pair_id and limited diagnostics. Report only the side, directive and resource category. Keep private URLs and tokens out of reports. Check status and resume with fresh page states after correcting the cause. A grant alone proves no comparison.
+
+If visual evidence is unavailable for a saved card conversion, the administrator may keep the hold or request assess_exception. Verify the saved editor result first. Show the exact body change, both pages, public URL, passed, failed and unavailable checks, consequences and recovery plan. Only after explicit acceptance use accept_exception for that assessment. Pass the returned migration_exception alone in place of migration_review for the transfer preview. Never attest to missing evidence. Reassess after expiry or changed states. Obtain separate publication approval, retain the recovery revision and check fresh and cached public results.
 
 Only when requested, an administrator may call church-connector/get-legacy-block-inventory with site_url and requested set to true. Resume on that site and account with next_cursor as cursor. Each read examines up to ten items and 1 MiB of saved content in the reported editor types. Check batch_issues, total_skipped, unknown blocks and complete. This scan never converts or schedules anything.
 
@@ -712,6 +716,11 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.10.1 =
+
+* Record incomplete card comparisons against the current pair with limited diagnostics. Resume with fresh checks.
+* Let an administrator review and explicitly accept missing visual evidence for one saved card conversion. Keep a separate transfer preview, publication approval, recovery revision and public checks.
 
 = 2.10.0 =
 

@@ -32,7 +32,7 @@ function status(): array {
 			'message' => 'No active review. Reassess expired work.',
 		);
 	}
-	return array_intersect_key( $job, array_flip( array( 'status', 'message', 'page', 'draft', 'section', 'expires', 'comparison', 'code' ) ) );
+	return array_intersect_key( $job, array_flip( array( 'status', 'message', 'page', 'draft', 'section', 'expires', 'comparison', 'code', 'diagnostics', 'checks' ) ) );
 }
 
 /** Display plain text only on the ChurchWeb settings page. */
@@ -351,8 +351,9 @@ function reviewed( \WP_Post $page, \WP_Post $draft, string $digest ): bool {
  * Check a saved automatic draft before issuing a one-use rendering grant.
  *
  * @param array $job Review state.
+ * @param bool  $paired Whether to issue an automated attempt identifier.
  */
-function render_grant( array &$job ): array|\WP_Error {
+function render_grant( array &$job, bool $paired = false ): array|\WP_Error {
 	if ( ! current( $job ) || ! is_ssl() || ! str_starts_with( get_permalink( $job['page'] ), home_url( '/' ) ) ) {
 		return RestTools\error( 'migration_render_state', 'Check the saved pages, dependencies and secure same-site permalink before rendering.', 409 );
 	}
@@ -367,9 +368,12 @@ function render_grant( array &$job ): array|\WP_Error {
 	$job['review_key'] = key_name();
 	$job['actor']      = get_current_user_id();
 	$job['deadline']   = min( time() + 90, $job['expires'] );
-	unset( $job['comparison'], $job['evidence'] );
+	unset( $job['comparison'], $job['evidence'], $job['pair_id'], $job['diagnostics'] );
+	if ( $paired ) {
+		$job['pair_id'] = bin2hex( random_bytes( 32 ) );
+	}
 	$job['before'] = hash( 'sha256', get_post( $job['page'] )->post_content );
-	if ( ! remember( $job, 'comparing', 'Compare the protected rendering and original before review.' )
+	if ( ! remember( $job, 'comparing', 'Render grant issued. No completed comparison has been received.' )
 		|| ! set_transient( $key, array_diff_key( $job, array_flip( array( 'session', 'receipt' ) ) ), 90 ) ) {
 		return MigrationEditor\stale();
 	}
@@ -531,6 +535,12 @@ function resume( array $input ): array|\WP_Error {
 		|| $job['draft'] !== $id || $job['page'] !== $input['id'] || ! current( $job ) ) {
 		return RestTools\error( 'migration_saved_state', 'Confirm approval and recheck the saved draft, original and dependencies before resuming.', 409 );
 	}
+	// A separate client can reopen an unchanged incomplete run to review the risks.
+	$prior = get_transient( key_name() );
+	if ( isset( $prior['diagnostics'] ) && 'inactive' !== status()['status'] && $prior['draft'] === $id && $prior['page'] === $job['page']
+		&& $prior['original'] === $job['original'] && $prior['body'] === $job['body'] && current( $prior ) ) {
+		$job['diagnostics'] = $prior['diagnostics'];
+	}
 	$job['session'] = bin2hex( random_bytes( 32 ) );
 	$job['expires'] = time() + 900;
 	return remember( $job, 'draft approval', 'Saved draft identified. Repeat the protected comparison.' ) ? array(
@@ -548,6 +558,27 @@ function execute( $input ): array|\WP_Error {
 	if ( ! allowed( $input ) ) {
 		return RestTools\error( 'migration_permission', 'Use the bound administrator connection with full markup permission.', 403 );
 	}
+	if ( in_array( $input['operation'], array( 'status', 'validate', 'evidence' ), true ) ) {
+		return operation( $input );
+	}
+	// Serialize mutations with the operator and transfer paths before reading the session.
+	$lock = RestTools\lock_item( 'card_review', get_current_user_id() );
+	if ( is_wp_error( $lock ) ) {
+		return $lock;
+	}
+	try {
+		return operation( $input );
+	} finally {
+		RestTools\conditional_delete( $lock[0], $lock[1] );
+	}
+}
+
+/**
+ * Dispatch an authorised request against the current administrator's review.
+ *
+ * @param array $input Authenticated operation.
+ */
+function operation( array $input ): array|\WP_Error {
 	$op = $input['operation'];
 	if ( 'status' === $op ) {
 		$error = get_transient( key_name() . '_error' );
@@ -585,16 +616,25 @@ function execute( $input ): array|\WP_Error {
 	} elseif ( ! isset( $job['session'] ) || 'inactive' === status()['status'] || $job['page'] !== $input['id']
 		|| ! hash_equals( $job['session'], $input['session'] ?? '' ) ) {
 		$error = RestTools\error( 'migration_session', 'Review expired or session mismatch. Read both pages and resume with fresh evidence.', 409 );
-		report_failure( $error, $input );
+		if ( 'incomplete' !== $op ) {
+			report_failure( $error, $input );
+		}
 		return $error;
+	} elseif ( 'incomplete' === $op ) {
+		return incomplete( $job, $input );
+	} elseif ( 'assess_exception' === $op || 'accept_exception' === $op ) {
+		return exception_operation( $job, $input );
+	} elseif ( in_array( $job['status'], array( 'incomplete', 'exception proposed', 'exception accepted' ), true ) && 'validate' !== $op ) {
+		return RestTools\error( 'migration_restart', 'Use a fresh resume to restart the comparison. No evidence was accepted.', 409 );
 	} elseif ( 'pair' === $op && in_array( $job['status'], array( 'draft approval', 'comparing', 'review required' ), true ) ) {
 		$origin = original( $job['page'] );
 		if ( is_wp_error( $origin ) || ! current( $job ) || $origin['stamp'] !== $job['original'] ) {
 			return RestTools\error( 'migration_pair_changed', 'Read both pages and dependencies before comparing.', 409 );
 		}
 		unset( $job['operator'] );
-		$grant = render_grant( $job );
+		$grant = render_grant( $job, true );
 		return is_wp_error( $grant ) ? $grant : $grant + array(
+			'pair_id'      => $job['pair_id'],
 			'mapping'      => $origin['map'],
 			'original'     => $job['original'],
 			'draft'        => $job['draft'],
@@ -602,7 +642,10 @@ function execute( $input ): array|\WP_Error {
 			'source_gap'   => parse_blocks( $origin['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null,
 			'destinations' => array_map( static fn( $card ) => get_permalink( $card[2] ), $origin['map']['cards'] ),
 		);
-	} elseif ( 'validate' === $op && isset( $job['body'] ) && current( $job ) ) {
+	} elseif ( 'validate' === $op ) {
+		if ( ! isset( $job['body'] ) || ! current( $job ) ) {
+			return RestTools\error( 'migration_pair_changed', 'Read the saved pair and dependencies again.', 409 );
+		}
 		return status() + array(
 			'original'    => $job['original'],
 			'body_sha256' => $job['body'],
