@@ -14,7 +14,7 @@ $revoked = \ChurchWebsiteConnector\UsedCss\revoke_grants();
 if ( is_wp_error( $revoked ) ) {
 	wp_die( esc_html( $revoked->get_error_message() ), '', array( 'response' => 500 ) );
 }
-foreach ( array( 'church_website_connector_settings', 'church_connector_used_css_log', 'church_connector_used_css_lock', 'church_connector_used_css_last_clear', 'church_connector_optimised_files_last_clear' ) as $option ) {
+foreach ( array( 'church_website_connector_settings', 'church_connector_search_checkpoint', 'church_connector_used_css_log', 'church_connector_used_css_lock', 'church_connector_used_css_last_clear', 'church_connector_optimised_files_last_clear' ) as $option ) {
 	delete_option( $option );
 }
 

@@ -8,6 +8,14 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets a
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## Relevanssi search
+
+On a bound single site with the GeneratePress bridge, administrators can call `church-connector/get-search-health` with `{}`. Detailed checks support Standard 4.28.10 and 4.28.11 with up to 25,000 eligible and indexed IDs each. Compare missing and extra candidates separately from the completion flag. Late exclusions and documents without indexable text can explain missing IDs. Supply a short public `query` and optional integer `expected_id` to check the engine. Verify the rendered result separately.
+
+Use `church-connector/manage-search-index` with the exact `site_url` and `action` to preview one batch. Choose `counts`, `missing`, `selected` with up to ten integer `ids`, `initial`, `rebuild` or `resume`. Initial and rebuild clear the index. Searches can be incomplete until the final batch. Avoid concurrent indexing from other tools. Review the site, scope and interruption warning before authorising changes.
+
+Repeat the same inputs with the returned `preview`, `expires` and `confirm: true` within ten minutes. Check `batch_verified`, progress and a fresh health read. Preview each further batch separately. Use `resume` for a full build in progress. Stop and inspect on errors or lack of progress. Never replay an uncertain write. The Connector does not schedule background indexing or edit search settings.
+
 ## Optional revision retention
 
 In Settings → ChurchWeb Connector → Revision retention, save the limits with the checkbox off and use the read-only preview. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
