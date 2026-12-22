@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.4.0
+Stable tag: 2.5.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -667,6 +667,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.5.0 =
+* Add administrator-only search coverage, settings, storage and optional search probes for Relevanssi Standard 4.28.10 and 4.28.11 on bound single sites.
+* Preview and confirm count refreshes, missing or selected documents and resumable full builds in batches of ten. Initial and rebuild clear the index. Search can be incomplete until all batches finish. No automatic indexing jobs.
 
 = 2.4.0 =
 
