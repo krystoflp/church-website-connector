@@ -552,6 +552,9 @@ function prepare_review( string $operation, array $state, array $parameters, ?ar
 	$message = 'Preview only. Review the exact change with the user before applying. A new preview replaces your previous post or metadata preview.';
 	if ( 'replace_page_body' === $operation ) {
 		$message .= ' Applying this preview replaces the complete live page body. Show the destination URL, source draft and body changes before asking for approval.';
+		if ( isset( $plan['exception_id'] ) ) {
+			$message .= ' Visual comparison unavailable. Show the accepted risks again. Obtain separate explicit publication approval and verify the recovery revision and public result.';
+		}
 	}
 	if ( $publication ) {
 		$plan['review']['wording_review'] = publication_wording( $state['post'] );
@@ -719,7 +722,14 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 		return $lock;
 	}
 
+	$card_lock = null;
 	try {
+		if ( isset( $saved['changes']['migration_exception'] ) || 'restore_card_gap' === $operation ) {
+			$card_lock = RestTools\lock_item( 'card_review', get_current_user_id() );
+			if ( is_wp_error( $card_lock ) ) {
+				return $card_lock;
+			}
+		}
 		// Capture related rows before checking the approval, so an edit after that check cannot become the baseline.
 		$related_fields    = array();
 		$related_condition = in_array( $operation, array( 'set_draft_date', 'unpublish', 'routine_notice', ...PostDetails\OPERATIONS ), true ) ? RestTools\related_write_condition( $id, $kind, $related_fields ) : null;
@@ -789,6 +799,9 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 			// WordPress callbacks can interrupt either the native save or its read-back.
 			$review = RestTools\error( 'post_save', 'WordPress did not complete the save cleanly. Read the post before retrying.', 500 );
 		}
+		if ( isset( $plan['exception_id'] ) && $conditional_write ) {
+			delete_transient( Connector\CardMigration\key_name() );
+		}
 		if ( $unpublish && $conditional_write && is_wp_error( $review ) ) {
 			RestTools\audit( $saved, 'saved_needs_review' );
 			return array(
@@ -855,6 +868,9 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 		RestTools\audit( $saved, is_wp_error( $review ) ? 'error' : 'verified' );
 		return $review;
 	} finally {
+		if ( is_array( $card_lock ) ) {
+			RestTools\conditional_delete( $card_lock[0], $card_lock[1] );
+		}
 		RestTools\conditional_delete( $lock[0], $lock[1] );
 	}
 }
@@ -968,6 +984,15 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 			$conflict = true;
 			$blocked  = true;
 			return '';
+		}
+		if ( isset( $plan['exception_id'] ) ) {
+			$transfer = $plan['review'];
+			unset( $transfer['change']['migration_exception'] );
+			if ( is_wp_error( Connector\CardMigration\accepted_exception( $transfer, $plan['exception_id'] ) ) ) {
+				$conflict = true;
+				$blocked  = true;
+				return '';
+			}
 		}
 		if ( isset( $plan['source_page'] ) && ( get_current_user_id() !== $actor || true !== permission() || Connector\current_identity() !== $plan['site_identity']
 			|| ! current_user_can( 'edit_post', $id ) || ! current_user_can( 'edit_post', $plan['source_page']->ID ) || ! PageBody\can_publish()

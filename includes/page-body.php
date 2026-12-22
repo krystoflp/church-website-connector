@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace ChurchWebsiteConnector\PageBody;
 
+use ChurchWebsiteConnector\CardMigration;
 use ChurchWebsiteConnector\LegacyBlocks;
 use ChurchWebsiteConnector\PostTools;
 use ChurchWebsiteConnector\RestTools;
@@ -22,7 +23,7 @@ defined( 'ABSPATH' ) || exit;
  * @return array|\WP_Error The staged review or a refusal.
  */
 function preview( $input ): array|\WP_Error {
-	return PostTools\preview( 'replace_page_body', $input, array( 'source_id', 'source_state_hash', 'migration_review' ), true );
+	return PostTools\preview( 'replace_page_body', $input, array( 'source_id', 'source_state_hash', 'migration_review', 'migration_exception' ), true );
 }
 
 /**
@@ -44,6 +45,44 @@ function can_publish(): bool {
  * @return array|\WP_Error The exact content update and its dependencies, or a refusal.
  */
 function plan( array $state, array $input ): array|\WP_Error {
+	$plan = inspect_transfer( $state, $input );
+	if ( is_wp_error( $plan ) ) {
+		return $plan;
+	}
+	$page      = $state['post'];
+	$draft     = $plan['source_page'];
+	$migration = LegacyBlocks\needs_review( $page->post_content, $draft->post_content ) || get_post_meta( $draft->ID, '_churchweb_card_review', true );
+	if ( array_key_exists( 'migration_exception', $input ) ) {
+		if ( ! $migration || array_key_exists( 'migration_review', $input ) || ! RestTools\valid_digest( $input['migration_exception'] ) ) {
+			return RestTools\error( 'migration_route', 'Choose one migration review route for this transfer.', 409 );
+		}
+		$accepted = CardMigration\accepted_exception( $plan['review'], $input['migration_exception'] );
+		if ( is_wp_error( $accepted ) ) {
+			return $accepted;
+		}
+		$plan['review']['change']['migration_exception'] = $accepted;
+		$plan['exception_id']                            = $input['migration_exception'];
+	} elseif ( $migration ) {
+		$checks = $input['migration_review'] ?? null;
+		if ( ! is_array( $checks ) || ! is_string( $checks['comparison_sha256'] ?? null )
+			|| ! CardMigration\reviewed( $page, $draft, $checks['comparison_sha256'] )
+			|| ! preg_match( '/\A[a-f0-9]{64}\z/', $checks['comparison_sha256'] ) || 5 !== count( $checks )
+			|| true !== ( $checks['appearance'] ?? null ) || true !== ( $checks['behaviour'] ?? null )
+			|| true !== ( $checks['accessibility'] ?? null ) || true !== ( $checks['recovery'] ?? null ) ) {
+			return RestTools\error( 'migration_review', 'Removing legacy GenerateBlocks requires the evidence digest and a completed visual, functional, accessibility and recovery review.', 409 );
+		}
+		$plan['review']['change']['migration_review'] = $checks;
+	}
+	return $plan;
+}
+
+/**
+ * Read the exact transfer for assessment. Only plan() can authorise staging.
+ *
+ * @param array $state Published destination snapshot.
+ * @param array $input Draft ID and state hash.
+ */
+function inspect_transfer( array $state, array $input ): array|\WP_Error {
 	$page = $state['post'];
 	$id   = $input['source_id'] ?? null;
 	if ( 'page' !== $page->post_type || 'publish' !== $page->post_status || '' !== $page->post_password
@@ -70,17 +109,6 @@ function plan( array $state, array $input ): array|\WP_Error {
 	if ( strlen( $page->post_content ) + strlen( $draft->post_content ) > 64000 || ! wp_revisions_enabled( $page ) ) {
 		return RestTools\error( 'page_body_review', 'Page revisions must be enabled and the two bodies must fit the 64,000-byte revision comparison.', 409 );
 	}
-	$migration = LegacyBlocks\needs_review( $page->post_content, $draft->post_content ) || get_post_meta( $draft->ID, '_churchweb_card_review', true );
-	if ( $migration ) {
-		$checks = $input['migration_review'] ?? null;
-		if ( ! is_array( $checks ) || ! is_string( $checks['comparison_sha256'] ?? null )
-			|| ! \ChurchWebsiteConnector\CardMigration\reviewed( $page, $draft, $checks['comparison_sha256'] )
-			|| ! preg_match( '/\A[a-f0-9]{64}\z/', $checks['comparison_sha256'] ) || 5 !== count( $checks )
-			|| true !== ( $checks['appearance'] ?? null ) || true !== ( $checks['behaviour'] ?? null )
-			|| true !== ( $checks['accessibility'] ?? null ) || true !== ( $checks['recovery'] ?? null ) ) {
-			return RestTools\error( 'migration_review', 'Removing legacy GenerateBlocks requires the evidence digest and a completed visual, functional, accessibility and recovery review.', 409 );
-		}
-	}
 	$files = PostTools\review_files( $source, $page, array( 'post_content' => $draft->post_content ) );
 	if ( is_wp_error( $files ) ) {
 		// A draft file correction belongs to the source page, which has its own approval.
@@ -99,9 +127,6 @@ function plan( array $state, array $input ): array|\WP_Error {
 		'before'                => $page->post_content,
 		'after'                 => $draft->post_content,
 	);
-	if ( $migration ) {
-		$review['change']['migration_review'] = $input['migration_review'];
-	}
 	return array(
 		'review'         => $review,
 		'body'           => array( 'content' => $draft->post_content ),
