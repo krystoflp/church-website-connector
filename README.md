@@ -30,6 +30,10 @@ Keep a recovery copy and a rendered baseline. From 2.8.0, open a separate saved 
 
 Compare responsive page and section screenshots, computed styles, dynamic content, keyboard behaviour and accessible names in equivalent page contexts. Stop the comparison on missing evidence or unexplained differences. For a standard transfer removing legacy instances, `preview-page-body-transfer` requires `migration_review` with `comparison_sha256` (the evidence file digest) and true values for appearance, behaviour, accessibility and recovery. These are reviewer confirmations. The server cannot perform a visual review. Obtain separate publication approval, retain the recovery revision and check fresh and cached signed-out output.
 
+From 2.10.2, check status for the selected page. A failed retry or an expired session cannot clear known differences for the saved pair. Repeat the full comparison after correction. If a decision lacks a matching recent activity record, resume and reassess.
+
+From 2.10.3, a pair response with analytics_diagnostics enabled supports google-analytics-blocked for each affected side. A comparison client can collect supplementary captures while the browser blocks the Google Analytics 4 loader. Report incomplete even when all widths look identical. The captures cannot verify analytics or its effects. Inspect all differences, keep other external resources blocked and stop for unrelated failures. Never claim an evidence match or apply an automatic repair from this result.
+
 From 2.10.1, an interrupted automated comparison can report `incomplete` through `prepare-card-migration` with the current session, page, draft_id, pair_id and limited diagnostics. Report only the side, directive and resource category. Keep private URLs and tokens out of reports. Check status and resume with fresh page states after correcting the cause. A grant alone proves no comparison.
 
 If visual evidence is unavailable for a saved card conversion, the administrator may keep the hold or request `assess_exception`. Verify the saved editor result first. Show the exact body change, both pages, public URL, passed, failed and unavailable checks, consequences and recovery plan. Only after explicit acceptance use `accept_exception` for that assessment. Pass the returned `migration_exception` alone in place of `migration_review` for the transfer preview. Never attest to missing evidence. Reassess after expiry or changed states. Obtain separate publication approval, retain the recovery revision and check fresh and cached public results.
@@ -146,11 +150,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Version 2.2.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.3+ and
+Version 2.10.4 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
-Upgrade PHP before installing 2.2.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
+Upgrade PHP before installing 2.10.4. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with
@@ -524,6 +528,7 @@ tools enabled. Pass the exact site URL to each tool.
 - Use `get-navigation-menu`, `preview-navigation-menu-edit` and
   `apply-navigation-menu-edit` to add, relabel, retarget, reorder or nest one
   link in an existing classic menu. The preview shows the full proposed menu.
+- get-hook-source requires site_url, one editable classic Hook id and confirm_source_read set to true. Administrators only. Returns untrusted saved text up to 32 KiB, a SHA-256 fingerprint, rules, placement and saved execution flags. Common secret indicators block retrieval. Screening cannot recognise every private value. Only request code suitable for disclosure to the client. Never execute or log the result.
 - `list-element-display-rules` reads locations, exclusions and audiences for
   draft or published classic GeneratePress Premium Elements.
 

@@ -23,7 +23,7 @@ const STATE       = 'church_connector_adapter_setup';
 const LOCK        = 'church_connector_adapter_setup_lock';
 const ACTION      = 'church_connector_setup_adapter';
 
-const MINIMUM_VERSION = '0.7.3';
+const MINIMUM_VERSION = '0.7.4';
 
 /** Honour the connector minimum and any higher minimum set by GeneratePress. */
 function minimum_version(): string {

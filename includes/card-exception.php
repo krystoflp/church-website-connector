@@ -32,6 +32,9 @@ const OUTCOMES    = array( 'passed', 'failed', 'unavailable' );
  * @param array $review Fresh transfer, including both saved bodies.
  */
 function exception_context( array $job, array $review ): array|\WP_Error {
+	if ( null !== RestTools\option_bytes( difference_key( $job ) ) ) {
+		return RestTools\error( 'migration_exception_difference', 'Resolve known differences with a full matching comparison before continuing.', 409 );
+	}
 	$change = $review['change'];
 	$marker = get_post_meta( $job['draft'], '_churchweb_card_review', true );
 	if ( ! allowed( array( 'site_url' => Connector\bound_site() ) ) || ! PageBody\can_publish()
@@ -47,6 +50,9 @@ function exception_context( array $job, array $review ): array|\WP_Error {
 		if ( 'passed' !== $job['checks'][ $name ] ) {
 			$risks[ $name ] = $risk;
 		}
+	}
+	if ( in_array( 'google-analytics-blocked', array_column( $job['diagnostics'] ?? array(), 'category' ), true ) ) {
+		$risks['analytics'] = 'Google Analytics was blocked. The captures cannot verify its effects or tracking behaviour.';
 	}
 	return array(
 		'site_url'      => Connector\bound_site(),
@@ -72,6 +78,22 @@ function exception_context( array $job, array $review ): array|\WP_Error {
  */
 function exception_binding( array $job, array $context ): string {
 	return hash( 'sha256', wp_json_encode( array( get_current_blog_id(), $job['site'], $job['original'], $job['body'], $context ) ) );
+}
+
+/**
+ * Require both writes, even after an interrupted request or failed rollback.
+ *
+ * @param array $job Saved decision.
+ */
+function decision_recorded( array $job ): bool {
+	$bytes  = RestTools\option_bytes( RestTools\AUDIT );
+	$rows   = is_string( $bytes ) ? maybe_unserialize( $bytes ) : null;
+	$digest = hash( 'sha256', $job['decision_id'] );
+	return is_array( $rows ) && array_any(
+		$rows,
+		static fn( $row ) => 'accept_card_exception' === ( $row['operation'] ?? null ) && 'completed' === ( $row['result'] ?? null )
+			&& ( $row['decision_hash'] ?? null ) === $digest && ( $row['binding'] ?? null ) === $job['binding']
+	);
 }
 
 /**
@@ -134,25 +156,35 @@ function exception_operation( array $job, array $input ): array|\WP_Error {
 	if ( $binding !== $job['binding'] ) {
 		return RestTools\error( 'migration_exception_changed', 'The assessment changed. Reassess and review the risks again.', 409 );
 	}
-	$row = array(
-		'time_utc'    => gmdate( 'Y-m-d\TH:i:s\Z' ),
-		'user_id'     => get_current_user_id(),
-		'kind'        => 'page',
-		'id'          => $job['page'],
-		'draft'       => $job['draft'],
-		'site'        => Connector\identity_fingerprint( $job['site'] ),
-		'page_hash'   => $input['state_hash'],
-		'draft_hash'  => $input['draft_hash'],
-		'binding'     => $binding,
-		'checks'      => $job['checks'],
-		'diagnostics' => $context['diagnostics'],
-		'operation'   => 'accept_card_exception',
-		'result'      => 'completed',
+	$row                 = array(
+		'time_utc'      => gmdate( 'Y-m-d\TH:i:s\Z' ),
+		'user_id'       => get_current_user_id(),
+		'kind'          => 'page',
+		'id'            => $job['page'],
+		'draft'         => $job['draft'],
+		'site'          => Connector\identity_fingerprint( $job['site'] ),
+		'page_hash'     => $input['state_hash'],
+		'draft_hash'    => $input['draft_hash'],
+		'binding'       => $binding,
+		'decision_hash' => hash( 'sha256', $job['decision_id'] ),
+		'checks'        => $job['checks'],
+		'diagnostics'   => $context['diagnostics'],
+		'operation'     => 'accept_card_exception',
+		'result'        => 'completed',
 	);
-	if ( ! RestTools\append_audit( RestTools\AUDIT, $row ) || ! remember( $job, 'exception accepted', 'Risk decision only. Preview the exact transfer and obtain separate publication approval.' ) ) {
+	$accepted            = $job;
+	$accepted['status']  = 'exception accepted';
+	$accepted['message'] = 'Risk decision only. Preview the exact transfer and obtain separate publication approval.';
+	if ( ! remember( $accepted, $accepted['status'], $accepted['message'] ) || get_transient( key_name() ) !== $accepted ) {
+		return RestTools\error( 'migration_exception_storage', 'Could not verify the saved decision. No completion recorded.', 409 );
+	}
+	if ( ! RestTools\append_audit( RestTools\AUDIT, $row ) ) {
+		remember( $job, $job['status'], $job['message'] );
 		return RestTools\error( 'migration_exception_storage', 'Check the decision record before continuing. No transfer preview issued.', 409 );
 	}
-	return status() + array( 'migration_exception' => $job['decision_id'] );
+	$result = status();
+	return 'exception accepted' === $result['status'] ? $result + array( 'migration_exception' => $job['decision_id'] )
+		: RestTools\error( 'migration_exception_storage', 'Recheck the saved decision and activity record before continuing.', 409 );
 }
 
 /**
@@ -164,7 +196,7 @@ function exception_operation( array $job, array $input ): array|\WP_Error {
 function accepted_exception( array $review, string $id ): array|\WP_Error {
 	$job   = get_transient( key_name() );
 	$error = RestTools\error( 'migration_exception_stale', 'No matching current risk decision. Review the exact transfer and its checks again.', 409 );
-	if ( 'exception accepted' !== ( $job['status'] ?? null ) || $id !== $job['decision_id'] ) {
+	if ( 'exception accepted' !== ( $job['status'] ?? null ) || $id !== $job['decision_id'] || ! decision_recorded( $job ) ) {
 		return $error;
 	}
 	$context = exception_context( $job, $review );

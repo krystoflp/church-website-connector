@@ -17,7 +17,32 @@ defined( 'ABSPATH' ) || exit;
 
 const SIDES      = array( 'original', 'draft', 'both' );
 const DIRECTIVES = array( 'script-src-elem', 'script-src-attr', 'script-src', 'style-src-elem', 'style-src-attr', 'style-src', 'img-src', 'font-src', 'connect-src', 'frame-src', 'worker-src', 'default-src', 'other', 'none' );
-const REASONS    = array( 'external-origin', 'local-mapping', 'unsupported-local', 'missing-local', 'unavailable-local', 'inline', 'generated', 'restricted', 'script-error', 'page-unavailable', 'runner', 'interaction', 'paused', 'differences', 'state-changed' );
+const REASONS    = array( 'external-origin', 'google-analytics-blocked', 'local-mapping', 'unsupported-local', 'missing-local', 'unavailable-local', 'inline', 'generated', 'restricted', 'script-error', 'page-unavailable', 'runner', 'interaction', 'paused', 'differences', 'state-changed' );
+
+/**
+ * Keep an unresolved difference across administrators and session expiry.
+ *
+ * @param array $job Saved pair with original dependency stamp and draft digest.
+ */
+function difference_key( array $job ): string {
+	return 'church_connector_card_difference_' . hash( 'sha256', wp_json_encode( array( $job['site'], $job['page'], $job['draft'], $job['original'], $job['body'] ) ) );
+}
+
+/**
+ * Accept a verified match only against the hold observed at grant time.
+ *
+ * @param array  $job Current comparison.
+ * @param string $message Review instructions.
+ */
+function remember_match( array $job, string $message ): bool {
+	$key  = difference_key( $job );
+	$hold = RestTools\option_bytes( $key );
+	if ( false === $hold || ( $job['difference'] ?? null ) !== $hold ) {
+		return false;
+	}
+	unset( $job['difference'], $job['diagnostics'] );
+	return remember( $job, 'review required', $message ) && ( null === $hold || RestTools\conditional_delete( $key, $hold ) );
+}
 
 /**
  * Close only the named attempt. Never persist a client message, URI or proof.
@@ -35,14 +60,27 @@ function incomplete( array $job, array $input ): array|\WP_Error {
 	}
 	foreach ( $rows as $row ) {
 		if ( ! is_array( $row ) || 3 !== count( $row ) || ! in_array( $row['side'] ?? null, SIDES, true )
-			|| ! in_array( $row['directive'] ?? null, DIRECTIVES, true ) || ! in_array( $row['category'] ?? null, REASONS, true ) ) {
+			|| ! in_array( $row['directive'] ?? null, DIRECTIVES, true ) || ! in_array( $row['category'] ?? null, REASONS, true )
+			|| ( 'google-analytics-blocked' === $row['category'] && ( 'script-src-elem' !== $row['directive'] || 'both' === $row['side'] ) ) ) {
 			return RestTools\error( 'migration_diagnostic', 'Use the supported comparison categories only.' );
+		}
+	}
+	if ( in_array( 'differences', array_column( $rows, 'category' ), true ) ) {
+		// A fresh value prevents an older parallel match clearing a later finding.
+		$name = difference_key( $job );
+		$hold = bin2hex( random_bytes( 16 ) );
+		update_option( $name, $hold, false );
+		if ( RestTools\option_bytes( $name ) !== $hold ) {
+			return RestTools\error( 'migration_storage', 'Could not confirm the difference record. Keep this pair on hold and repeat the comparison.', 409 );
 		}
 	}
 	$key = $job['render'];
 	unset( $job['render'], $job['pair_id'], $job['comparison'], $job['evidence'] );
 	$job['diagnostics'] = $rows;
 	$message            = sprintf( '%s, %s, %s. Check the private report and resume after correction. No approval recorded.', $rows[0]['side'], $rows[0]['directive'], $rows[0]['category'] );
+	if ( in_array( 'google-analytics-blocked', array_column( $rows, 'category' ), true ) ) {
+		$message .= ' Google Analytics was blocked. Any captures are supplementary and cannot confirm the full page.';
+	}
 	if ( ! remember( $job, 'incomplete', $message ) ) {
 		return RestTools\error( 'migration_storage', 'Check the native comparison status before resuming.', 409 );
 	}
@@ -150,7 +188,7 @@ function record_pair( array $job, array $input ): array|\WP_Error {
 	);
 	$job['comparison'] = hash( 'sha256', (string) wp_json_encode( $record ) );
 	$job['evidence']   = $record + array( 'comparison_sha256' => $job['comparison'] );
-	return remember( $job, 'review required', 'Review the private capture files against the evidence before approving.' ) ? $job['evidence'] : RestTools\error( 'migration_storage', 'Could not save comparison. Resume again.', 409 );
+	return remember_match( $job, 'Review the private capture files against the evidence before approving.' ) ? $job['evidence'] : RestTools\error( 'migration_storage', 'Could not save comparison. Resume again.', 409 );
 }
 
 /** Require a session-specific WordPress nonce and administrator permission. */
