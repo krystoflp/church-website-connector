@@ -14,14 +14,15 @@ defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/admin-request.php';
 
 function admin_menu(): void {
-	$page = add_options_page( 'ChurchWeb Connector', 'ChurchWeb Connector', 'manage_options', 'church-website-connector', __NAMESPACE__ . '\\admin_page' );
+	$page = add_menu_page( 'ChurchWeb Connector', 'ChurchWeb', 'manage_options', 'church-website-connector', __NAMESPACE__ . '\\admin_page', 'dashicons-admin-site-alt3' );
 	if ( $page ) {
+		Attribution\menu();
 		add_action( 'load-' . $page, __NAMESPACE__ . '\\Updates\\check_on_settings_load' );
 	}
 }
 
 function plugin_links( array $links ): array {
-	array_unshift( $links, '<a href="' . esc_url( admin_url( 'options-general.php?page=church-website-connector' ) ) . '">' . esc_html__( 'Settings', 'church-website-connector' ) . '</a>' );
+	array_unshift( $links, '<a href="' . esc_url( admin_url( 'admin.php?page=church-website-connector' ) ) . '">' . esc_html__( 'Settings', 'church-website-connector' ) . '</a>' );
 	return $links;
 }
 
@@ -41,7 +42,7 @@ function dependency_issues(): array {
 	if ( ! defined( 'GENERATEPRESS_AI_VERSION' ) || ! class_exists( '\GeneratePress_AI_MCP' ) ) {
 		$issues['generatepress_ai'] = array(
 			'message' => 'GeneratePress AI setup needs an administrator. Unattended connector updates do not install it or access 1Password. Open ChurchWeb Connector to authorise setup, or review the existing GeneratePress AI licence.',
-			'url'     => admin_url( 'options-general.php?page=church-website-connector#cwc-gp-setup' ),
+			'url'     => admin_url( 'admin.php?page=church-website-connector#cwc-gp-setup' ),
 			'action'  => 'Open GeneratePress AI setup',
 		);
 	}
@@ -51,7 +52,7 @@ function dependency_issues(): array {
 		$issues['mcp_adapter'] = array(
 			'message' => $presentation['message'],
 			'level'   => $presentation['level'],
-			'url'     => admin_url( 'options-general.php?page=church-website-connector' ),
+			'url'     => admin_url( 'admin.php?page=church-website-connector' ),
 			'action'  => 'Set up MCP Adapter',
 		);
 	}
@@ -88,7 +89,7 @@ function dependency_issues(): array {
 	if ( feature_enabled( 'generatepress_bridge' ) && ! GeneratePressBridge\environment_ready() ) {
 		$issues['generatepress_bridge'] = array(
 			'message' => 'The optional GeneratePress OAuth tool bridge is paused. It requires GeneratePress AI 1.0.x and the native OAuth and MCP classes.',
-			'url'     => admin_url( 'options-general.php?page=church-website-connector' ),
+			'url'     => admin_url( 'admin.php?page=church-website-connector' ),
 			'action'  => 'Review the OAuth bridge',
 		);
 	}
@@ -192,7 +193,7 @@ function dependency_notice(): void {
 	foreach ( $issues as $issue ) {
 		echo '<li>' . esc_html( $issue['message'] ) . ' <a' . ( 'Open GeneratePress AI setup' === $issue['action'] ? ' class="button button-primary"' : '' ) . ' href="' . esc_url( $issue['url'] ) . '">' . esc_html( $issue['action'] ) . '</a></li>';
 	}
-	echo '</ul><p><a href="' . esc_url( admin_url( 'options-general.php?page=church-website-connector' ) ) . '">Open ChurchWeb Connector</a></p></div>';
+	echo '</ul><p><a href="' . esc_url( admin_url( 'admin.php?page=church-website-connector' ) ) . '">Open ChurchWeb Connector</a></p></div>';
 }
 
 function connection_details(): array {
@@ -442,7 +443,7 @@ function admin_save(): void {
 			)
 		);
 	}
-	$url     = admin_url( 'options-general.php?page=church-website-connector' );
+	$url     = admin_url( 'admin.php?page=church-website-connector' );
 	$receipt = wp_generate_uuid4();
 	if ( set_transient( 'church_connector_settings_result_' . get_current_user_id(), $receipt, 5 * MINUTE_IN_SECONDS ) ) {
 		$url = add_query_arg( 'saved', $receipt, $url );
@@ -472,10 +473,10 @@ function setup_prompt( array $status ): string {
 	$intro .= "Codex desktop is the tested client. ChatGPT web support is unverified. Keep passwords, tokens and licence keys out of chat.\n\n";
 
 	if ( 'website_review_required' === $route['state'] ) {
-		return $intro . 'The connector is paused for website review. Ask the administrator to open Settings > ChurchWeb Connector and check both the Site Address and WordPress Address against the intended installation. If both are correct, use “Confirm this address and keep my settings” when offered, or review and save the settings on that page. If either address is unexpected, stop and report the mismatch. Then copy the updated message.';
+		return $intro . 'The connector is paused for website review. Ask the administrator to open ChurchWeb and check both the Site Address and WordPress Address against the intended installation. If both are correct, use “Confirm this address and keep my settings” when offered, or review and save the settings on that page. If either address is unexpected, stop and report the mismatch. Then copy the updated message.';
 	}
 	if ( 'connections_disabled' === $route['state'] ) {
-		return $intro . 'Both connection options are disabled. Before attempting new Codex access to the additional tools, ask whether the administrator wants to enable the single GeneratePress connection or the alternative WP Rocket connection in Settings > ChurchWeb Connector. GeneratePress authoring is independent. Existing authorised connections are not revoked. After a change, copy the updated message.';
+		return $intro . 'Both connection options are disabled. Before attempting new Codex access to the additional tools, ask whether the administrator wants to enable the single GeneratePress connection or the alternative WP Rocket connection in ChurchWeb. GeneratePress authoring is independent. Existing authorised connections are not revoked. After a change, copy the updated message.';
 	}
 	$primary = 'generatepress' === $route['selected'];
 	if ( 'setup_required' === $route['state'] ) {
@@ -495,7 +496,7 @@ function setup_prompt( array $status ): string {
 				default => 'Complete setup of a compatible MCP Adapter for WP Rocket.',
 			};
 		}
-		return $intro . 'The selected ' . ( $primary ? 'GeneratePress' : 'WP Rocket' ) . ' connection needs setup. ' . $step . ' Ask the administrator to check Settings > ChurchWeb Connector, resolve the indicated issue, then copy the updated message. Keep the selected connection method.';
+		return $intro . 'The selected ' . ( $primary ? 'GeneratePress' : 'WP Rocket' ) . ' connection needs setup. ' . $step . ' Ask the administrator to check ChurchWeb, resolve the indicated issue, then copy the updated message. Keep the selected connection method.';
 	}
 
 	if ( $primary ) {

@@ -431,7 +431,7 @@ function handle_check(): void {
 		wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 403 ) );
 	}
 	set_transient( 'church_connector_update_notice_' . get_current_user_id(), is_wp_error( $result ) ? array( 'status' => 'failed' ) : $result, 2 * MINUTE_IN_SECONDS );
-	wp_safe_redirect( admin_url( 'options-general.php?page=church-website-connector' ) );
+	wp_safe_redirect( admin_url( 'admin.php?page=church-website-connector' ) );
 	exit;
 }
 

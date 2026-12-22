@@ -47,10 +47,10 @@ function permission( $input = null ): true|\WP_Error {
 
 function environment() {
 	if ( ! \ChurchWebsiteConnector\is_bound() ) {
-		return error( 'wrong_site', 'Enable the connection helpers for this exact website in Settings → ChurchWeb Connector.', 403 );
+		return error( 'wrong_site', 'Enable the connection helpers for this exact website in ChurchWeb.', 403 );
 	}
 	if ( ! \ChurchWebsiteConnector\feature_enabled( 'used_css' ) ) {
-		return error( 'disabled', 'Used CSS clearing is switched off in Settings → ChurchWeb Connector.', 503 );
+		return error( 'disabled', 'Used CSS clearing is switched off in ChurchWeb.', 503 );
 	}
 	if ( \ChurchWebsiteConnector\legacy_used_css() ) {
 		return error( 'legacy_helper', 'An earlier Used CSS helper is active. Keep an administrator session open, deactivate that helper, then save ChurchWeb Connector settings.', 503 );

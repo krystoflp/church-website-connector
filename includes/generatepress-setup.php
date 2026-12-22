@@ -496,7 +496,7 @@ function admin_post(): void {
 			)
 		);
 	}
-	wp_safe_redirect( admin_url( 'options-general.php?page=church-website-connector#cwc-gp-setup' ) );
+	wp_safe_redirect( admin_url( 'admin.php?page=church-website-connector#cwc-gp-setup' ) );
 	exit;
 }
 

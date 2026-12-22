@@ -116,7 +116,7 @@ function save_settings(): void {
 	if ( ! $saved || get_option( OPTION, array() ) !== $policy ) {
 		wp_die( esc_html__( 'The notice reference could not be saved. Check the current setting.', 'church-website-connector' ), '', array( 'response' => 409 ) );
 	}
-	wp_safe_redirect( admin_url( 'options-general.php?page=church-website-connector' ) );
+	wp_safe_redirect( admin_url( 'admin.php?page=church-website-connector' ) );
 	exit;
 }
 

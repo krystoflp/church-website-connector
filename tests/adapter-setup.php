@@ -62,7 +62,7 @@ namespace {
     $GLOBALS['pending']=false;check(A\automatic_allowed(),'Saving settings or restoring defaults does not cancel the independent pending adapter attempt');$GLOBALS['pending']=true;
     $pagenow='plugins.php';$_GET=['activate'=>'true'];check(A\activation_screen(),'Single activation confirmation exposes pending setup');$_GET=['activate-multi'=>'true'];check(A\activation_screen(),'Bulk activation confirmation exposes pending setup');$_GET=[];check(!A\activation_screen(),'Ordinary plugin visits never start setup');$_GET=['activate'=>'true'];$pagenow='index.php';check(!A\activation_screen(),'Other administrator screens never start adapter setup');$pagenow='plugins.php';$GLOBALS['caps']['activate_plugins']=false;check(!A\activation_screen(),'Activation panel respects native permissions');$GLOBALS['caps']['activate_plugins']=true;$_GET=[];
 
-    $pagenow='options-general.php';$_GET=['page'=>'church-website-connector'];check(A\automatic_screen(),'Connector settings retain automatic onboarding');$pagenow='index.php';check(!A\automatic_screen(),'Moving the control to dashboard notices does not extend automatic setup');$_GET=[];
+    $pagenow='admin.php';$_GET=['page'=>'church-website-connector'];check(A\automatic_screen(),'Connector settings retain automatic onboarding');$pagenow='index.php';check(!A\automatic_screen(),'Moving the control to dashboard notices does not extend automatic setup');$_GET=[];
     $pagenow='plugins.php';
     foreach (['activate','activate-multi'] as $flag) {
         foreach (['', 'false', '1', ['true']] as $invalid) {

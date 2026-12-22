@@ -373,6 +373,7 @@ function recent_changes() {
 		'create',
 		'update',
 		'edit_draft_blocks',
+		'migrate_legacy_blocks',
 		'edit_block_field',
 		'replace_pdf',
 		'set_draft_date',
@@ -439,7 +440,7 @@ function recent_changes() {
 				'ws-form'       => 'WS Form Pro',
 			);
 			$source    = 'Plugin integration' === $label ? ( $labels[ $row['integration'] ?? '' ] ?? $label ) : $label;
-			if ( 'Metadata' === $label && in_array( $operation, array( 'edit_block_field', 'edit_draft_blocks', 'replace_pdf', 'set_draft_date', 'publish', 'routine_notice', 'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision', 'edit_menu' ), true ) ) {
+			if ( 'Metadata' === $label && in_array( $operation, array( 'edit_block_field', 'edit_draft_blocks', 'migrate_legacy_blocks', 'replace_pdf', 'set_draft_date', 'publish', 'routine_notice', 'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision', 'edit_menu' ), true ) ) {
 				$source = match ( $operation ) {
 					'edit_menu' => 'Navigation',
 					'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision' => 'Editorial workflow',
@@ -485,7 +486,7 @@ function activity_page(): void {
 	if ( ! $rows ) {
 		echo '<tr><td colspan="6">' . esc_html__( 'No connector changes have been recorded yet.', 'church-website-connector' ) . '</td></tr>';
 	}
-	echo '</tbody></table><p><a href="' . esc_url( admin_url( 'options-general.php?page=church-website-connector' ) ) . '">' . esc_html__( 'ChurchWeb Connector settings', 'church-website-connector' ) . '</a></p></div>';
+	echo '</tbody></table><p><a href="' . esc_url( admin_url( 'admin.php?page=church-website-connector' ) ) . '">' . esc_html__( 'ChurchWeb Connector settings', 'church-website-connector' ) . '</a></p></div>';
 }
 
 function menu(): void {

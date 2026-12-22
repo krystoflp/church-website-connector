@@ -192,12 +192,16 @@ $force_off=static fn($decision,$item)=>($item->plugin??'')===$plugin?false:$deci
 updater_check(!str_contains($html,'toggle-auto-update')&&str_contains($html,'Auto-updates disabled'),'Native per-plugin policy still controls availability');remove_filter('auto_update_plugin',$force_off,20);
 update_site_option('auto_update_plugins',$auto_before);
 
-// Register the settings page the same way as the native admin menu, under Settings.
-$GLOBALS['admin_page_hooks']['options-general.php'] = 'settings';
+// Check the actual top-level menu and load hook.
 ChurchWebsiteConnector\admin_menu();
-updater_check( in_array( 'ChurchWeb Connector', array_column( $GLOBALS['submenu']['options-general.php'], 0 ), true ), 'Settings menu shows ChurchWeb Connector' );
-$settings_load = 'load-' . get_plugin_page_hookname( U\SLUG, 'options-general.php' );
-updater_check( 'load-settings_page_church-website-connector' === $settings_load, 'The fixture dispatches the native Website Connector settings load hook' );
+$entries = array_filter( $GLOBALS['menu'], static fn( $row ) => U\SLUG === $row[2] );
+$entry = reset( $entries );
+updater_check( 1 === count( $entries ) && 'ChurchWeb' === $entry[0] && 'manage_options' === $entry[1], 'Single administrator ChurchWeb menu' );
+updater_check( ! in_array( U\SLUG, array_column( $GLOBALS['submenu']['options-general.php'] ?? array(), 2 ), true ), 'No duplicate under Settings' );
+updater_check( in_array( 'churchweb-attribution', array_column( $GLOBALS['submenu'][ U\SLUG ], 2 ), true ), 'Attribution submenu' );
+updater_check( str_contains( ChurchWebsiteConnector\plugin_links( array() )[0], 'admin.php?page=church-website-connector' ), 'Installed Plugins links to ChurchWeb' );
+$settings_load = 'load-' . get_plugin_page_hookname( U\SLUG, '' );
+updater_check( 'load-toplevel_page_church-website-connector' === $settings_load, 'The fixture dispatches the native ChurchWeb page load hook' );
 
 function installed_connector_row() {
     ob_start();

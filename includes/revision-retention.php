@@ -287,7 +287,7 @@ function render(): void {
 		echo '<p>' . esc_html__( 'Daily cleanup is not scheduled. Check WP-Cron and save the settings again.', 'church-website-connector' ) . '</p>';
 	}
 	if ( Connector\is_bound() ) {
-		echo '<p><a href="' . esc_url( admin_url( 'options-general.php?page=church-website-connector&revision_preview=' . wp_create_nonce( HOOK ) . '#cwc-retention' ) ) . '">' . esc_html__( 'Preview the next batch using saved limits (read only, available while off)', 'church-website-connector' ) . '</a></p>';
+		echo '<p><a href="' . esc_url( admin_url( 'admin.php?page=church-website-connector&revision_preview=' . wp_create_nonce( HOOK ) . '#cwc-retention' ) ) . '">' . esc_html__( 'Preview the next batch using saved limits (read only, available while off)', 'church-website-connector' ) . '</a></p>';
 		if ( isset( $_GET['revision_preview'] ) && is_string( $_GET['revision_preview'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['revision_preview'] ) ), HOOK ) ) {
 			$plan = preview( $wpdb, $policy, time() );
 			if ( null === $plan ) {

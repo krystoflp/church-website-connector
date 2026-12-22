@@ -180,6 +180,72 @@ maintenance_check(C\settings()===$settings&&wp_roles()->roles===$roles&&get_site
 wp_set_current_user(0);maintenance_check(is_wp_error(M\diagnostic_report())&&is_wp_error(M\recent_changes())&&M\site_health(['keep'=>true])===['keep'=>true],'Anonymous access is denied, including Site Health');
 $editor=wp_insert_user(['user_login'=>'maintenance-editor','user_pass'=>'local-fixture-only','role'=>'editor']);wp_set_current_user($editor);maintenance_check(is_wp_error($ability->execute([])) && is_wp_error(C\mcp_connection_status()), 'Native and direct status deny editors');maintenance_check(is_wp_error(M\diagnostic_report())&&is_wp_error(M\recent_changes()),'Non-administrator cannot read diagnostics or activity');
 maintenance_check( is_wp_error( $inventory_ability->execute( array() ) ) && is_wp_error( C\PluginInventory\read() ), 'Native and direct inventory deny editors' );
-wp_set_current_user(1);
+$lookup = wp_get_ability( 'church-connector/lookup-css-selector' );
+$query = array( 'selector' => '.stretch-link' );
+maintenance_check( true !== $lookup->check_permissions( $query ) && is_wp_error( C\CssLookup\read( $query ) ), 'Editors cannot read CSS' );
+wp_set_current_user( 1 );
+$css_start = $checks;
+add_filter( 'option_home', $other_site, 100 );
+maintenance_check( true !== $lookup->check_permissions( $query ) && is_wp_error( C\CssLookup\read( $query ) ), 'Binding enforced for CSS' );
+remove_filter( 'option_home', $other_site, 100 );
+foreach ( array( $query + array( 'path' => 'other' ), $query + array( 'url' => 'https://example.org' ), array( 'selector' => '.foo, .bar' ), array( 'selector' => '.' . str_repeat( 'a', 128 ) ) ) as $bad ) {
+	maintenance_check( is_wp_error( C\CssLookup\read( $bad ) ), 'Class only' );
+}
+$parent = wp_get_theme( get_template() );
+$dir = get_theme_root() . '/Fixture Child Theme';
+wp_mkdir_p( $dir );
+$theme_name = static fn() => 'Fixture Child Theme';
+$theme_dir = static fn() => $dir;
+add_filter( 'stylesheet', $theme_name );
+add_filter( 'stylesheet_directory', $theme_dir );
+$sheet = $dir . '/style.css';
+$other = '/* .stretch-link */ .stretch-link-wrapper { content: ".stretch-link"; } [title=".stretch-link"] {color: red}';
+$exact = '.other, a.stretch-link:hover { color: blue; }';
+$used = '.other {display:block}';
+file_put_contents( $dir . '/used.css', $used );
+$headers = "/*\nTheme Name: Fixture Child\nVersion: 1.1\nTemplate: " . get_template() . "\n*/\n";
+$path = wp_parse_url( get_stylesheet_directory_uri(), PHP_URL_PATH ) . '/style.css';
+$link = '<link rel="stylesheet" href="' . $path . '?mode=x&amp;ver=1724489455">';
+$page = '<link rel="stylesheet" href="https://elsewhere.example' . $path . '?ver=other">' . $link;
+$reads = 0;
+$homepage = static function ( $pre, $args, $url ) use ( &$page, &$reads ) {
+	++$reads;
+	if ( C\bound_site() . '/' !== $url || 0 !== $args['redirection'] || ! empty( $args['cookies'] ) || 524289 !== $args['limit_response_size'] ) {
+		throw new RuntimeException( 'Expected a single bounded anonymous homepage read' );
+	}
+	return null === $page ? new WP_Error( 'offline' ) : array( 'response' => array( 'code' => 200 ), 'headers' => array(), 'body' => $page );
+};
+add_filter( 'pre_http_request', $homepage, 999, 3 );
+file_put_contents( $sheet, $headers . $other . ' @media screen { @supports (display:grid) { ' . $exact . ' } }' );
+$post = wp_insert_post( array( 'post_type' => 'custom_css', 'post_name' => sanitize_title( get_stylesheet() ), 'post_title' => 'fixture', 'post_status' => 'draft', 'post_content' => $exact ), true );
+maintenance_check( ! is_wp_error( $post ) && ! str_contains( file_get_contents( $dir . '/used.css' ), '.stretch-link' ), 'Independent optimised output' );
+$result = $lookup->execute( $query );
+maintenance_check( 'absent' === $result['additional_css']['status'] && array( array( 'conditions' => array( '@media screen', '@supports (display:grid)' ), 'rule' => $exact ) ) === $result['child_stylesheet']['rules'], 'Ignore draft and match only grouped conditional class' );
+maintenance_check( array( 'name' => 'Fixture Child', 'version' => '1.1' ) === $result['child_theme'], 'Read installed child headers' );
+maintenance_check( array( 'name' => $parent->get( 'Name' ), 'version' => $parent->get( 'Version' ) ) === $result['parent_theme'], 'Read installed parent headers' );
+maintenance_check( 1 === $reads && '1724489455' === $result['stylesheet_version'], 'Public version differs from installed version' );
+foreach ( array( null, '', str_replace( 'ver=', 'other=', $link ), $link . str_replace( '1724489455', '2', $link ), str_replace( 'ver=', 'ver=2&amp;ver=', $link ), $link . str_repeat( ' ', 524289 ) ) as $page ) {
+	$limited = $lookup->execute( $query );
+	maintenance_check( null === $limited['stylesheet_version'] && 'found' === $limited['child_stylesheet']['status'], 'Missing or ambiguous version leaves source results intact' );
+}
+$page = null;
+wp_publish_post( $post );
+file_put_contents( $sheet, $other );
+$result = $lookup->execute( $query );
+maintenance_check( 'absent' === $result['child_stylesheet']['status'] && $exact === $result['additional_css']['rules'][0]['rule'], 'Published CSS and no substring matches' );
+foreach ( array( '.stretch-link {', '/* unfinished', str_repeat( 'x', 262145 ), str_repeat( $exact, 21 ), '.a { .stretch-link {} }' ) as $unsupported ) {
+	file_put_contents( $sheet, $unsupported );
+	maintenance_check( 'unavailable' === $lookup->execute( $query )['child_stylesheet']['status'], 'Incomplete or unsupported source' );
+}
+unlink( $sheet );
+$result = $lookup->execute( $query );
+maintenance_check( 'unavailable' === $result['child_stylesheet']['status'] && 'found' === $result['additional_css']['status'], 'Missing stylesheet independent of published CSS' );
+wp_delete_post( $post, true );
+unlink( $dir . '/used.css' );
+rmdir( $dir );
+remove_filter( 'pre_http_request', $homepage, 999 );
+remove_filter( 'stylesheet', $theme_name );
+remove_filter( 'stylesheet_directory', $theme_dir );
+$css_checks = $checks - $css_start + 1;
 foreach($old as $key=>$value){if($value===false){delete_option($key);}else{update_option($key,$value,false);}}if($stored_update===false){delete_option(U\CHECK_STATUS);}else{update_option(U\CHECK_STATUS,$stored_update,false);}
-file_put_contents('/reports/maintenance.json',wp_json_encode(['checks'=>$checks,'php'=>PHP_VERSION,'wordpress'=>$GLOBALS['wp_version'],'first_install_preferences'=>true,'later_choices_preserved'=>true,'diagnostics_allowlist'=>true,'admin_permissions'=>true,'read_only_views'=>true,'bounded_existing_history'=>true]));echo 'MAINTENANCE CHECKS PASSED '.$checks;
+file_put_contents('/reports/maintenance.json',wp_json_encode(['css_lookup'=>$css_checks,'checks'=>$checks,'php'=>PHP_VERSION,'wordpress'=>$GLOBALS['wp_version'],'first_install_preferences'=>true,'later_choices_preserved'=>true,'diagnostics_allowlist'=>true,'admin_permissions'=>true,'read_only_views'=>true,'bounded_existing_history'=>true]));echo 'MAINTENANCE CHECKS PASSED '.$checks;
