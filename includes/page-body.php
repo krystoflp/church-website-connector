@@ -70,10 +70,11 @@ function plan( array $state, array $input ): array|\WP_Error {
 	if ( strlen( $page->post_content ) + strlen( $draft->post_content ) > 64000 || ! wp_revisions_enabled( $page ) ) {
 		return RestTools\error( 'page_body_review', 'Page revisions must be enabled and the two bodies must fit the 64,000-byte revision comparison.', 409 );
 	}
-	$migration = LegacyBlocks\needs_review( $page->post_content, $draft->post_content );
+	$migration = LegacyBlocks\needs_review( $page->post_content, $draft->post_content ) || get_post_meta( $draft->ID, '_churchweb_card_review', true );
 	if ( $migration ) {
 		$checks = $input['migration_review'] ?? null;
 		if ( ! is_array( $checks ) || ! is_string( $checks['comparison_sha256'] ?? null )
+			|| ! \ChurchWebsiteConnector\CardMigration\reviewed( $page, $draft, $checks['comparison_sha256'] )
 			|| ! preg_match( '/\A[a-f0-9]{64}\z/', $checks['comparison_sha256'] ) || 5 !== count( $checks )
 			|| true !== ( $checks['appearance'] ?? null ) || true !== ( $checks['behaviour'] ?? null )
 			|| true !== ( $checks['accessibility'] ?? null ) || true !== ( $checks['recovery'] ?? null ) ) {

@@ -314,6 +314,9 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 	if ( ! PostTools\can_publish_type( $post->post_type ) ) {
 		return RestTools\error( 'post_publish_permission', 'Your WordPress account cannot manage publication for this item.', 403 );
 	}
+	if ( in_array( $operation, array( 'publish_page', 'schedule' ), true ) && get_post_meta( $post->ID, '_churchweb_card_review', true ) ) {
+		return RestTools\error( 'migration_draft', 'Keep the working draft private. Review the original page transfer instead.', 409 );
+	}
 	$cancel = 'cancel_schedule' === $operation;
 	$page   = 'publish_page' === $operation;
 	if ( 'unpublish' === $operation ) {

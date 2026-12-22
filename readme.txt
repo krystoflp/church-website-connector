@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.8.0
+Stable tag: 2.9.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -712,6 +712,9 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.9.0 =
+* Prepare, validate and review independent dynamic card drafts with an isolated editor and a protected comparison. Keep publication separate.
 
 = 2.8.0 =
 * Prepare a single legacy section inside the draft editor and retrieve it for separate MCP review. No automatic edits or publication.

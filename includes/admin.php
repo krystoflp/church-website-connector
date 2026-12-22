@@ -523,6 +523,7 @@ function admin_page(): void {
 	$pdf_limit       = rtrim( rtrim( number_format( $status['pdf_upload']['max_bytes'] / 1048576, 2, '.', '' ), '0' ), '.' ) . ' MiB';
 
 	echo '<div class="wrap"><h1>ChurchWeb Connector</h1>';
+	CardMigration\notice();
 	Updates\render_notice();
 	Defaults\render_notice();
 	GeneratePressSetup\render_callout( $status );

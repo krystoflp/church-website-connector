@@ -126,6 +126,24 @@ function register(): void {
 				'section_id' => $text + array( 'maxLength' => 64 ),
 			),
 		),
+		'prepare-card-migration'            => array(
+			'Prepare and review an independent dynamic card draft',
+			'Administrator. Start with a published page id and state_hash, approved=true and optional identical draft_id. Otherwise creates a draft. Stage the private editor styles and editor_sha256 with session. Apply the returned preview separately after draft approval. Use resume, draft_id and approved for a saved draft. Supply both state_hash and draft_hash for an earlier editor conversion. Request render for a single private POST, compare with render_proof, matched and comparison_sha256, then review that digest with approved=true only after human checks. Status and blocked reports use the original page id. Never publishes.',
+			'CardMigration\execute',
+			$item + array( 'operation' => $text + array( 'enum' => array( 'start', 'resume', 'stage', 'render', 'compare', 'review', 'blocked', 'status' ) ) ),
+			array(
+				'state_hash'        => $token,
+				'approved'          => $yes,
+				'draft_id'          => $id,
+				'session'           => $token,
+				'render_proof'      => $token,
+				'draft_hash'        => $token,
+				'styles'            => $text + array( 'maxLength' => 65536 ),
+				'editor_sha256'     => $token,
+				'comparison_sha256' => $token,
+				'matched'           => array( 'type' => 'boolean' ),
+			),
+		),
 		'get-legacy-block-inventory'        => array(
 			'Read a batch of legacy GenerateBlocks findings',
 			'Only on explicit request, set requested to true. Administrator only. Resume with next_cursor until null. Report skipped items and unknown blocks. This does not convert content.',
@@ -368,7 +386,7 @@ function register(): void {
 	foreach ( $tools as $name => $definition ) {
 		list( $label, $description, $callback, $required ) = $definition;
 		$namespace = 'ChurchWebsiteConnector\\';
-		$readonly  = ! str_starts_with( $name, 'preview-' ) && ! str_starts_with( $name, 'apply-' );
+		$readonly  = 'prepare-card-migration' !== $name && ! str_starts_with( $name, 'preview-' ) && ! str_starts_with( $name, 'apply-' );
 		wp_register_ability(
 			'church-connector/' . $name,
 			array(

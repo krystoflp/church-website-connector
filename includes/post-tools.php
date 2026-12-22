@@ -779,6 +779,9 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 			$plan['recovery_revision_id'] = $revision;
 			$plan['site_identity']        = $saved['site'];
 		}
+		if ( 'migrate_legacy_blocks' === $operation && ! Connector\CardMigration\mark( $id, $saved['changes'] ) ) {
+			return RestTools\error( 'migration_guard', 'Cannot retain the approval guard. Review the draft again.', 409 );
+		}
 		$conditional_write = false;
 		try {
 			$review = commit( $state['post'], $plan, $editorial, $related_condition, $conditional_write );
