@@ -397,6 +397,7 @@ require_once __DIR__ . '/includes/generatepress-setup.php';
 require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/post-attribution.php';
 require_once __DIR__ . '/includes/attribution-admin.php';
+require_once __DIR__ . '/includes/feature-errors.php';
 require_once __DIR__ . '/includes/plugin-inventory.php';
 require_once __DIR__ . '/includes/css-lookup.php';
 require_once __DIR__ . '/includes/search-health.php';

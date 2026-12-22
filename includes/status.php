@@ -107,6 +107,9 @@ function rows( array $status ): array {
 			}
 		}
 	}
+	foreach ( $status['feature_errors'] ?? array() as $key => $error ) {
+		$add( $key, $rows[ $key ]['label'] ?? $error['feature'], $error['message'], 'red' );
+	}
 	return $rows;
 }
 

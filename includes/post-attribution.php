@@ -57,7 +57,10 @@ function provider(): array {
 		);
 	}
 	$version    = (string) constant( $rank ? 'RANK_MATH_VERSION' : 'THE_SEO_FRAMEWORK_VERSION' );
-	$compatible = $rank ? ( in_array( $version, array( '1.0.282', '1.0.283', '1.0.284', '1.0.285' ), true ) && ! defined( 'RANK_MATH_PRO_FILE' ) ) : '5.2.1' === $version;
+	$policy     = Connector\Integrations\Seo\definition( $rank ? 'rank-math' : 'seo-framework' );
+	$compatible = 1 === preg_match( '/^\d+\.\d+\.\d+(?:\.\d+)*$/D', $version )
+		&& Connector\Integrations\version_supported( $policy, $version )
+		&& ( ! $rank || ! defined( 'RANK_MATH_PRO_FILE' ) );
 	return array(
 		'label' => ( $rank ? 'Rank Math ' : 'The SEO Framework ' ) . $version,
 		'hook'  => $compatible ? ( $rank ? 'rank_math/schema/validated_data' : 'the_seo_framework_schema_graph_data' ) : '',

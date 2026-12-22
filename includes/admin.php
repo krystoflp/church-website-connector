@@ -230,6 +230,7 @@ function connection_status( $input = array() ): array|\WP_Error {
 	$adapter = AdapterSetup\status();
 	return array(
 		'plugin_version'                  => VERSION,
+		'feature_errors'                  => FeatureErrors\collect(),
 		'current_site_url'                => current_identity()['home'],
 		'bound_site_url'                  => bound_site(),
 		'enabled_on_current_site'         => is_bound(),
@@ -309,7 +310,7 @@ function register_status_ability(): void {
 		'church-connector/connection-status',
 		array(
 			'label'               => 'ChurchWeb Connector status',
-			'description'         => 'Read website identity, readiness, shared RAM and swap, OPcache instance and PHP request diagnostics, connector automatic-update policy and recorded GitHub check times. Requires a bound website and an administrator.',
+			'description'         => 'Read website identity, feature_errors, readiness, shared RAM and swap, OPcache instance and PHP request diagnostics, connector automatic-update policy and recorded GitHub check times. Requires a bound website and an administrator.',
 			'category'            => 'church-connector',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -526,6 +527,7 @@ function admin_page(): void {
 	Defaults\render_notice();
 	GeneratePressSetup\render_callout( $status );
 	echo '<section aria-labelledby="cwc-status-title"><h2 id="cwc-status-title">Status</h2>';
+	FeatureErrors\render( $status['feature_errors'] );
 	Maintenance\render_summary( $status );
 	echo '<p>Connect your assistant to this website using the setup selected below. Reuse an existing connection for this website where available; a new connection needs native website sign-in and your consent.</p>';
 	echo '<p><strong>Site Address:</strong> ' . esc_html( $review_identity['home'] ) . '<br><strong>WordPress Address:</strong> ' . esc_html( $review_identity['wordpress'] ) . '</p>';

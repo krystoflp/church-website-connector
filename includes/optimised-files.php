@@ -52,7 +52,7 @@ function register(): void {
 
 /** Require native purge permission independently of any Used CSS grant. */
 function permission(): true|\WP_Error {
-	if ( ! PageCache\available() || ! defined( 'WP_ROCKET_VERSION' ) || '3.24.4' !== WP_ROCKET_VERSION || ! is_user_logged_in() ) {
+	if ( ! PageCache\available() || ! defined( 'WP_ROCKET_VERSION' ) || PageCache\OPTIMISED_VERSION !== WP_ROCKET_VERSION || ! is_user_logged_in() ) {
 		return UsedCss\error( 'optimised_unavailable', 'Check the connected site and supported WP Rocket version.', 403 );
 	}
 	$checks = array_map( 'current_user_can', array( 'manage_options', 'rocket_manage_options', 'rocket_purge_cache' ) );

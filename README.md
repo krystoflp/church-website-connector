@@ -14,7 +14,9 @@ From 2.7.0, open ChurchWeb in the WordPress admin menu. Settings opens the exist
 
 On a bound site, administrators can open ChurchWeb → Post attribution to review who receives credit in the JSON-LD on published, unprotected posts. All posts is the default for new installations and upgrades without a saved choice. It includes named authors and future posts. Technical accounts only uses the selected WordPress user IDs and preserves explicit contributor credits. An empty selection changes nothing. Off restores native provider output. Choices survive updates. This setting is independent of the optional SEO editing tools.
 
-The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires one supported provider (Rank Math Free 1.0.282–1.0.285 or The SEO Framework 5.2.1) and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
+The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires one supported provider (Rank Math Free 1.0.x from 1.0.282 or The SEO Framework 5.2.x from 5.2.1, including later stable patches) and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
+
+If a plugin version blocks an enabled feature, ChurchWeb → Settings displays a red compatibility error. Check ChurchWeb → Post attribution for the effect on public author credit. The provider may still name the original author. Administrators can read feature_errors through church-connector/connection-status or the authenticated integration-capabilities endpoint. Recheck after updating, then inspect a signed-out post and its cached response.
 
 Select Preview attribution. Check the provider, accounts, published post counts and sample publisher, current author and proposed author. Counts are potential matches. Individual graphs can be ineligible. Save attribution only after review. Refresh affected page caches as needed. Verify fresh and cached signed-out examples, including a named author. To undo a change, restore the previous choice or choose Off and verify again.
 
@@ -35,6 +37,12 @@ Discover `church-connector/lookup-css-selector` on the bound GeneratePress conne
 From 2.7.0, compare `child_theme` and `parent_theme` (installed `name` and `version`) with `stylesheet_version`. With an active child theme the lookup makes one signed-out GET to the bound homepage (four seconds, 512 KiB, no redirects). Only use it when this public read is in scope. It checks the `ver` parameter on the exact same-host child stylesheet link. A cached page may show an older value. A missing link, conflicting versions, optimisation, a CDN or a failed request can leave this field null. Never substitute a file timestamp or the theme version. Without a child theme all three fields are null.
 
 Read `child_stylesheet` (active child style.css) and `additional_css` (published Customiser content for the active stylesheet) independently. `found` includes matching rules and surrounding group conditions. `absent` applies only to that source. `unavailable` is inconclusive, including a missing child theme, ambiguous syntax such as escaped selectors or nested style rules, or limits of 256 KiB input, 20 matches and 16 KiB matched CSS per source. Drafts, imported files and optimised CSS are excluded. This checks selector text, not whether a rule applies to an element.
+
+## The SEO Framework robots
+
+From Connector 2.7.0, use `integration=seo-framework` with `kind=category` and the exact category ID, or `kind=post` with a post or page ID. Omit the section. Read the current values and state hash, preview the selected fields and apply only the approved token. For example, `{"noindex":1,"nosnippet":true}` changes just two fields. Native `noindex`, `nofollow` and `noarchive` accept 1 to restrict, 0 to inherit and -1 to request the opposite.
+
+The Connector stores `nosnippet` and `noimageindex` separately from the native fields and adds them to The SEO Framework's existing robots tag. Set either to false to clear it. Disabling editing preserves these settings. Public overrides require an active, bound Connector and one supported SEO provider. Inspect the signed-out HTML and check archive pagination. Review individual posts, pages and file headers separately.
 
 ## Rank Math category robots
 

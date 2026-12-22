@@ -66,9 +66,14 @@ namespace {
     check(\ChurchWebsiteConnector\Integrations\status('rank-math')['supported_versions']==='>=1.0.282 <1.1','Other integrations retain their version bounds');
     $category=['provider'=>'rank-math','kind'=>'category','id'=>17,'section'=>''];
     check(\ChurchWebsiteConnector\Integrations\valid_target($category),'Rank Math category term');
-    foreach([['id'=>0],['section'=>'titles'],['provider'=>'seo-framework'],['kind'=>'post_tag']] as $bad){
-        check(!\ChurchWebsiteConnector\Integrations\valid_target(array_replace($category,$bad)),'Refuse invalid category scope');
+    foreach(['rank-math','seo-framework'] as $provider) {
+        $category['provider']=$provider;
+        check(\ChurchWebsiteConnector\Integrations\valid_target($category),'Accept exact category term for '.$provider);
+        foreach([['id'=>0],['section'=>'titles'],['provider'=>'code-snippets'],['kind'=>'post_tag']] as $bad){
+            check(!\ChurchWebsiteConnector\Integrations\valid_target(array_replace($category,$bad)),'Refuse invalid category scope');
+        }
     }
+    check(array_keys(\ChurchWebsiteConnector\Integrations\Seo\schema($category))===['noindex','nofollow','noarchive','nosnippet','noimageindex'],'Bounded category controls');
     check(!\ChurchWebsiteConnector\Integrations\Seo\valid_robots(['follow','nofollow']),'Reject conflicting category robots');
     echo 'Integration boundary checks passed ('.$checks.' checks)'.PHP_EOL;
 }
