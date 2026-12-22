@@ -817,7 +817,10 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 				'message'  => 'WordPress wrote the edit but the saved item could not be verified. Read its blocks before any further edit.',
 			) + array_intersect_key( $plan, array( 'recovery_revision_id' => true ) );
 		}
-		if ( in_array( $operation, array( 'edit_draft_blocks', 'migrate_legacy_blocks' ), true ) && $conditional_write ) {
+		if ( 'restore_card_gap' === $operation && $conditional_write && ! is_wp_error( $review ) ) {
+			$review = Connector\CardMigration\finish_gap( $plan, $review );
+		}
+		if ( in_array( $operation, array( 'edit_draft_blocks', 'migrate_legacy_blocks', 'restore_card_gap' ), true ) && $conditional_write ) {
 			$verified = ! is_wp_error( $review );
 			RestTools\audit( $saved, $verified ? 'verified' : 'saved_needs_review' );
 			return array(

@@ -13,7 +13,7 @@ use ChurchWebsiteConnector\RestTools;
 
 defined( 'ABSPATH' ) || exit;
 
-const OPERATIONS = array( 'create_details', 'edit_details_summary', 'create_flyer', 'edit_flyer_poster', 'edit_draft_blocks', 'edit_block_field', 'replace_page_body', 'migrate_legacy_blocks' );
+const OPERATIONS = array( 'create_details', 'edit_details_summary', 'create_flyer', 'edit_flyer_poster', 'edit_draft_blocks', 'edit_block_field', 'replace_page_body', 'migrate_legacy_blocks', 'restore_card_gap' );
 
 function preview_create( $input ): array|\WP_Error {
 	return PostTools\preview( 'create_details', $input, array( 'after_block', 'summary', 'inner_blocks' ), true );
@@ -492,6 +492,9 @@ function placement( \WP_Post $post, array $blocks, int $after, array $types, arr
 }
 
 function plan( string $operation, array $state, array $input ): array|\WP_Error {
+	if ( 'restore_card_gap' === $operation ) {
+		return Connector\CardMigration\gap_plan( $state, $input );
+	}
 	if ( 'migrate_legacy_blocks' === $operation ) {
 		return Connector\LegacyBlocks\plan( $state, $input );
 	}
