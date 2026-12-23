@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.14.1
+Stable tag: 2.14.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,7 +32,7 @@ Capacity warnings start at 85%, critical at 95%. A full cache or pending/active 
 
 == WP Rocket updates ==
 
-Administrators can use church-connector/check-rocket-update with site_url to read the active WP Rocket version and the stable offer available to that site. On explicit instruction use church-connector/install-rocket-update with site_url and the exact offered version. Requires active WP Rocket 3.24 or later with the compatible updater service, a licensed package and direct filesystem access. Verify the active version with connection-status in a fresh request. On bound sites, ChurchWeb enables WordPress background updates for stable WP Rocket patches by default. This overrides WP Rocket’s blanket block for same-series patches only. Disable the option in ChurchWeb settings to opt out. Both of the first two version numbers must match. A change to either needs explicit approval of the exact target. Check rocket_updates in connection-status for cached offers requiring approval. Cache tools have separate compatibility checks.
+Administrators can use church-connector/check-rocket-update with site_url to read the active WP Rocket version and the stable offer available to that site. On explicit instruction use church-connector/install-rocket-update with site_url and the exact offered version. Requires active WP Rocket 3.24 or later with the compatible updater service. When a reply is ambiguous, the Connector may request the latest plugin entry from the public wp-rocket.me changelog without sending licence details. An exact version match can confirm a current installation. Updates always require a fresh licensed package and direct filesystem access. Verify the active version with connection-status in a fresh request. On bound sites, ChurchWeb enables WordPress background updates for stable WP Rocket patches by default. This overrides WP Rocket’s blanket block for same-series patches only. Disable the option in ChurchWeb settings to opt out. Both of the first two version numbers must match. A change to either needs explicit approval of the exact target. Check rocket_updates in connection-status for cached offers requiring approval. Cache tools have separate compatibility checks.
 
 == Original workbooks and replacement downloads in 2.13.0 ==
 
@@ -770,6 +770,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.14.2 =
+
+* Verify conflicting WP Rocket version metadata against the public plugin changelog. Recognise current installations without a download package.
 
 = 2.14.1 =
 

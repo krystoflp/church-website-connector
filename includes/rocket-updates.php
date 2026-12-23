@@ -14,9 +14,10 @@ use ChurchWebsiteConnector\UpdateTools;
 
 defined( 'ABSPATH' ) || exit;
 
-const PLUGIN  = 'wp-rocket/wp-rocket.php';
-const PATTERN = '^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}$';
-const MINIMUM = '3.24';
+const CHANGELOG = 'https://wp-rocket.me/wp-json/wp/v2/wpr-changelog?changelog_category=161&per_page=1&_fields=title,status,type,changelog_category';
+const PLUGIN    = 'wp-rocket/wp-rocket.php';
+const PATTERN   = '^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}$';
+const MINIMUM   = '3.24';
 
 /**
  * Accept stable vendor versions, including four-part patches.
@@ -50,7 +51,12 @@ function failure( string $reason = '' ): \WP_Error {
 		'http'      => __( 'Vendor returned a non-200 response.', 'church-website-connector' ),
 		'response'  => __( 'Malformed vendor response.', 'church-website-connector' ),
 		'plugin'    => __( 'Offer identifies another plugin.', 'church-website-connector' ),
-		'version'   => __( 'Invalid or ineligible version.', 'church-website-connector' ),
+		'version'   => __( 'Invalid site offer version.', 'church-website-connector' ),
+		'stable'    => __( 'Unconfirmed stable version field.', 'church-website-connector' ),
+		'order'     => __( 'Site offer exceeds the reported stable version and could not be confirmed.', 'church-website-connector' ),
+		'behind'    => __( 'No eligible forward offer for the published release.', 'church-website-connector' ),
+		'nodata'    => __( 'Empty updater response.', 'church-website-connector' ),
+		'shape'     => __( 'Missing updater offer fields.', 'church-website-connector' ),
 		'empty'     => __( 'No download package supplied.', 'church-website-connector' ),
 		'url'       => __( 'Package URL rejected.', 'church-website-connector' ),
 		'exception' => __( 'Unexpected updater exception.', 'church-website-connector' ),
@@ -67,8 +73,57 @@ function active_version(): string {
 	return defined( 'WP_ROCKET_VERSION' ) ? (string) WP_ROCKET_VERSION : '';
 }
 
-/** Read only the running plugin's own offer. Never use a submitted URL. */
-function offer(): object {
+/**
+ * Confirm one exact version using the latest published Plugin entry.
+ * No site identifiers, updater headers, redirects or package data.
+ *
+ * @param string $version Numeric version to corroborate.
+ */
+function published( string $version ): bool {
+	$response = wp_safe_remote_get(
+		CHANGELOG,
+		array(
+			'timeout'             => 8,
+			'redirection'         => 0,
+			'limit_response_size' => 4096,
+			'user-agent'          => 'ChurchWebsiteConnector/' . C\VERSION,
+			'headers'             => array( 'Accept' => 'application/json' ),
+		)
+	);
+	if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
+		return false;
+	}
+	$entries = json_decode( wp_remote_retrieve_body( $response ) );
+	if ( ! is_array( $entries ) || 1 !== count( $entries ) ) {
+		return false;
+	}
+	$entry = $entries[0];
+	$title = $entry->title->rendered ?? null;
+	return 'publish' === ( $entry->status ?? null ) && 'wpr-changelog' === ( $entry->type ?? null )
+		&& in_array( 161, (array) ( $entry->changelog_category ?? array() ), true )
+		&& is_string( $title ) && 1 === preg_match( '/^([0-9.]+) [A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}$/D', $title, $matches )
+		&& stable( $matches[1] ) && $version === $matches[1];
+}
+
+/**
+ * A read can establish currency independently. Never synthesise a package.
+ *
+ * @param bool   $checking Read-only comparison.
+ * @param string $reason   Original failure if the comparison is inconclusive.
+ */
+function missing_offer( bool $checking, string $reason ): object {
+	if ( $checking && published( active_version() ) ) {
+		return (object) array( 'new_version' => active_version() );
+	}
+	return failure( $reason );
+}
+
+/**
+ * Read the running plugin's offer. Downloads always require its package.
+ *
+ * @param bool $checking Allow a package-free result only for the read-only check.
+ */
+function offer( bool $checking = false ): object {
 	require_once ABSPATH . 'wp-admin/includes/plugin.php';
 	$path = WP_PLUGIN_DIR . '/' . PLUGIN;
 	if ( ! defined( 'WP_ROCKET_VERSION' ) || ! supported( WP_ROCKET_VERSION )
@@ -87,17 +142,47 @@ function offer(): object {
 			if ( is_array( $error ) && isset( $error['error_code'] ) ) {
 				return failure( 'transport' );
 			}
-			return failure( is_array( $error ) && isset( $error['http_code'] ) ? 'http' : 'response' );
+			if ( is_array( $error ) && isset( $error['http_code'] ) ) {
+				return failure( 'http' );
+			}
+			if ( ! is_array( $error ) || ! is_string( $error['response'] ?? null ) ) {
+				return failure( 'shape' );
+			}
+			$body = trim( $error['response'] );
+			return missing_offer( $checking, '' === $body ? 'nodata' : 'response' );
 		}
 		if ( ! is_object( $data ) || ! isset( $data->plugin ) ) {
-			return failure( 'response' );
+			return failure( 'shape' );
 		}
 		if ( PLUGIN !== $data->plugin ) {
 			return failure( 'plugin' );
 		}
-		if ( ! stable( $data->new_version ?? null ) || ! stable( $data->stable_version ?? null )
-			|| version_compare( $data->new_version, $data->stable_version, '>' ) ) {
+		// Never infer the site-specific target from the public release or ZIP name.
+		$target = $data->new_version ?? null;
+		if ( is_string( $target ) ) {
+			$target = trim( $target, " \t\r\n" );
+		}
+		if ( ! stable( $target ) ) {
 			return failure( 'version' );
+		}
+		if ( $target !== $data->new_version ) {
+			$data              = clone $data;
+			$data->new_version = $target;
+		}
+		$latest = $data->stable_version ?? null;
+		if ( $checking && version_compare( $target, active_version(), '<=' ) ) {
+			if ( active_version() === $target && $target === $latest ) {
+				return (object) array( 'new_version' => $target );
+			}
+			if ( stable( $latest ) && version_compare( $latest, active_version(), '>' ) ) {
+				return failure( 'behind' );
+			}
+			return missing_offer( true, 'behind' );
+		}
+		if ( ! stable( $latest ) || version_compare( $target, $latest, '>' ) ) {
+			if ( ! published( $target ) ) {
+				return failure( stable( $latest ) ? 'order' : 'stable' );
+			}
 		}
 		if ( '' === ( $data->package ?? '' ) ) {
 			return failure( 'empty' );
@@ -121,7 +206,7 @@ function check( array $input ): array|\WP_Error {
 	if ( is_wp_error( $allowed ) ) {
 		return $allowed;
 	}
-	$data = offer();
+	$data = offer( true );
 	if ( is_wp_error( $data ) ) {
 		return $data;
 	}
