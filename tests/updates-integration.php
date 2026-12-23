@@ -138,6 +138,21 @@ if ( 'mcp_checks' === $phase ) {
 	$damaged = $install->execute( $selected );
 	updater_check( is_wp_error( $damaged ) && 'church_connector_package_integrity' === $damaged->get_error_code(), 'The MCP install rejects a mismatched ZIP checksum through the real WordPress upgrader' );
 	updater_check( '__CURRENT_VERSION__' === get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin, false, false )['Version'] && is_plugin_active( $plugin ), 'All checks and refusals preserve installed files and activation' );
+	// Exercise the native policy with synthetic version metadata and no vendor plugin.
+	define( 'WP_ROCKET_VERSION', '3.24.3' );
+	$rocket_file = ChurchWebsiteConnector\RocketUpdates\PLUGIN;
+	$active = static fn( $plugins ) => array_merge( $plugins, array( $rocket_file ) );
+	add_filter( 'option_active_plugins', $active );
+	add_filter( 'wp_doing_cron', '__return_true' );
+	$vendor_block = static fn( $choice, $item ) => $rocket_file === $item->plugin ? false : $choice;
+	add_filter( 'auto_update_plugin', $vendor_block, 10, 2 );
+	foreach ( array( '3.24.5' => true, '3.24.5.1' => true, '3.25.0' => false, '3.25.1' => false, '4.24.4' => false, '3.24.5-beta' => false, '3.24.2' => false ) as $target => $expected ) {
+		$item = (object) array( 'plugin' => $rocket_file, 'new_version' => $target );
+		updater_check( $expected === apply_filters( 'auto_update_plugin', false, $item ), 'WP Rocket patch decision for ' . $target );
+	}
+	remove_filter( 'auto_update_plugin', $vendor_block, 10 );
+	remove_filter( 'wp_doing_cron', '__return_true' );
+	remove_filter( 'option_active_plugins', $active );
 	update_option( ChurchWebsiteConnector\SETTINGS, $settings_before );
 	file_put_contents( '/reports/connector-update-tools.json', wp_json_encode( array( 'checks' => $checks ) ) );
 	return;

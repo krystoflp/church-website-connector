@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.13.0
+Stable tag: 2.14.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,10 @@ On a bound website, open ChurchWeb → Settings → Server Resources and OPcache
 Each UTC sample separates server (Linux host-visible RAM and swap), opcache (potentially shared instance) and request (current PHP allocation and peak). Each contains metrics, state, health, unavailable field names and warnings keyed by code. Null means unavailable, including ratios without a denominator. A limit of -1 is unlimited. Memory fields ending in _bytes use bytes. Configured OPcache memory and strings use MiB. OPcache times are Unix seconds, with zero for no recorded restart.
 
 Capacity warnings start at 85%, critical at 95%. A full cache or pending/active restart is critical. Hit rate below 90% after 1,000 lookups warrants review. Check actual key capacity separately from max_accelerated_files. Compare counter changes only on the same instance with unchanged start and restart history. These samples cannot attribute activity to a particular page.
+
+== WP Rocket updates ==
+
+Administrators can use church-connector/check-rocket-update with site_url to read the active WP Rocket version and the stable offer available to that site. On explicit instruction use church-connector/install-rocket-update with site_url and the exact offered version. Requires active WP Rocket 3.24 or later with the compatible updater service, a licensed package and direct filesystem access. Verify the active version with connection-status in a fresh request. On bound sites, ChurchWeb enables WordPress background updates for stable WP Rocket patches by default. This overrides WP Rocket’s blanket block for same-series patches only. Disable the option in ChurchWeb settings to opt out. Both of the first two version numbers must match. A change to either needs explicit approval of the exact target. Check rocket_updates in connection-status for cached offers requiring approval. Cache tools have separate compatibility checks.
 
 == Original workbooks and replacement downloads in 2.13.0 ==
 
@@ -105,7 +109,7 @@ Both tools require a signed-in administrator with plugin update permission. Each
 
 Supply the bound website address and one canonical public URL to
 `church-connector/clear-page-cache` on the verified GeneratePress MCP connection.
-Use applicable project authorisation. WP Rocket 3.24.x must allow the operation.
+Use applicable project authorisation. WP Rocket 3.24 or later must allow the operation.
 The tool removes public desktop and mobile page files, including same-page
 query variants. It preserves child pages, siblings, other page identifiers and
 signed-in caches. It sends selected addresses to enabled Varnish and Cloudflare
@@ -122,7 +126,7 @@ For a confirmed stale or faulty optimised file, first compare the original with 
 2. Within five minutes, call `church-connector/apply-optimised-files-clear` as the same administrator with site_url, preview_token, confirm_site=true and authority. Use "standing" only if existing authorisation covers this particular fault and scope. Otherwise obtain approval and use "explicit". These values acknowledge the client's review. They do not grant WordPress permissions.
 3. Verify the linked files and affected behaviour signed out, then confirm a later cache hit. Local removal does not establish regeneration, preload completion or upstream delivery. Check for partial results before any retry. A five-minute cooldown applies even after a partial clear.
 
-The tools support WP Rocket 3.24.4 on a single root site with standard isolated cache paths. They refuse ambiguous directories, links, additional domains, active imports or preload and scans over 25,000 entries. They use WP Rocket to remove minified and cache-busting files before the domain page purge. Connected integrations may also purge upstream caches. Optimisation settings and exclusions stay unchanged. Page and Used CSS clears remain separate.
+The tools support stable WP Rocket 3.24 or later on a single root site with standard isolated cache paths. They refuse ambiguous directories, links, additional domains, active imports or preload and scans over 25,000 entries. They use WP Rocket to remove minified and cache-busting files before the domain page purge. Connected integrations may also purge upstream caches. Optimisation settings and exclusions stay unchanged. Page and Used CSS clears remain separate.
 
 == Public discussion ==
 
@@ -328,7 +332,7 @@ updater. Vendor plugin updates remain managed by their own update systems.
   sign-in. No additional third-party OAuth plugin is bundled or required.
 * The optional GeneratePress bridge supports GeneratePress AI 1.0.x and its native
   OAuth/MCP classes. Unsupported versions pause that bridge.
-* Used CSS clearing supports WP Rocket >=3.24 <3.25 with Remove Unused CSS enabled.
+* Used CSS clearing supports stable WP Rocket 3.24 or later with Remove Unused CSS enabled.
   Other versions pause that operation pending compatibility review.
 * Optional Redirection tools support Redirection >=5.10.1 <5.11 and the required
   native interfaces; tested on 5.10.1. Other versions pause those tools.
@@ -766,6 +770,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.14.0 =
+* Check WP Rocket capabilities on stable versions from 3.24 onwards without an upper version limit. New series still require approval to install.
+* Automatically install WP Rocket patches within the same series. Hold changes to either of the first two numbers for explicit approval. Check the licensed WP Rocket offer and install a selected stable version through the administrator connection.
 
 = 2.13.0 =
 

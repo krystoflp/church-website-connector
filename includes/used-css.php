@@ -55,8 +55,8 @@ function environment() {
 	if ( \ChurchWebsiteConnector\legacy_used_css() ) {
 		return error( 'legacy_helper', 'An earlier Used CSS helper is active. Keep an administrator session open, deactivate that helper, then save ChurchWeb Connector settings.', 503 );
 	}
-	if ( ! defined( 'WP_ROCKET_VERSION' ) || version_compare( WP_ROCKET_VERSION, '3.24', '<' ) || version_compare( WP_ROCKET_VERSION, '3.25', '>=' ) ) {
-		return error( 'unsupported_version', 'This release requires WP Rocket 3.24.x. Recheck compatibility after a major/minor update.', 503 );
+	if ( ! defined( 'WP_ROCKET_VERSION' ) || ! \ChurchWebsiteConnector\RocketUpdates\supported( WP_ROCKET_VERSION ) ) {
+		return error( 'unsupported_version', 'Used CSS clearing requires a stable WP Rocket release from 3.24 onwards.', 503 );
 	}
 	if ( ! function_exists( 'get_rocket_option' ) || ! get_rocket_option( 'remove_unused_css', 0 ) ) {
 		return error( 'disabled', 'WP Rocket Remove Unused CSS is not enabled.', 503 );

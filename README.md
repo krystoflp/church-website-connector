@@ -66,6 +66,10 @@ Use `church-connector/manage-search-index` with the exact `site_url` and `action
 
 Repeat the same inputs with the returned `preview`, `expires` and `confirm: true` within ten minutes. Check `batch_verified`, progress and a fresh health read. Preview each further batch separately. Use `resume` for a full build in progress. Stop and inspect on errors or lack of progress. Never replay an uncertain write. The Connector does not schedule background indexing or edit search settings.
 
+## WP Rocket updates in 2.14.0
+
+Administrators can use church-connector/check-rocket-update with site_url to read the active WP Rocket version and the stable offer available to that site. On explicit instruction use church-connector/install-rocket-update with site_url and the exact offered version. Requires active WP Rocket 3.24 or later with the compatible updater service, a licensed package and direct filesystem access. Verify the active version with connection-status in a fresh request. On bound sites, ChurchWeb enables WordPress background updates for stable WP Rocket patches by default. This overrides WP Rocket’s blanket block for same-series patches only. Disable the option in ChurchWeb settings to opt out. Both of the first two version numbers must match. A change to either needs explicit approval of the exact target. Check rocket_updates in connection-status for cached offers requiring approval. Cache tools have separate compatibility checks.
+
 ## Media workflows in 2.13.0
 
 Upload an approved macro-free Excel workbook up to 10 MiB and compare the
@@ -148,13 +152,13 @@ Both tools require a signed-in administrator with plugin update permission. Each
 
 ## WP Rocket optimised files
 
-For a public CSS or JavaScript fault, compare the original with the asset the signed-out page actually loads. On WP Rocket 3.24.4 use `church-connector/preview-optimised-files-clear` with the verified `site_url`. Check both addresses, shared files, unrelated assets, possible preload and server readiness. The site must have isolated standard cache paths and the administrator needs WordPress settings and WP Rocket management and purge permissions.
+For a public CSS or JavaScript fault, compare the original with the asset the signed-out page actually loads. On stable WP Rocket 3.24 or later use `church-connector/preview-optimised-files-clear` with the verified `site_url`. Check both addresses, shared files, unrelated assets, possible preload and server readiness. The site must have isolated standard cache paths and the administrator needs WordPress settings and WP Rocket management and purge permissions.
 
 With authorisation for this whole-site action, use `church-connector/apply-optimised-files-clear` with the same `site_url`, `preview_token`, `confirm_site=true` and `authority=standing` or `authority=explicit` as applicable. The preview expires in five minutes. This clears minified CSS, JavaScript and cache-busting files before the domain page purge. It preserves optimisation settings and exclusions. Allow five minutes between attempts, including partial clears. Verify regeneration and actual behaviour on the first signed-out response and a later cache hit.
 
 ## Single-page cache clearing
 
-Use `church-connector/clear-page-cache` on the verified GeneratePress MCP connection with the bound site address and one canonical public URL. Confirm that the operation is authorised. WP Rocket 3.24.x checks the account’s permission.
+Use `church-connector/clear-page-cache` on the verified GeneratePress MCP connection with the bound site address and one canonical public URL. Confirm that the operation is authorised. WP Rocket 3.24 or later checks the account’s permission.
 
 In 2.1.1, both page-cache and page-scoped Used CSS clears include desktop and mobile query variants verified to belong to the selected page. They preserve child pages, siblings, other page identifiers and signed-in caches. Ambiguous targets are refused. A page-cache clear leaves Used CSS records alone. A page-scoped Used CSS clear also removes the associated cached HTML, so avoid an immediate second purge.
 
@@ -184,11 +188,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Version 2.13.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
+Version 2.14.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
-Upgrade PHP before installing 2.13.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
+Upgrade PHP before installing 2.14.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with

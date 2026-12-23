@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 2.13.0
+ * Version: 2.14.0
  * Requires at least: 7.2
  * Requires PHP: 8.5
  * Author: Church Website Toolkit
@@ -17,7 +17,7 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '2.13.0';
+const VERSION  = '2.14.0';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
@@ -135,7 +135,7 @@ function legacy_used_css(): array {
 
 function feature_enabled( string $feature ): bool {
 	$saved = settings();
-	return settings_are_bound( $saved ) && true === ( $saved[ $feature ] ?? in_array( $feature, array( 'rest_tools', 'imagify_pdf_protection', 'disable_comments', 'yoast_duplicate_post' ), true ) );
+	return settings_are_bound( $saved ) && true === ( $saved[ $feature ] ?? in_array( $feature, array( 'rest_tools', 'imagify_pdf_protection', 'disable_comments', 'yoast_duplicate_post', 'rocket_patches' ), true ) );
 }
 
 /** Grant only the current administrator, and only when native Used CSS is ready. */
@@ -258,6 +258,7 @@ function configure( array $flags, string $reviewed_binding = '' ) {
 	foreach ( array( 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools' ) as $key ) {
 		$saved[ $key ] = ( $flags[ $key ] ?? false ) === true; }
 	// Save the actual choice; rendering never invents a different checkbox value.
+	$saved['rocket_patches']       = ( $flags['rocket_patches'] ?? $previous['rocket_patches'] ?? true ) === true;
 	$saved['generatepress_bridge'] = ( $flags['generatepress_bridge'] ?? false ) === true;
 	$saved['setup_pending']        = ( $flags['setup_pending'] ?? $previous['setup_pending'] ?? false ) === true;
 	if ( 1 === ( $previous['schema'] ?? null ) ) {
@@ -340,6 +341,7 @@ function activate( $network_wide = false ): void {
 		'snippets_tools'         => true,
 		'wsform_tools'           => true,
 		'generatepress_bridge'   => true,
+		'rocket_patches'         => true,
 		'setup_pending'          => true,
 	);
 	$flags['enabled'] = true;
@@ -434,6 +436,7 @@ require_once __DIR__ . '/includes/search-health.php';
 require_once __DIR__ . '/includes/search-index.php';
 require_once __DIR__ . '/includes/updates.php';
 require_once __DIR__ . '/includes/connector-update-tools.php';
+require_once __DIR__ . '/includes/rocket-updates.php';
 require_once __DIR__ . '/includes/object-cache-status.php';
 require_once __DIR__ . '/includes/server-resources.php';
 require_once __DIR__ . '/includes/maintenance.php';

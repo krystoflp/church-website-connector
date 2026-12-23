@@ -100,7 +100,7 @@ function collect(): array {
 		'elements'       => array( 'Elements tools', 'GP Premium', 'GP_PREMIUM_VERSION', '2.5.6', '2.6', 'rest_tools' ),
 		'blocks_pro'     => array( 'Design tools', 'GenerateBlocks Pro', 'GENERATEBLOCKS_PRO_VERSION', '2.8.0', '2.9', 'rest_tools' ),
 		'pdf_protection' => array( 'PDF protection', 'Imagify', 'IMAGIFY_VERSION', '2.3.1', null, 'imagify_pdf_protection' ),
-		'rocket'         => array( 'Cache tools', 'WP Rocket', 'WP_ROCKET_VERSION', '3.24', '3.25', 'generatepress_bridge' ),
+		'rocket'         => array( 'Cache tools', 'WP Rocket', 'WP_ROCKET_VERSION', C\RocketUpdates\MINIMUM, null, 'generatepress_bridge' ),
 		'redirection'    => array( 'Redirect management', 'Redirection', 'REDIRECTION_VERSION', C\RedirectionTools\MIN_REDIRECTION, C\RedirectionTools\NEXT_REDIRECTION, 'redirection_tools' ),
 	);
 	foreach ( $rules as $key => list( $name, $plugin, $constant, $min, $before, $flag ) ) {
@@ -108,7 +108,7 @@ function collect(): array {
 			continue;
 		}
 		$version = (string) constant( $constant );
-		if ( '' === $version || version_compare( $version, $min, '<' ) || ( $before && version_compare( $version, $before, '>=' ) ) || ( 'redirection' === $key && ! C\RedirectionTools\supported_version( $version ) ) ) {
+		if ( ( 'rocket' === $key && ! C\RocketUpdates\supported( $version ) ) || '' === $version || version_compare( $version, $min, '<' ) || ( $before && version_compare( $version, $before, '>=' ) ) || ( 'redirection' === $key && ! C\RedirectionTools\supported_version( $version ) ) ) {
 			$errors[ $key ] = problem( $name, $plugin, $version, $min, $before );
 		}
 	}
@@ -121,8 +121,9 @@ function collect(): array {
 		$errors['yoast_duplicate_post'] = problem( 'Post duplication', 'Yoast Duplicate Post', $copy['installed_version'] ?? '', C\DuplicatePost\MINIMUM, C\DuplicatePost\NEXT_UNREVIEWED );
 	}
 	if ( C\feature_enabled( 'generatepress_bridge' ) ) {
-		if ( defined( 'WP_ROCKET_VERSION' ) && C\PageCache\OPTIMISED_VERSION !== WP_ROCKET_VERSION ) {
-			$errors['optimised_files'] = exact( 'Optimised file clearing', 'WP Rocket', (string) WP_ROCKET_VERSION, array( C\PageCache\OPTIMISED_VERSION ) );
+		if ( defined( 'WP_ROCKET_VERSION' ) && ! C\RocketUpdates\supported( WP_ROCKET_VERSION ) ) {
+			$errors['rocket_updates']  = problem( 'WP Rocket update checks and installation', 'WP Rocket', (string) WP_ROCKET_VERSION, C\RocketUpdates\MINIMUM, null );
+			$errors['optimised_files'] = problem( 'Optimised file clearing', 'WP Rocket', (string) WP_ROCKET_VERSION, C\RocketUpdates\MINIMUM, null );
 		}
 		$file = 'relevanssi/relevanssi.php';
 		if ( in_array( $file, (array) get_option( 'active_plugins', array() ), true ) && defined( 'WP_PLUGIN_DIR' ) && is_readable( WP_PLUGIN_DIR . '/' . $file ) ) {

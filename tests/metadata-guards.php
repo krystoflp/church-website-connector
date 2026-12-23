@@ -209,7 +209,8 @@ add_filter( 'query', $overlap );
 remove_filter( 'query', $overlap );
 rest_check( array_slice( array_column( get_option( $store ), 'id' ), 0, 2 ) === array( $target, $moving ), 'A conditional retry retains both overlapping activity rows' );
 $old_css = get_option( 'church_connector_used_css_log', array() );
-update_option( 'church_connector_used_css_log', array( array( 'time_utc' => gmdate( 'c' ), 'post_id' => $target, 'status' => 'cleared' ) ) );
+// Keep this entry above the 50-row cutoff even when all metadata writes share a second.
+update_option( 'church_connector_used_css_log', array( array( 'time_utc' => gmdate( 'c', time() + 1 ), 'post_id' => $target, 'status' => 'cleared' ) ) );
 $css_rows = array_values( array_filter( \ChurchWebsiteConnector\Maintenance\recent_changes(), static fn( $row ) => 'Used CSS' === $row['source'] ) );
 rest_check( $target === $css_rows[0]['item_id'], 'Recent activity uses the page ID recorded by Used CSS' );
 update_option( 'church_connector_used_css_log', $old_css );
