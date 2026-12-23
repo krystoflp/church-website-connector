@@ -13,6 +13,8 @@ const ABILITIES = array(
 	'church-connector/manage-search-index',
 	'church-connector/check-connector-update',
 	'church-connector/install-connector-update',
+	'church-connector/check-rocket-update',
+	'church-connector/install-rocket-update',
 	'church-connector/lookup-css-selector',
 	'church-connector/used-css-status',
 	'church-connector/clear-used-css',
@@ -188,12 +190,11 @@ function ability_ids( $ids ) {
 	return $ids;
 }
 
-/** Repair WP Rocket 3.24's sparse enum without changing values or callbacks. */
+/** Repair a sparse WP Rocket enum without changing values or callbacks. */
 function option_schema_args( $args, $name ) {
 	if ( 'wp-rocket/set-option' !== $name || ! is_array( $args )
 		|| ! \ChurchWebsiteConnector\feature_enabled( 'generatepress_bridge' ) || ! environment_ready()
-		|| ! defined( 'WP_ROCKET_VERSION' ) || ! is_string( WP_ROCKET_VERSION )
-		|| version_compare( WP_ROCKET_VERSION, '3.24', '<' ) || version_compare( WP_ROCKET_VERSION, '3.25', '>=' ) ) {
+		|| ! defined( 'WP_ROCKET_VERSION' ) || ! \ChurchWebsiteConnector\RocketUpdates\supported( WP_ROCKET_VERSION ) ) {
 		return $args;
 	}
 	$enum = $args['input_schema']['properties']['option_name']['enum'] ?? null;

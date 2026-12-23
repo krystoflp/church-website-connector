@@ -299,6 +299,9 @@ function mcp_connection_status( $input = array() ) {
 	if ( 'red' === ObjectCacheStatus\status()['level'] ) {
 		$status['serious_issues'][] = 'persistent_object_cache';
 	}
+	if ( defined( 'WP_ROCKET_VERSION' ) ) {
+		$status['rocket_updates'] = RocketUpdates\policy();
+	}
 	$status['server_resources'] = Resources\snapshot();
 	return $status;
 }
@@ -427,6 +430,9 @@ function admin_save(): void {
 		);
 		foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools', 'imagify_pdf_protection', 'disable_comments' ) as $key ) {
 			$flags[ $key ] = isset( $_POST[ $key ] ) && '1' === $_POST[ $key ];
+		}
+		if ( isset( $_POST['rocket_policy_present'] ) && current_user_can( 'update_plugins' ) ) {
+			$flags['rocket_patches'] = isset( $_POST['rocket_patches'] ) && '1' === $_POST['rocket_patches'];
 		}
 		if ( isset( $_POST['revision_days'] ) || isset( $_POST['revision_minimum'] ) || isset( $_POST['revision_retention'] ) ) {
 			$flags['revision_retention'] = isset( $_POST['revision_retention'] ) && '1' === $_POST['revision_retention'];
@@ -595,6 +601,14 @@ function admin_page(): void {
 		}
 		echo checked( true === ( $saved[ $key ] ?? in_array( $key, array( 'rest_tools', 'yoast_duplicate_post' ), true ) ), true, false ) . '> ' . esc_html( $label ) . '</label></p>';
 	}
+	if ( current_user_can( 'update_plugins' ) ) {
+		echo '<input type="hidden" name="rocket_policy_present" value="1">';
+		echo '<p><label><input type="checkbox" name="rocket_patches" value="1" ' . checked( $saved['rocket_patches'] ?? true, true, false ) . '> ' . esc_html__( 'Allow WordPress background updates for WP Rocket within the same series (for example, 3.24.3 to 3.24.5). Changes to either of the first two numbers need approval.', 'church-website-connector' ) . '</label></p>';
+		$rocket_policy = RocketUpdates\policy();
+		if ( $rocket_policy['approval_required'] ) {
+			echo '<p><strong>' . esc_html__( 'WP Rocket update awaiting approval', 'church-website-connector' ) . ' ' . esc_html( $rocket_policy['offered_version'] ) . '</strong></p>';
+		}
+	}
 	Configuration\render();
 	RevisionRetention\render();
 	echo '</fieldset>';
@@ -626,7 +640,7 @@ function admin_page(): void {
 	}
 	RoutineNotices\render_settings();
 	Maintenance\render_diagnostics();
-	echo '<p>Used CSS support in this release: WP Rocket 3.24.x. Later versions pause clearing until a compatible plugin update is installed. No content or cache is changed by opening this page.</p></div>';
+	echo '<p>Used CSS clearing requires stable WP Rocket 3.24 or later. The Connector checks the services it needs before clearing. No content or cache is changed by opening this page.</p></div>';
 }
 
 add_action( 'wp_abilities_api_init', __NAMESPACE__ . '\\register_status_ability' );

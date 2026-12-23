@@ -127,7 +127,7 @@ function install( $input ) {
 	}
 }
 
-/** Register the two administrator actions on this website. */
+/** Register the administrator update actions on this website. */
 function register(): void {
 	if ( ! function_exists( 'wp_register_ability' ) || ! Connector\feature_enabled( 'generatepress_bridge' ) ) {
 		return;
@@ -157,6 +157,13 @@ function register(): void {
 	);
 	wp_register_ability( 'church-connector/check-connector-update', $args );
 
+	$rocket                                    = $args;
+	$rocket['label']                           = __( 'Check WP Rocket version', 'church-website-connector' );
+	$rocket['description']                     = __( 'Read the active WP Rocket version and licensed stable offer on this bound website without installing anything.', 'church-website-connector' );
+	$rocket['execute_callback']                = Connector\RocketUpdates\check( ... );
+	$rocket['meta']['annotations']['readonly'] = true;
+	wp_register_ability( 'church-connector/check-rocket-update', $rocket );
+
 	$args['label']                                 = __( 'Install the selected Connector update', 'church-website-connector' );
 	$args['description']                           = __( 'After explicit administrator approval, recheck GitHub and update only this site’s Connector to the selected exact version. Preserve the automatic-update preference. Verify connection status in a fresh request.', 'church-website-connector' );
 	$args['input_schema']['properties']['version'] = array(
@@ -168,5 +175,11 @@ function register(): void {
 	$args['execute_callback']                      = __NAMESPACE__ . '\\install';
 	$args['meta']['annotations']['destructive']    = true;
 	wp_register_ability( 'church-connector/install-connector-update', $args );
+
+	$args['label']       = __( 'Update WP Rocket', 'church-website-connector' );
+	$args['description'] = __( 'Only on administrator instruction, install the exact licensed stable WP Rocket version on this bound site. Verify active version in a fresh request.', 'church-website-connector' );
+	$args['input_schema']['properties']['version']['pattern'] = Connector\RocketUpdates\PATTERN;
+	$args['execute_callback']                                 = Connector\RocketUpdates\install( ... );
+	wp_register_ability( 'church-connector/install-rocket-update', $args );
 }
 add_action( 'wp_abilities_api_init', __NAMESPACE__ . '\\register' );
