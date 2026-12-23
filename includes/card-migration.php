@@ -364,8 +364,9 @@ function current( array $job ): bool {
  * @param \WP_Post $page Original.
  * @param \WP_Post $draft Source draft.
  * @param string   $digest Compared evidence.
+ * @param string   $pair Automatic comparison identifier, empty for manual review.
  */
-function reviewed( \WP_Post $page, \WP_Post $draft, string $digest ): bool {
+function reviewed( \WP_Post $page, \WP_Post $draft, string $digest, string $pair = '' ): bool {
 	if ( ! MigrationEditor\idle( $page ) || ! MigrationEditor\idle( $draft ) ) {
 		return false;
 	}
@@ -375,6 +376,14 @@ function reviewed( \WP_Post $page, \WP_Post $draft, string $digest ): bool {
 	}
 	$marker = get_post_meta( $draft->ID, '_churchweb_card_review', true );
 	$job    = get_transient( key_name() );
+	if ( ( $job['automatic_pair'] ?? '' ) !== $pair ) {
+		return false;
+	}
+	if ( '' !== $pair ) {
+		return 'awaiting approval' === status()['status'] && $page->ID === $job['page'] && $draft->ID === $job['draft']
+			&& get_current_user_id() === $job['actor'] && $digest === $job['comparison'] && $pair === $job['pair_id']
+			&& isset( $marker['receipt'] ) && $marker['receipt'] === $job['receipt'] && current( $job );
+	}
 	if ( ! $marker ) {
 		if ( ( $job['draft'] ?? null ) !== $draft->ID || ! isset( $job['body'] ) ) {
 			if ( 'independent' !== $link ) {
@@ -793,6 +802,20 @@ function operation( array $input ): array|\WP_Error {
 		&& hash_equals( hash_hmac( 'sha256', $job['render'], wp_salt() ), $input['render_proof'] ?? '' ) && isset( $input['comparison_sha256'] ) && ! empty( $input['matched'] ) ) {
 		$job['comparison'] = $input['comparison_sha256'];
 		$result            = remember_match( $job, 'Review screenshots, accessibility, behaviour and recovery.' ) ? status() : MigrationEditor\stale();
+	} elseif ( 'auto_review' === $op ) {
+		$checks = $input['checks'] ?? array();
+		if ( 'review required' !== status()['status'] || ! isset( $job['pair_id'], $job['receipt'] ) || ! empty( $job['operator'] )
+			|| ! empty( $job['remove'] ) || ! empty( $input['diagnostics'] ) || ! empty( $input['accept_risks'] )
+			|| ( $input['pair_id'] ?? null ) !== $job['pair_id'] || ( $input['draft_id'] ?? null ) !== $job['draft']
+			|| ( $input['comparison_sha256'] ?? null ) !== $job['comparison'] || true !== ( $input['approved'] ?? null )
+			|| true !== ( $input['editor_verified'] ?? null ) || true !== ( $input['recovery'] ?? null )
+			|| ! is_array( $checks ) || count( $checks ) !== count( CHECK_RISKS ) || array_diff_key( CHECK_RISKS, $checks )
+			|| array_diff( $checks, array( 'passed' ) ) || ! Connector\PageBody\can_publish() || ! current( $job ) ) {
+			return RestTools\error( 'migration_automatic', 'Check migration authority, saved pair, evidence and recovery. Hold transfer.', 409 );
+		}
+		$job['automatic_pair'] = $job['pair_id'];
+		$job['checks']         = $checks;
+		return remember( $job, 'awaiting approval', 'Automatic review complete. Preview and apply only this authorised match.' ) ? status() : MigrationEditor\stale();
 	} elseif ( 'review' === $op && 'review required' === status()['status'] && current( $job ) && ( $input['comparison_sha256'] ?? '' ) === $job['comparison'] && ! empty( $input['approved'] ) ) {
 		$result = remember( $job, 'awaiting approval', 'Use a separate approved page transfer. Keep the recovery revision.' ) ? status() : MigrationEditor\stale();
 	} else {

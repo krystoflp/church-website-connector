@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.14.2
+Stable tag: 2.15.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -701,11 +701,13 @@ and verifying its player are separate checks.
 
 == Review and replace legacy GenerateBlocks ==
 
+From 2.15.0 an explicit instruction to migrate a specific page or sections can cover saving the verified independent draft and transferring a complete match. Honour holds and narrower instructions. Review every preview and check the saved draft against the reopened editor result. Require the saved migration marker. Exclude removals. Use pair, compare and auto_review with the same session, pair_id, draft_id, comparison_sha256, approved, editor_verified, recovery and all checks passed. The trusted administrator client must verify every width, accessibility, behaviour and destinations. WordPress binds the reported result to the current saved pair and cannot inspect local captures. Include automatic_pair equal to pair_id in migration_review on the exact transfer. Apply once and check the recovery revision, retained draft and fresh and cached public views. Stop for differences or unresolved checks. Manual reviews and risk exceptions retain their separate approvals.
+
 From 2.7.0, church-connector/get-details-blocks groups legacy GenerateBlocks under legacy.sections. Use the bound site_url, kind, id and root block number with church-connector/get-legacy-block-migration. Inspect the exact source, dependencies, possible CSS selectors and blockers. Check shared styles and external uses independently. Unknown or unsupported blocks need manual review.
 
 Keep a recovery copy and a rendered baseline. From 2.8.0, open a separate saved draft with full markup permissions under the same account as MCP. Resolve locks, autosaves and unsaved changes first. In the editor open ChurchWeb, choose the assessed root and select Prepare block migration. Inspect the source, dependencies, steps and proposed markup. Nothing is saved to the draft. Within 15 minutes use church-connector/get-legacy-block-migration-result with site_url, kind, id, state_hash, block and section_id. Only the latest preparation is retained per user on this site. Send all edit fields including editor_receipt with the same draft target and state_hash to church-connector/preview-legacy-block-migration. If the result expires or anything changes, reopen and prepare again. Each section is limited to 64 KiB. Review the complete before and after, then use church-connector/apply-post-edit once with explicit approval. Reopen the saved draft in the editor.
 
-Compare responsive page and section screenshots, computed styles, dynamic content, keyboard behaviour and accessible names in equivalent page contexts. Stop the comparison on missing evidence or unexplained differences. For a standard transfer removing legacy instances, preview-page-body-transfer requires migration_review with comparison_sha256 (the evidence file digest) and true values for appearance, behaviour, accessibility and recovery. These are reviewer confirmations. The server cannot perform a visual review. Obtain separate publication approval, retain the recovery revision and check fresh and cached signed-out output.
+Compare responsive page and section screenshots, computed styles, dynamic content, keyboard behaviour and accessible names in equivalent page contexts. Stop the comparison on missing evidence or unexplained differences. For a manual transfer removing legacy instances, preview-page-body-transfer requires migration_review with comparison_sha256 (the evidence file digest) and true values for appearance, behaviour, accessibility and recovery. These are reviewer confirmations. The server cannot perform a visual review. Obtain separate publication approval, retain the recovery revision and check fresh and cached signed-out output.
 
 From 2.10.2, status reports only the requested page. Resolve differences for the saved pair with a full matching comparison. Retrying or letting the session expire cannot clear a known difference. Resume and reassess if a decision no longer has a matching recent activity record.
 
@@ -770,6 +772,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.15.0 =
+
+* Automatically review matching authorised migrations of sections and card grids before transfer. Preserve manual and exception safeguards.
 
 = 2.14.2 =
 

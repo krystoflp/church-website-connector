@@ -52,6 +52,9 @@ function plan( array $state, array $input ): array|\WP_Error {
 	$page      = $state['post'];
 	$draft     = $plan['source_page'];
 	$migration = LegacyBlocks\needs_review( $page->post_content, $draft->post_content ) || get_post_meta( $draft->ID, '_churchweb_card_review', true );
+	if ( ! $migration && isset( $input['migration_review']['automatic_pair'] ) ) {
+		return RestTools\error( 'migration_pair', 'Automatic transfer requires a current migration.', 409 );
+	}
 	if ( array_key_exists( 'migration_exception', $input ) ) {
 		if ( ! $migration || array_key_exists( 'migration_review', $input ) || ! RestTools\valid_digest( $input['migration_exception'] ) ) {
 			return RestTools\error( 'migration_route', 'Choose one migration review route for this transfer.', 409 );
@@ -65,8 +68,9 @@ function plan( array $state, array $input ): array|\WP_Error {
 	} elseif ( $migration ) {
 		$checks = $input['migration_review'] ?? null;
 		if ( ! is_array( $checks ) || ! is_string( $checks['comparison_sha256'] ?? null )
-			|| ! CardMigration\reviewed( $page, $draft, $checks['comparison_sha256'] )
-			|| ! preg_match( '/\A[a-f0-9]{64}\z/', $checks['comparison_sha256'] ) || 5 !== count( $checks )
+			|| ( isset( $checks['automatic_pair'] ) && ! RestTools\valid_digest( $checks['automatic_pair'] ) )
+			|| ! CardMigration\reviewed( $page, $draft, $checks['comparison_sha256'], $checks['automatic_pair'] ?? '' )
+			|| ! preg_match( '/\A[a-f0-9]{64}\z/', $checks['comparison_sha256'] ) || ( isset( $checks['automatic_pair'] ) ? 6 : 5 ) !== count( $checks )
 			|| true !== ( $checks['appearance'] ?? null ) || true !== ( $checks['behaviour'] ?? null )
 			|| true !== ( $checks['accessibility'] ?? null ) || true !== ( $checks['recovery'] ?? null ) ) {
 			return RestTools\error( 'migration_review', 'Removing legacy GenerateBlocks requires the evidence digest and a completed visual, functional, accessibility and recovery review.', 409 );
