@@ -36,9 +36,30 @@ function supported( mixed $version ): bool {
 	return stable( $version ) && version_compare( $version, MINIMUM, '>=' );
 }
 
-/** Never propagate a third-party message or package URL to the client. */
-function failure(): \WP_Error {
-	return new \WP_Error( 'church_rocket_update_failed', __( 'WP Rocket update could not be verified. Check the active version, licence and current offer before retrying.', 'church-website-connector' ), array( 'status' => 409 ) );
+/**
+ * Never propagate third-party messages or package URLs.
+ *
+ * @param string $reason Internal offer check identifier.
+ */
+function failure( string $reason = '' ): \WP_Error {
+	$message = __( 'WP Rocket update could not be verified.', 'church-website-connector' );
+	$detail  = match ( $reason ) {
+		'local'     => __( 'Active plugin or file version mismatch.', 'church-website-connector' ),
+		'updater'   => __( 'Updater unavailable.', 'church-website-connector' ),
+		'transport' => __( 'Vendor request failed.', 'church-website-connector' ),
+		'http'      => __( 'Vendor returned a non-200 response.', 'church-website-connector' ),
+		'response'  => __( 'Malformed vendor response.', 'church-website-connector' ),
+		'plugin'    => __( 'Offer identifies another plugin.', 'church-website-connector' ),
+		'version'   => __( 'Invalid or ineligible version.', 'church-website-connector' ),
+		'empty'     => __( 'No download package supplied.', 'church-website-connector' ),
+		'url'       => __( 'Package URL rejected.', 'church-website-connector' ),
+		'exception' => __( 'Unexpected updater exception.', 'church-website-connector' ),
+		default     => '',
+	};
+	if ( '' !== $detail ) {
+		$message .= ' [rocket:' . $reason . '] ' . $detail;
+	}
+	return new \WP_Error( 'church_rocket_update_failed', $message, array( 'status' => 409 ) );
 }
 
 /** Read the loaded version even when the optional plugin is absent. */
@@ -52,23 +73,41 @@ function offer(): object {
 	$path = WP_PLUGIN_DIR . '/' . PLUGIN;
 	if ( ! defined( 'WP_ROCKET_VERSION' ) || ! supported( WP_ROCKET_VERSION )
 		|| ! is_plugin_active( PLUGIN ) || ! is_readable( $path ) || WP_ROCKET_VERSION !== get_plugin_data( $path, false, false )['Version'] ) {
-		return failure();
+		return failure( 'local' );
 	}
 	try {
 		$container = apply_filters( 'rocket_container', null );
 		$service   = is_object( $container ) && is_callable( array( $container, 'get' ) ) ? $container->get( 'plugin_updater_subscriber' ) : null;
 		if ( ! is_object( $service ) || ! is_callable( array( $service, 'get_latest_version_data' ) ) ) {
-			return failure();
+			return failure( 'updater' );
 		}
 		$data = $service->get_latest_version_data();
-		if ( ! is_object( $data ) || PLUGIN !== ( $data->plugin ?? null ) || ! stable( $data->new_version ?? null )
-			|| ! stable( $data->stable_version ?? null ) || version_compare( $data->new_version, $data->stable_version, '>' )
-			|| ! is_string( $data->package ?? null ) || ! preg_match( '~^https://(?:api\.|download\.|downloads\.)?wp-rocket\.me/[a-zA-Z0-9_./%-]+\.zip$~D', $data->package ) ) {
-			return failure();
+		if ( is_wp_error( $data ) ) {
+			$error = $data->get_error_data();
+			if ( is_array( $error ) && isset( $error['error_code'] ) ) {
+				return failure( 'transport' );
+			}
+			return failure( is_array( $error ) && isset( $error['http_code'] ) ? 'http' : 'response' );
+		}
+		if ( ! is_object( $data ) || ! isset( $data->plugin ) ) {
+			return failure( 'response' );
+		}
+		if ( PLUGIN !== $data->plugin ) {
+			return failure( 'plugin' );
+		}
+		if ( ! stable( $data->new_version ?? null ) || ! stable( $data->stable_version ?? null )
+			|| version_compare( $data->new_version, $data->stable_version, '>' ) ) {
+			return failure( 'version' );
+		}
+		if ( '' === ( $data->package ?? '' ) ) {
+			return failure( 'empty' );
+		}
+		if ( ! is_string( $data->package ?? null ) || ! preg_match( '~^https://(?:api\.|download\.|downloads\.)?wp-rocket\.me/[a-zA-Z0-9_./%-]+\.zip$~D', $data->package ) ) {
+			return failure( 'url' );
 		}
 		return $data;
 	} catch ( \Throwable ) {
-		return failure();
+		return failure( 'exception' );
 	}
 }
 
@@ -281,7 +320,10 @@ function install( array $input ): array|\WP_Error {
 	}
 	try {
 		$data = offer();
-		if ( is_wp_error( $data ) || $version !== $data->new_version || version_compare( $version, active_version(), '<' ) ) {
+		if ( is_wp_error( $data ) ) {
+			return $data;
+		}
+		if ( $version !== $data->new_version || version_compare( $version, active_version(), '<' ) ) {
 			return failure();
 		}
 		$status = 'current';
