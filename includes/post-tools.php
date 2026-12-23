@@ -575,7 +575,11 @@ function prepare_review( string $operation, array $state, array $parameters, ?ar
 		return $saved;
 	}
 	$message = 'Preview only. Review the exact change with the user before applying. A new preview replaces your previous post or metadata preview.';
-	if ( 'replace_page_body' === $operation ) {
+	if ( 'migrate_legacy_blocks' === $operation && isset( $parameters['editor_receipt'] ) ) {
+		$message = 'Review the exact independent draft preview. Apply once within explicit migration authority. Verify the draft and unchanged original.';
+	} elseif ( isset( $plan['review']['change']['migration_review']['automatic_pair'] ) ) {
+		$message = 'Automatic match. Check the destination, draft and complete live replacement against the migration instruction. Apply once within authority and verify recovery and public output.';
+	} elseif ( 'replace_page_body' === $operation ) {
 		$message .= ' Applying this preview replaces the complete live page body. Show the destination URL, source draft and body changes before asking for approval.';
 		if ( isset( $plan['exception_id'] ) ) {
 			$message .= ' Visual comparison unavailable. Show the accepted risks again. Obtain separate explicit publication approval and verify the recovery revision and public result.';
@@ -1037,7 +1041,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 		}
 		if ( isset( $plan['source_page'] ) && ( get_current_user_id() !== $actor || true !== permission() || Connector\current_identity() !== $plan['site_identity']
 			|| ! current_user_can( 'edit_post', $id ) || ! current_user_can( 'edit_post', $plan['source_page']->ID ) || ! PageBody\can_publish()
-			|| ( isset( $plan['review']['change']['migration_review'] ) && ! Connector\CardMigration\reviewed( $post, $plan['source_page'], $plan['review']['change']['migration_review']['comparison_sha256'] ) )
+			|| ( isset( $plan['review']['change']['migration_review'] ) && ! Connector\CardMigration\reviewed( $post, $plan['source_page'], $plan['review']['change']['migration_review']['comparison_sha256'], $plan['review']['change']['migration_review']['automatic_pair'] ?? '' ) )
 			|| ! PageBody\revision_matches( $plan['recovery_revision_id'], $post ) ) ) {
 			$conflict = true;
 			$blocked  = true;
