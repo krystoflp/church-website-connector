@@ -159,7 +159,7 @@ function register(): void {
 
 	$rocket                                    = $args;
 	$rocket['label']                           = __( 'Check WP Rocket version', 'church-website-connector' );
-	$rocket['description']                     = __( 'Read the active WP Rocket version and licensed stable offer on this bound website without installing anything.', 'church-website-connector' );
+	$rocket['description']                     = __( 'Check the active WP Rocket version and licensed offer on this bound website. Verify ambiguous versions against the public WP Rocket plugin changelog without installing anything.', 'church-website-connector' );
 	$rocket['execute_callback']                = Connector\RocketUpdates\check( ... );
 	$rocket['meta']['annotations']['readonly'] = true;
 	wp_register_ability( 'church-connector/check-rocket-update', $rocket );
