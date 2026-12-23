@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.12.0
+Stable tag: 2.13.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,25 @@ On a bound website, open ChurchWeb → Settings → Server Resources and OPcache
 Each UTC sample separates server (Linux host-visible RAM and swap), opcache (potentially shared instance) and request (current PHP allocation and peak). Each contains metrics, state, health, unavailable field names and warnings keyed by code. Null means unavailable, including ratios without a denominator. A limit of -1 is unlimited. Memory fields ending in _bytes use bytes. Configured OPcache memory and strings use MiB. OPcache times are Unix seconds, with zero for no recorded restart.
 
 Capacity warnings start at 85%, critical at 95%. A full cache or pending/active restart is critical. Hit rate below 90% after 1,000 lookups warrants review. Check actual key capacity separately from max_accelerated_files. Compare counter changes only on the same instance with unchanged start and restart history. These samples cannot attribute activity to a particular page.
+
+== Original workbooks and replacement downloads in 2.13.0 ==
+
+Use church-connector/upload-xlsx for approved original macro-free XLSX files
+up to 10 MiB. Validation needs PHP XML, zlib and the data stream wrapper
+with allow_url_fopen. Check public_verified before linking the returned attachment.
+Use church-connector/preview-media-replacement and apply-post-edit for one
+same-type File block. Review the new public links before separately retiring
+the previous attachment with replacement_id and replacement_sha256.
+
+== Customer-requested media removal in 2.13.0 ==
+
+With REST-backed tools enabled, administrators with deletion permission can use
+church-connector/preview-media-removal for one attachment, the bound site URL
+and an opaque request reference. Review all files and possible references,
+including outside sources. Resolve blockers and obtain separate approval for
+permanent deletion before using church-connector/apply-media-removal within
+15 minutes. No replacement is required. No automatic undo or cache purge.
+Check every original and derivative URL signed out after local removal.
 
 == GenerateBlocks section review in 2.12.0 ==
 
@@ -747,6 +766,11 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.13.0 =
+
+* Upload and verify Excel workbooks and replace individual File block downloads.
+* Preview and separately confirm permanent customer-requested removal of individual media files without a replacement.
 
 = 2.12.0 =
 

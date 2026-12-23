@@ -2,7 +2,7 @@
 
 A reusable WordPress plugin for GeneratePress AI and WP Rocket connections,
 website configuration including Imagify PDF protection, protected Used CSS operations,
-PDF uploads, page/post/media metadata and optional
+PDF and XLSX uploads, page/post/media metadata and optional
 Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets and WS Form Pro tools through MCP and authenticated REST.
 
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
@@ -65,6 +65,19 @@ On a bound single site with the GeneratePress bridge, administrators can call `c
 Use `church-connector/manage-search-index` with the exact `site_url` and `action` to preview one batch. Choose `counts`, `missing`, `selected` with up to ten integer `ids`, `initial`, `rebuild` or `resume`. Initial and rebuild clear the index. Searches can be incomplete until the final batch. Avoid concurrent indexing from other tools. Review the site, scope and interruption warning before authorising changes.
 
 Repeat the same inputs with the returned `preview`, `expires` and `confirm: true` within ten minutes. Check `batch_verified`, progress and a fresh health read. Preview each further batch separately. Use `resume` for a full build in progress. Stop and inspect on errors or lack of progress. Never replay an uncertain write. The Connector does not schedule background indexing or edit search settings.
+
+## Media workflows in 2.13.0
+
+Upload an approved macro-free Excel workbook up to 10 MiB and compare the
+original SHA-256 with the stored file and signed-out download. Workbook
+validation requires PHP XML, zlib, the data stream wrapper and `allow_url_fopen`.
+
+Preview one same-type File block replacement and approve the edit separately.
+Both attachments remain available until retirement is approved. For a customer
+withdrawal without a replacement, review the attachment, its files and any
+references before separately approving permanent deletion. Check every former
+URL signed out. Cached copies may still be accessible after deletion.
+See the [plugin guide](readme.txt) for permissions and verification steps.
 
 ## GenerateBlocks section review in 2.12.0
 
@@ -171,11 +184,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Version 2.12.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
+Version 2.13.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
-Upgrade PHP before installing 2.12.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
+Upgrade PHP before installing 2.13.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with

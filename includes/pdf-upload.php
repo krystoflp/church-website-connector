@@ -19,6 +19,16 @@ function permission( $input = null ) {
 	return true;
 }
 
+/**
+ * Accept only canonical base64 for PDF and workbook uploads.
+ *
+ * @param string $encoded Size-checked upload payload.
+ */
+function decode_upload( string $encoded ): string|false {
+	$bytes = base64_decode( $encoded, true );
+	return false !== $bytes && base64_encode( $bytes ) === $encoded ? $bytes : false;
+}
+
 /** One fixed core REST upload route; no remote download, arbitrary meta or grants. */
 function upload( $input ) {
 	$allowed = permission();
@@ -46,8 +56,8 @@ function upload( $input ) {
 	if ( ! is_string( $encoded ) || '' === $encoded || strlen( $encoded ) > MAX_BASE64 ) {
 		return error( 'size', 'Supply canonical base64 from the actual PDF file, up to 10 MiB decoded.' );
 	}
-	$bytes = base64_decode( $encoded, true );
-	if ( false === $bytes || base64_encode( $bytes ) !== $encoded ) {
+	$bytes = decode_upload( $encoded );
+	if ( false === $bytes ) {
 		return error( 'encoding', 'The PDF data must be canonical base64, without a data URL or whitespace.' );
 	}
 	$size = strlen( $bytes );
