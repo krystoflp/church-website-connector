@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.14.0
+Stable tag: 2.14.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -770,6 +770,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.14.1 =
+
+* Report why a fresh WP Rocket offer failed verification without exposing vendor data. Cached versions never authorise a download.
 
 = 2.14.0 =
 * Check WP Rocket capabilities on stable versions from 3.24 onwards without an upper version limit. New series still require approval to install.

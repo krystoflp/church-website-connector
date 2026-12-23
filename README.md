@@ -66,7 +66,9 @@ Use `church-connector/manage-search-index` with the exact `site_url` and `action
 
 Repeat the same inputs with the returned `preview`, `expires` and `confirm: true` within ten minutes. Check `batch_verified`, progress and a fresh health read. Preview each further batch separately. Use `resume` for a full build in progress. Stop and inspect on errors or lack of progress. Never replay an uncertain write. The Connector does not schedule background indexing or edit search settings.
 
-## WP Rocket updates in 2.14.0
+## WP Rocket updates in 2.14.1
+
+Administrator offer errors now identify the failed check with a fixed reason. A cached version alone cannot verify package availability.
 
 Administrators can use church-connector/check-rocket-update with site_url to read the active WP Rocket version and the stable offer available to that site. On explicit instruction use church-connector/install-rocket-update with site_url and the exact offered version. Requires active WP Rocket 3.24 or later with the compatible updater service, a licensed package and direct filesystem access. Verify the active version with connection-status in a fresh request. On bound sites, ChurchWeb enables WordPress background updates for stable WP Rocket patches by default. This overrides WP Rocket’s blanket block for same-series patches only. Disable the option in ChurchWeb settings to opt out. Both of the first two version numbers must match. A change to either needs explicit approval of the exact target. Check rocket_updates in connection-status for cached offers requiring approval. Cache tools have separate compatibility checks.
 
@@ -188,11 +190,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Version 2.14.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
+Version 2.14.1 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
-Upgrade PHP before installing 2.14.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
+Upgrade PHP before installing 2.14.1. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with
