@@ -43,7 +43,7 @@ namespace {
 	}
 	$off = array( 'revision_retention' => false, 'revision_days' => 21, 'revision_minimum' => 25 ) + $original;
 	$on = array( 'revision_retention' => true ) + $off;
-	retention_check( true === C\configure( $off ) && ! R\active(), 'Default disabled' );
+	retention_check( true === C\configure( $off ) && ! R\active(), 'Explicit opt-out' );
 	foreach ( array( 'revision_days' => 3651, 'revision_minimum' => 1001 ) as $key => $maximum ) {
 		foreach ( array( null, false, 0, -1, 1.5, '4x', array(), $maximum ) as $bad ) {
 			$before = C\settings();

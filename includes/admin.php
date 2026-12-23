@@ -230,6 +230,7 @@ function connection_status( $input = array() ): array|\WP_Error {
 	$adapter = AdapterSetup\status();
 	return array(
 		'plugin_version'                  => VERSION,
+		'revision_cleanup'                => RevisionRetention\report(),
 		'feature_errors'                  => FeatureErrors\collect(),
 		'current_site_url'                => current_identity()['home'],
 		'bound_site_url'                  => bound_site(),

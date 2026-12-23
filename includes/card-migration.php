@@ -58,7 +58,7 @@ function status(): array {
 			$job['message'] = 'Unresolved differences. Repeat the full comparison before transfer. ' . ( 'blocked' === $job['status'] ? '' : $job['message'] );
 		}
 	}
-	return array_intersect_key( $job, array_flip( array( 'status', 'message', 'page', 'draft', 'section', 'expires', 'comparison', 'code', 'diagnostics', 'checks' ) ) );
+	return array_intersect_key( $job, array_flip( array( 'status', 'message', 'page', 'draft', 'section', 'sections', 'context_ids', 'expires', 'comparison', 'code', 'diagnostics', 'checks' ) ) );
 }
 
 /** Display plain text only on the ChurchWeb settings page. */
@@ -174,8 +174,8 @@ function convert( array $map, array $styles ): string {
 function original( int $id ): array|\WP_Error {
 	$page = get_post( $id );
 	if ( ! $page || 'page' !== $page->post_type || 'publish' !== $page->post_status || $page->post_password
-		|| ! current_user_can( 'edit_post', $id ) || ! wp_revisions_enabled( $page ) || strlen( $page->post_content ) > 65536 ) {
-		return RestTools\error( 'migration_original', 'Check page permissions, revisions, protection and size.' );
+		|| ! MigrationEditor\idle( $page ) || ! current_user_can( 'edit_post', $id ) || ! wp_revisions_enabled( $page ) || strlen( $page->post_content ) > 65536 ) {
+		return RestTools\error( 'migration_original', 'Check page permissions, locks, autosaves, revisions, protection and size.' );
 	}
 	$read = LegacyBlocks\inspect(
 		array(
@@ -336,8 +336,17 @@ function stage( array $input, array &$job, array $origin ): array|\WP_Error {
  * @param array $job Review context.
  */
 function current( array $job ): bool {
-	$origin = original( $job['page'] );
-	$draft  = get_post( $job['draft'] );
+	if ( isset( $job['sections'] ) ) {
+		$marker = get_post_meta( $job['draft'], '_churchweb_card_review', true );
+		if ( ( $marker['receipt'] ?? null ) !== $job['receipt'] || get_current_user_id() !== $job['actor'] ) {
+			return false;
+		}
+	}
+	$origin = isset( $job['sections'] ) ? Connector\SectionMigration\original( $job ) : original( $job['page'] );
+	if ( isset( $job['sections'] ) && ( is_wp_error( $origin ) || ( $job['results'] ?? null ) !== $origin['results'] ) ) {
+		return false;
+	}
+	$draft = get_post( $job['draft'] );
 	if ( isset( $job['saved_hash'] ) ) {
 		$state = PostTools\snapshot( $job['draft'], 'page', true );
 		if ( is_wp_error( $state ) || $job['saved_hash'] !== $state['review']['state_hash'] ) {
@@ -357,6 +366,9 @@ function current( array $job ): bool {
  * @param string   $digest Compared evidence.
  */
 function reviewed( \WP_Post $page, \WP_Post $draft, string $digest ): bool {
+	if ( ! MigrationEditor\idle( $page ) || ! MigrationEditor\idle( $draft ) ) {
+		return false;
+	}
 	$link = relationship( $page->ID, $draft->ID );
 	if ( is_wp_error( $link ) ) {
 		return false;
@@ -478,16 +490,41 @@ function render(): void {
  *
  * @param int   $id Draft ID.
  * @param array $changes Approved preview.
+ * @param array $created Exact new marker, if any.
  */
-function mark( int $id, array $changes ): bool {
+function mark( int $id, array $changes, array &$created ): bool {
 	$job = get_transient( key_name() );
 	if ( ! isset( $job['receipt'] ) || ! hash_equals( $job['receipt'], $changes['editor_receipt'] ?? '' ) ) {
 		return ! get_post_meta( $id, '_churchweb_card_review', true );
 	}
-	$marker          = array_intersect_key( $job, array_flip( array( 'body', 'original', 'receipt', 'page', 'draft', 'section', 'site' ) ) );
+	$marker          = array_intersect_key( $job, array_flip( array( 'body', 'original', 'receipt', 'page', 'draft', 'section', 'site', 'sections', 'remove', 'link', 'context_ids' ) ) );
 	$marker['actor'] = get_current_user_id();
-	update_post_meta( $id, '_churchweb_card_review', $marker );
-	return get_post_meta( $id, '_churchweb_card_review', true ) === $marker;
+	if ( ! add_post_meta( $id, '_churchweb_card_review', $marker, true ) || get_post_meta( $id, '_churchweb_card_review', false ) !== array( $marker ) ) {
+		return false;
+	}
+	$created = $marker;
+	return true;
+}
+
+/**
+ * Recover only a verified no-write under the existing draft and review locks.
+ *
+ * @param \WP_Post $before Approved untouched draft.
+ * @param array    $marker Marker created by this attempt.
+ */
+function refused( \WP_Post $before, array $marker ): void {
+	$id     = $before->ID;
+	$stored = RestTools\stored_post( $id );
+	$job    = get_transient( key_name() );
+	if ( ! $stored || get_object_vars( $before ) !== get_object_vars( $stored ) || 'draft' !== $stored->post_status
+		|| $id !== $marker['draft'] || get_current_user_id() !== $marker['actor'] || Connector\current_identity() !== $marker['site']
+		|| ( $job['receipt'] ?? null ) !== $marker['receipt'] || hash( 'sha256', $stored->post_content ) === $marker['body']
+		|| get_post_meta( $id, '_churchweb_card_review', false ) !== array( $marker ) ) {
+		return;
+	}
+	if ( delete_post_meta( $id, '_churchweb_card_review', $marker ) ) {
+		delete_transient( key_name() );
+	}
 }
 
 /**
@@ -576,9 +613,26 @@ function resume( array $input ): array|\WP_Error {
 			return $job;
 		}
 	}
+	// Refresh only the query baseline on explicit resume. Never carry forward approval.
+	if ( isset( $job['sections'] ) && ! empty( $input['approved'] ) && $id === $job['draft'] && Connector\current_identity() === $job['site'] ) {
+		$origin = Connector\SectionMigration\original( $job );
+		if ( is_wp_error( $origin ) ) {
+			return $origin;
+		}
+		$job['results'] = $origin['results'];
+	}
 	if ( empty( $input['approved'] ) || ! is_array( $job ) || get_current_user_id() !== $job['actor'] || Connector\current_identity() !== $job['site']
 		|| $job['draft'] !== $id || $job['page'] !== $input['id'] || ! current( $job ) ) {
 		return RestTools\error( 'migration_saved_state', 'Confirm approval and recheck the saved draft, original and dependencies before resuming.', 409 );
+	}
+	if ( isset( $job['sections'] ) ) {
+		$page  = PostTools\snapshot( $job['page'], 'page', true );
+		$draft = PostTools\snapshot( $id, 'page', true );
+		if ( is_wp_error( $page ) || is_wp_error( $draft ) || ( $input['state_hash'] ?? null ) !== $page['review']['state_hash']
+			|| ( $input['draft_hash'] ?? null ) !== $draft['review']['state_hash'] ) {
+			return MigrationEditor\stale();
+		}
+		$job['saved_hash'] = $input['draft_hash'];
 	}
 	// A separate client can reopen an unchanged incomplete run to review the risks.
 	$prior = get_transient( key_name() );
@@ -641,6 +695,9 @@ function operation( array $input ): array|\WP_Error {
 		return isset( $row['page'] ) && $row['page'] !== $input['id'] ? MigrationEditor\stale() : $row;
 	}
 	$job = get_transient( key_name() );
+	if ( 'sections' === $op ) {
+		return Connector\SectionMigration\begin( $input );
+	}
 	if ( 'resume' === $op ) {
 		$result = resume( $input );
 		if ( is_wp_error( $result ) ) {
@@ -672,6 +729,10 @@ function operation( array $input ): array|\WP_Error {
 			report_failure( $error, $input );
 		}
 		return $error;
+	} elseif ( 'stage_sections' === $op && isset( $job['sections'] ) && 'validating' === $job['status'] ) {
+		return Connector\SectionMigration\stage( $job, $input );
+	} elseif ( isset( $job['sections'] ) && in_array( $op, array( 'stage', 'render', 'repair', 'evidence' ), true ) ) {
+		return MigrationEditor\stale();
 	} elseif ( 'incomplete' === $op ) {
 		return incomplete( $job, $input );
 	} elseif ( 'assess_exception' === $op || 'accept_exception' === $op ) {
@@ -679,7 +740,7 @@ function operation( array $input ): array|\WP_Error {
 	} elseif ( in_array( $job['status'], array( 'incomplete', 'exception proposed', 'exception accepted' ), true ) && 'validate' !== $op ) {
 		return RestTools\error( 'migration_restart', 'Use a fresh resume to restart the comparison. No evidence was accepted.', 409 );
 	} elseif ( 'pair' === $op && in_array( $job['status'], array( 'draft approval', 'comparing', 'review required' ), true ) ) {
-		$origin = original( $job['page'] );
+		$origin = isset( $job['sections'] ) ? Connector\SectionMigration\original( $job ) : original( $job['page'] );
 		if ( is_wp_error( $origin ) || ! current( $job ) || $origin['stamp'] !== $job['original'] ) {
 			return RestTools\error( 'migration_pair_changed', 'Read both pages and dependencies before comparing.', 409 );
 		}
@@ -692,8 +753,8 @@ function operation( array $input ): array|\WP_Error {
 			'original'              => $job['original'],
 			'draft'                 => $job['draft'],
 			'page'                  => $job['page'],
-			'source_gap'            => parse_blocks( $origin['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null,
-			'destinations'          => array_map( static fn( $card ) => get_permalink( $card[2] ), $origin['map']['cards'] ),
+			'source_gap'            => isset( $job['sections'] ) ? null : parse_blocks( $origin['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null,
+			'destinations'          => array_map( static fn( $card ) => get_permalink( $card[2] ), $origin['map']['cards'] ?? array() ),
 		);
 	} elseif ( 'validate' === $op ) {
 		if ( ! isset( $job['body'] ) || ! current( $job ) ) {

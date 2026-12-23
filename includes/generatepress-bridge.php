@@ -67,6 +67,11 @@ const ABILITIES = array(
 	'church-connector/discard-footer-copyright-update',
 	'church-connector/list-element-display-rules',
 	'church-connector/get-hook-source',
+	'church-connector/preview-site-action',
+	'church-connector/apply-site-action',
+	'church-connector/get-post-expiry',
+	'church-connector/inspect-hook-tracking',
+
 	'church-connector/list-design-items',
 	'church-connector/get-design-item',
 	'church-connector/get-element-rule-options',

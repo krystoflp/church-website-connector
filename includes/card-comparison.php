@@ -16,8 +16,8 @@ use Yoast\WP\Duplicate_Post\Permissions_Helper;
 defined( 'ABSPATH' ) || exit;
 
 const SIDES      = array( 'original', 'draft', 'both' );
-const DIRECTIVES = array( 'script-src-elem', 'script-src-attr', 'script-src', 'style-src-elem', 'style-src-attr', 'style-src', 'img-src', 'font-src', 'connect-src', 'frame-src', 'worker-src', 'default-src', 'other', 'none' );
-const REASONS    = array( 'external-origin', 'google-analytics-blocked', 'local-mapping', 'unsupported-local', 'missing-local', 'unavailable-local', 'inline', 'generated', 'restricted', 'script-error', 'page-unavailable', 'runner', 'interaction', 'paused', 'differences', 'state-changed' );
+const DIRECTIVES = array( 'object-src', 'script-src-elem', 'script-src-attr', 'script-src', 'style-src-elem', 'style-src-attr', 'style-src', 'img-src', 'font-src', 'connect-src', 'frame-src', 'worker-src', 'default-src', 'other', 'none' );
+const REASONS    = array( 'external-origin', 'embedded-pdf-blocked', 'google-analytics-blocked', 'local-mapping', 'unsupported-local', 'missing-local', 'unavailable-local', 'inline', 'generated', 'restricted', 'script-error', 'page-unavailable', 'runner', 'interaction', 'paused', 'differences', 'state-changed' );
 
 /**
  * Keep an unresolved difference across administrators and session expiry.
@@ -61,6 +61,7 @@ function incomplete( array $job, array $input ): array|\WP_Error {
 	foreach ( $rows as $row ) {
 		if ( ! is_array( $row ) || 3 !== count( $row ) || ! in_array( $row['side'] ?? null, SIDES, true )
 			|| ! in_array( $row['directive'] ?? null, DIRECTIVES, true ) || ! in_array( $row['category'] ?? null, REASONS, true )
+			|| ( 'embedded-pdf-blocked' === $row['category'] && ( ! isset( $job['sections'] ) || 'object-src' !== $row['directive'] || 'both' === $row['side'] ) )
 			|| ( 'google-analytics-blocked' === $row['category'] && ( 'script-src-elem' !== $row['directive'] || 'both' === $row['side'] ) ) ) {
 			return RestTools\error( 'migration_diagnostic', 'Use the supported comparison categories only.' );
 		}
@@ -149,7 +150,7 @@ function operator_notice(): void {
 		echo '<p role="alert">' . esc_html( sprintf( 'Page %d, draft %d — %s. %s', $error['page'], $error['draft'], $error['code'], $error['message'] ) ) . '</p>';
 	}
 	$job = get_transient( key_name() );
-	if ( ! in_array( status()['status'], array( 'draft approval', 'comparing' ), true ) || ! isset( $job['session'], $job['body'] ) || isset( $job['pair_id'] )
+	if ( ! in_array( status()['status'], array( 'draft approval', 'comparing' ), true ) || ! isset( $job['session'], $job['body'] ) || isset( $job['pair_id'] ) || isset( $job['sections'] )
 		|| ! allowed( array( 'site_url' => Connector\bound_site() ) ) || ! current( $job ) ) {
 		return;
 	}
@@ -216,7 +217,7 @@ function capture(): void {
  */
 function operator_request(): array|\WP_Error {
 	$job = get_transient( key_name() );
-	if ( ! isset( $job['session'] ) || isset( $job['pair_id'] ) || 'inactive' === status()['status']
+	if ( ! isset( $job['session'] ) || isset( $job['pair_id'] ) || isset( $job['sections'] ) || 'inactive' === status()['status']
 		|| ! check_ajax_referer( 'churchweb_compare_' . $job['session'], 'nonce', false ) || ! current( $job ) ) {
 		return RestTools\error( 'migration_capture', 'Review unavailable. Check permissions and resume.', 403 );
 	}

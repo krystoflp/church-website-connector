@@ -161,9 +161,7 @@ function hook_source( $input ): array|\WP_Error {
 		return $refusal;
 	}
 	// Reject suspicious content as a whole, including encoded indicators.
-	$screen  = html_entity_decode( rawurldecode( $source ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-	$markers = '~pass(?:word|wd|phrase)|secret|token|credential|bearer|authorization|private.key|api[\W_]*key|access[\W_]*key|licen[cs]e|cookie|nonce|salt\b|auth[\W_]*key|://[^/\s]+@|base64|[a-z0-9_+/-]{32,}|[\x00-\x08\x0b\x0c\x0e-\x1f]~i';
-	if ( 0 !== preg_match( $markers, $source ) || 0 !== preg_match( $markers, $screen ) ) {
+	if ( ! safe_source( $source ) ) {
 		return $refusal;
 	}
 	return describe( $post ) + array(
@@ -174,4 +172,15 @@ function hook_source( $input ): array|\WP_Error {
 		'source_sha256'      => hash( 'sha256', $source ),
 		'source'             => $source,
 	);
+}
+
+/**
+ * Apply the same disclosure screen to submitted and stored Hook code.
+ *
+ * @param string $source Exact Hook text.
+ */
+function safe_source( string $source ): bool {
+	$screen  = html_entity_decode( rawurldecode( $source ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	$markers = '~pass(?:word|wd|phrase)|secret|token|credential|bearer|authorization|private.key|api[\W_]*key|access[\W_]*key|licen[cs]e|cookie|nonce|salt\b|auth[\W_]*key|://[^/\s]+@|base64|[a-z0-9_+/-]{32,}|[\x00-\x08\x0b\x0c\x0e-\x1f]~i';
+	return strlen( $source ) <= 32768 && ! is_serialized( $source ) && 1 === preg_match( '//u', $source ) && 0 === preg_match( $markers, $source ) && 0 === preg_match( $markers, $screen );
 }

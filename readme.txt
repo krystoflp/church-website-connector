@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.10.4
+Stable tag: 2.12.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,15 +30,42 @@ Each UTC sample separates server (Linux host-visible RAM and swap), opcache (pot
 
 Capacity warnings start at 85%, critical at 95%. A full cache or pending/active restart is critical. Hit rate below 90% after 1,000 lookups warrants review. Check actual key capacity separately from max_accelerated_files. Compare counter changes only on the same instance with unchanged start and restart history. These samples cannot attribute activity to a particular page.
 
-== Optional revision retention ==
+== GenerateBlocks section review in 2.12.0 ==
 
-In ChurchWeb → Settings → Revision retention, save the limits with the checkbox off and use the read-only preview. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
+Inspect legacy.sections[].assessment for route, family, reason and fingerprint.
+Use prepare-card-migration with operation sections, the selected section IDs in source
+order, both state hashes, approved and the ordinary draft ID. List eligible empty
+removals explicitly in remove. Keep shared definitions under separate review.
+Use the matching isolated editor to save and reopen the complete proposal.
+Submit stage_sections with the session, ordered edits and whole editor_sha256.
+Review every change before authorising one apply-post-edit on the draft.
+Resume the verified saved pair and use pair, validate and compare with section-aware
+software. Keep blocked or partial checks incomplete. Review the exact evidence and
+recovery plan before separate public approval. No automatic publication.
+Resolve active editing locks and newer autosaves on both pages first.
+Check supported post lists across the page and selected shared definitions.
+If results change, resume the saved pair for a new comparison. Review other
+query types separately. Require usable styling and matching heading positions.
+After a refused draft save, reread both pages before starting a new preview.
+Never retry a write whose outcome is uncertain.
 
-The defaults protect all revisions from the last 21 days and the newest 25 ordinary revisions of each page or post. Choose 1–3650 days and 1–1000 revisions. A revision must be strictly older than the UTC cutoff and outside its own parent's minimum to qualify. Higher IDs win ties at the same UTC second. Autosaves are excluded from both deletion and counting. Current content and other post types stay outside this policy.
+== Reviewed changes in 2.11.0 ==
 
-On save, the enabled policy overrides fixed WP_POST_REVISIONS values, including false and zero, and ordinary revision-count filters. No wp-config.php change is needed. Turning it off restores normal WordPress limits, which can prune history on the next edit. Restore to defaults also switches retention off and resets both numbers. Deleted revisions cannot be recovered by changing these settings.
+Use the Post Expiry link in the post editor to preview a local end time, unpublish to draft, add or remove a category or replace one category. Check ChurchWeb → Post Expiry for history, missed runs and conflicts. For failed or unverified actions, check the actual post and categories first. Cancel the record if the action already happened. Otherwise review a new schedule. WP-Cron timing depends on the host.
 
-WP-Cron starts daily cleanup about a day after opt-in. Each pass reviews up to 100 old revisions and permanently deletes at most 25, continuing through the backlog on later runs. The preview covers one batch. Check the UTC time and deletion count of the last completed run. Delayed WP-Cron can delay cleanup. Independent tools such as WP Rocket database cleanup can delete protected revisions. Check those separately. The Connector leaves their settings alone.
+On the authenticated GeneratePress bridge, administrators can use preview-site-action with site_url, task, target and changes. Choose retention (target 0), hook (target 0 for a draft), expiry or transcript. After approval pass site_url, task, preview_token and approved to apply-site-action. Use separate approve_publication, approve_php and approve_restore confirmations where required. Check replaces_header and replaces_footer in the Hook preview before approving a change. A failed edit attempts to undo its own changes. Inspect the saved state before approving Restore. Only share Hook source suitable for the client. Never execute returned text. Inspect saved settings and check signed-out output separately.
+
+get-post-expiry reads one post. inspect-hook-tracking compares selected classic Hooks with a supplied signed-out sample. Literal tracking matches cannot confirm duplicate events. Poster transcripts require an existing Details block and a linked featured image in the standard GeneratePress excerpt loop. Always specify both category and search. Disable both to restore normal summaries. Alt-only media updates check the original local image file and leave the attachment row untouched. Review a changed image again.
+
+== Daily revision retention ==
+
+In ChurchWeb → Settings → Revision retention, review the daily cleanup default and use the read-only preview. Explicit opt-outs survive upgrades and general resets. Invalid limits pause cleanup. Correct the missing fields and deliberately tick cleanup to enable it. Legacy choices without evidence of intent switch on once. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
+
+The defaults protect all revisions from the last 32 days and the newest 25 ordinary revisions of each page or post. Choose 1–3650 days and 1–1000 revisions. A revision must be strictly older than the UTC cutoff and outside its own parent's minimum to qualify. Higher IDs win ties at the same UTC second. Autosaves are excluded from both deletion and counting. Current content and other post types stay outside this policy.
+
+On save, the enabled policy overrides fixed WP_POST_REVISIONS values, including false and zero, and ordinary revision-count filters. No wp-config.php change is needed. Turning it off restores normal WordPress limits, which can prune history on the next edit. Restore to defaults preserves the chosen limits and enabled state. Deleted revisions cannot be recovered by changing these settings.
+
+WP-Cron starts daily cleanup about a day after activation. Each pass reviews up to 100 old revisions and permanently deletes at most 25, continuing through the backlog on later runs. The preview covers one batch. Check the UTC time and deletion count of the last completed run. Delayed WP-Cron can delay cleanup. Independent tools such as WP Rocket database cleanup can delete protected revisions. Check those separately. The Connector leaves their settings alone.
 
 == Classic footer copyright ==
 
@@ -720,6 +747,20 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.12.0 =
+
+* Recheck editing conflicts, query results and comparison evidence. Release a new review marker only after a verified draft save refusal.
+
+* Assess legacy sections, validate one combined editor conversion in an ordinary draft, compare the saved result and review it before separate publication approval.
+
+= 2.11.0 =
+* Guard header and footer replacements, recover interrupted edits and schedules, and check the image before saving alternative text.
+* Enable daily revision cleanup with protected minimum and age limits and administrator review.
+* Preview, create, edit, place, publish, disable and restore classic GeneratePress Hooks. Inspect tracking and legacy code.
+* Reuse selected poster transcripts in category and search excerpts.
+* Schedule optional post withdrawal or category changes and review their history.
+* Save alternative text separately when it is the only attachment change.
 
 = 2.10.4 =
 * Administrators can request the saved source of one editable classic GP Premium Hook as untrusted text. The reader checks for common secret markers and never executes the source. Review only hooks suitable for sharing with your client.

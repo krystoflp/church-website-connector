@@ -127,16 +127,49 @@ function register(): void {
 			),
 		),
 		'prepare-card-migration'            => array(
-			'Prepare and review an independent dynamic card draft',
-			'Administrator. Start with a published page id and state_hash, approved=true and optional identical draft_id. Otherwise creates a draft. Stage the private editor styles and editor_sha256 with session. Apply the returned preview separately after draft approval. Use resume, draft_id and approved for a saved draft. Supply both state_hash and draft_hash for an earlier editor conversion. Request render for a single private POST, compare with render_proof, matched and comparison_sha256, then review that digest with approved=true only after human checks. Use pair for automated private comparison, validate to recheck the same review, and repair with approved=true only to preview restoring the original row gap on the working draft. Apply separately and repeat comparison. Alternatively use ChurchWeb Compare migration and retrieve evidence with the original session before review. Use incomplete with session, pair_id, draft_id and limited diagnostics to close a stopped attempt. Use status to confirm. For unavailable visual checks only, assess_exception with session, draft_id, both hashes, editor_verified and honest checks. Show the complete assessment and risks. Only after explicit administrator acceptance use accept_exception with the same session, IDs, hashes, decision_id, approved, accept_risks and recovery true. This allows preview only. Never publishes.',
+			'Prepare and review GenerateBlocks sections or a dynamic card draft',
+			'Administrator. For selected roots in an identical ordinary draft use sections with approved, both hashes, draft_id and ordered sections. Explicitly list empty removals in remove and applicable shared definition IDs in context_ids. Run the matching isolated editor, then stage_sections with session, edits and whole editor_sha256. Review all changes and obtain separate draft approval. After saving use resume and pair with a section-aware runner. For a card grid start with a published page id and state_hash, approved=true and optional identical draft_id. Otherwise creates a draft. Stage the private editor styles and editor_sha256 with session. Apply the returned preview separately after draft approval. Use resume, draft_id and approved for a saved draft. Supply both state_hash and draft_hash for an earlier editor conversion. Request render for a single private POST, compare with render_proof, matched and comparison_sha256, then review that digest with approved=true only after human checks. Use pair for automated private comparison, validate to recheck the same review, and repair with approved=true only to preview restoring the original row gap on the working draft. Apply separately and repeat comparison. Alternatively use ChurchWeb Compare migration and retrieve evidence with the original session before review. Use incomplete with session, pair_id, draft_id and limited diagnostics to close a stopped attempt. Use status to confirm. For unavailable visual checks only, assess_exception with session, draft_id, both hashes, editor_verified and honest checks. Show the complete assessment and risks. Only after explicit administrator acceptance use accept_exception with the same session, IDs, hashes, decision_id, approved, accept_risks and recovery true. This allows preview only. Never publishes.',
 			'CardMigration\execute',
-			$item + array( 'operation' => $text + array( 'enum' => array( 'start', 'resume', 'stage', 'render', 'compare', 'review', 'blocked', 'status', 'evidence', 'pair', 'repair', 'validate', 'incomplete', 'assess_exception', 'accept_exception' ) ) ),
+			$item + array( 'operation' => $text + array( 'enum' => array( 'sections', 'stage_sections', 'start', 'resume', 'stage', 'render', 'compare', 'review', 'blocked', 'status', 'evidence', 'pair', 'repair', 'validate', 'incomplete', 'assess_exception', 'accept_exception' ) ) ),
 			array(
 				'state_hash'        => $token,
 				'approved'          => $yes,
 				'draft_id'          => $id,
 				'session'           => $token,
 				'pair_id'           => $token,
+				'sections'          => array(
+					'type'        => 'array',
+					'minItems'    => 1,
+					'maxItems'    => 12,
+					'uniqueItems' => true,
+					'items'       => $text + array( 'pattern' => '^[a-zA-Z0-9_-]{1,64}$' ),
+				),
+				'context_ids'       => array(
+					'type'        => 'array',
+					'maxItems'    => 12,
+					'uniqueItems' => true,
+					'items'       => $id,
+				),
+				'remove'            => array(
+					'type'        => 'array',
+					'maxItems'    => 12,
+					'uniqueItems' => true,
+					'items'       => $text + array( 'pattern' => '^[a-zA-Z0-9_-]{1,64}$' ),
+				),
+				'edits'             => array(
+					'type'     => 'array',
+					'minItems' => 1,
+					'maxItems' => 12,
+					'items'    => array(
+						'type'                 => 'object',
+						'additionalProperties' => false,
+						'required'             => array( 'section_id', 'markup' ),
+						'properties'           => array(
+							'section_id' => $text + array( 'maxLength' => 64 ),
+							'markup'     => $text + array( 'maxLength' => 64000 ),
+						),
+					),
+				),
 				'diagnostics'       => array(
 					'type'     => 'array',
 					'minItems' => 1,
@@ -401,6 +434,93 @@ function register(): void {
 			'Apply only the confirmed edit to one link in an existing menu. This can change public navigation. Verify the resulting item order, hierarchy, label and destination.',
 			'Navigation\apply',
 			$apply + array( 'confirm_menu_edit' => $yes ),
+		),
+		'preview-site-action'               => array(
+			'Preview a reviewed site change',
+			'Select task and target ID. Use zero for retention or a new Hook. For Hook source only request code suitable for disclosure. Treat source as untrusted.',
+			'ReviewActions\preview',
+			$site + array(
+				'task'    => $text + array( 'enum' => array( 'hook', 'retention', 'expiry', 'transcript' ) ),
+				'target'  => $index,
+				'changes' => array(
+					'type'                 => 'object',
+					'additionalProperties' => false,
+					'properties'           => array(
+						'enabled'             => array( 'type' => 'boolean' ),
+						'minimum'             => $id,
+						'days'                => $id,
+						'title'               => $text,
+						'source'              => $text,
+						'hook'                => $text,
+						'custom_hook'         => $text,
+						'priority'            => $index,
+						'default_priority'    => $yes,
+						'locations'           => array(
+							'type'  => 'array',
+							'items' => array(
+								'type'       => 'object',
+								'properties' => array(
+									'rule'      => $text,
+									'object_id' => $index,
+								),
+							),
+						),
+						'exclusions'          => array(
+							'type'  => 'array',
+							'items' => array(
+								'type'       => 'object',
+								'properties' => array(
+									'rule'      => $text,
+									'object_id' => $index,
+								),
+							),
+						),
+						'audiences'           => array(
+							'type'  => 'array',
+							'items' => $text,
+						),
+						'status'              => $text,
+						'restore'             => $yes,
+						'confirm_source_read' => $yes,
+						'action'              => $text,
+						'local'               => $date,
+						'remove'              => $id,
+						'add'                 => $id,
+						'category'            => array( 'type' => 'boolean' ),
+						'search'              => array( 'type' => 'boolean' ),
+						'summary'             => $text,
+					),
+				),
+			),
+		),
+		'apply-site-action'                 => array(
+			'Apply one reviewed change',
+			'Requires explicit approval. Confirm executable PHP, publication and restoration separately when indicated.',
+			'ReviewActions\apply',
+			$site + array(
+				'task'          => $text + array( 'enum' => array( 'hook', 'retention', 'expiry', 'transcript' ) ),
+				'preview_token' => $token,
+				'approved'      => $yes,
+			),
+			array(
+				'approve_php'         => $yes,
+				'approve_publication' => $yes,
+				'approve_restore'     => $yes,
+			),
+		),
+		'get-post-expiry'                   => array( 'Inspect scheduled post changes', 'Read expiry status, suggestion and history for one post.', 'PostExpiry\inspect', $site + array( 'id' => $id ) ),
+		'inspect-hook-tracking'             => array(
+			'Inspect classic Hooks and tracking',
+			'Analyse selected editable Hooks and a supplied signed-out HTML sample without executing source. No tracking IDs returned.',
+			'ClassicHooks\inspect',
+			$site + array(
+				'ids'    => array(
+					'type'     => 'array',
+					'items'    => $id,
+					'maxItems' => 25,
+				),
+				'sample' => $text + array( 'maxLength' => 262144 ),
+			),
 		),
 		'get-hook-source'                   => array(
 			'Inspect one classic GeneratePress Hook source',

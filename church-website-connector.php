@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 2.10.4
+ * Version: 2.12.0
  * Requires at least: 7.2
  * Requires PHP: 8.5
  * Author: Church Website Toolkit
@@ -17,7 +17,7 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '2.10.4';
+const VERSION  = '2.12.0';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
@@ -322,6 +322,10 @@ function activate( $network_wide = false ): void {
 		|| ! settings_match( $saved, $identity ) || reviewed_identity( $saved ) !== $identity || ! empty( $saved['grant_cleanup_pending'] ) ) ) {
 		return;
 	}
+	if ( null !== $saved ) {
+		RevisionRetention\migrate();
+		$saved = settings();
+	}
 	$flags            = $saved ?? array(
 		'compatibility'          => true,
 		'codex'                  => false,
@@ -368,6 +372,11 @@ if ( isset( $_SERVER['HTTP_X_CHURCHWEB_RENDER'] ) ) {
 require_once __DIR__ . '/includes/configuration.php';
 require_once __DIR__ . '/includes/discussion.php';
 require_once __DIR__ . '/includes/revision-retention.php';
+require_once __DIR__ . '/includes/media-alt.php';
+require_once __DIR__ . '/includes/review-actions.php';
+require_once __DIR__ . '/includes/classic-hooks.php';
+require_once __DIR__ . '/includes/post-expiry.php';
+require_once __DIR__ . '/includes/listing-transcript.php';
 require_once __DIR__ . '/includes/used-css.php';
 require_once __DIR__ . '/includes/page-cache.php';
 require_once __DIR__ . '/includes/compatibility.php';
@@ -380,6 +389,7 @@ function load_editorial_tools(): void {
 	require_once __DIR__ . '/includes/draft-blocks.php';
 	require_once __DIR__ . '/includes/legacy-blocks.php';
 	require_once __DIR__ . '/includes/legacy-migration.php';
+	require_once __DIR__ . '/includes/section-migration.php';
 	require_once __DIR__ . '/includes/migration-editor.php';
 	require_once __DIR__ . '/includes/card-migration.php';
 	require_once __DIR__ . '/includes/card-comparison.php';

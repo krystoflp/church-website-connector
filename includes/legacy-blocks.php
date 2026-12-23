@@ -77,9 +77,11 @@ function identifier( array $block ): string {
 /**
  * Reuse the caller's numbered read. No nested lookups or scans of other posts.
  *
- * @param array $blocks Numbered block locations.
+ * @param array  $blocks Numbered block locations.
+ * @param string $content Optional saved source.
+ * @param string $kind Owner type.
  */
-function analyse( array $blocks ): array {
+function analyse( array $blocks, string $content = '', string $kind = 'page' ): array {
 	$registry = \WP_Block_Type_Registry::get_instance();
 	$ids      = array_count_values( array_map( identifier( ... ), $blocks ) );
 	$sections = array();
@@ -158,6 +160,10 @@ function analyse( array $blocks ): array {
 		foreach ( array( 'replacements', 'dependencies', 'selectors', 'blockers' ) as $key ) {
 			$section[ $key ] = array_values( array_unique( $section[ $key ] ) );
 		}
+		if ( '' !== $content ) {
+			$row                   = $blocks[ $section['block'] ];
+			$section['assessment'] = Connector\SectionMigration\classify( $section, $row, substr( $content, $row['start'], $row['end'] - $row['start'] ), $kind );
+		}
 		$section['path'] = $section['blockers'] ? 'manual_review' : 'check_editor_transform_or_rebuild';
 	}
 	return array(
@@ -214,7 +220,7 @@ function inspect( $input ): array|\WP_Error {
 	if ( is_wp_error( $blocks ) ) {
 		return $blocks;
 	}
-	$section = array_find( analyse( $blocks )['sections'], static fn( $row ) => ( $input['block'] ?? null ) === $row['block'] );
+	$section = array_find( analyse( $blocks, $post->post_content, $post->post_type )['sections'], static fn( $row ) => ( $input['block'] ?? null ) === $row['block'] );
 	if ( ! $section ) {
 		return RestTools\error( 'legacy_selection', 'Choose a complete legacy section from get-details-blocks.' );
 	}
@@ -315,10 +321,11 @@ function inventory( $input ): array|\WP_Error {
 	if ( count( $rows ) > 11 || $wpdb->last_error ) {
 		return RestTools\error( 'inventory_read', 'Could not read the next batch. Keep the previous cursor.', 503 );
 	}
-	$items   = array();
-	$bytes   = 0;
-	$count   = 0;
-	$reasons = array();
+	$references = array();
+	$items      = array();
+	$bytes      = 0;
+	$count      = 0;
+	$reasons    = array();
 	foreach ( array_slice( $rows, 0, 10 ) as $row ) {
 		if ( ! isset( $row->bytes ) || (int) $row->ID <= $after ) {
 			return RestTools\error( 'inventory_order', 'A query filter changed the inventory. Stop and check coverage.', 409 );
@@ -339,7 +346,16 @@ function inventory( $input ): array|\WP_Error {
 				$blocks = PostDetails\locations( $post->post_content );
 				$reason = 'unreadable';
 				if ( ! is_wp_error( $blocks ) ) {
-					$result = analyse( $blocks );
+					$result = analyse( $blocks, $post->post_content, $post->post_type );
+					$refs   = Connector\SectionMigration\references( $blocks );
+					if ( $refs ) {
+						$references[] = array(
+							'id'        => $id,
+							'kind'      => $post->post_type,
+							'uses'      => array_slice( $refs, 0, 100 ),
+							'truncated' => count( $refs ) > 100,
+						);
+					}
 					if ( $result['sections'] || $result['unknown_blocks'] ) {
 						$items[] = array(
 							'id'     => $id,
@@ -362,6 +378,7 @@ function inventory( $input ): array|\WP_Error {
 	return array(
 		'site_url'      => Connector\bound_site(),
 		'post_types'    => $types,
+		'references'    => $references,
 		'items'         => $items,
 		'batch_count'   => $count,
 		'batch_issues'  => $reasons,

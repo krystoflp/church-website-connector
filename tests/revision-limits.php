@@ -18,6 +18,7 @@ function limit_check( $ok, $message ) {
 function count_history( $id ) {
 	return count( wp_get_post_revisions( $id, array( 'check_enabled' => false ) ) );
 }
+limit_check( true === C\configure( array( 'revision_retention' => false ) + $original ), 'Choose off' );
 limit_check( ! R\active() && ! wp_next_scheduled( R\HOOK ), 'Off before opt-in' );
 $ids = array();
 foreach ( array( 'post', 'page' ) as $type ) {
@@ -46,7 +47,7 @@ foreach ( $ids as $type => $id ) {
 	wp_update_post( array( 'ID' => $id, 'post_title' => 'Filtered save' ) );
 	limit_check( count_history( $id ) === $before + 1, "$type survives general and type filters" );
 }
-limit_check( true === C\configure( $original ) && ! wp_next_scheduled( R\HOOK ), 'Opt-out unschedules' );
+limit_check( true === C\configure( array( 'revision_retention' => false ) + $original ) && ! wp_next_scheduled( R\HOOK ), 'Opt-out unschedules' );
 foreach ( $ids as $type => $id ) {
 	$before = count_history( $id );
 	wp_update_post( array( 'ID' => $id, 'post_title' => 'Disabled' ) );
@@ -62,4 +63,5 @@ foreach ( $ids as $type => $id ) {
 	}
 }
 wp_delete_post( $other, true );
+C\configure( $original );
 file_put_contents( '/reports/revision-limit-' . wp_json_encode( WP_POST_REVISIONS ) . '.json', wp_json_encode( $cases ) );

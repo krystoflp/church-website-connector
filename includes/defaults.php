@@ -54,9 +54,7 @@ function flags(): array {
 		'wsform_tools'           => true,
 		'imagify_pdf_protection' => true,
 		'disable_comments'       => true,
-		'revision_retention'     => false,
-		'revision_days'          => 21,
-		'revision_minimum'       => 25,
+
 	);
 }
 
@@ -153,7 +151,7 @@ function render_notice(): void {
 	$labels  = array_values( plugins() );
 	$enabled = array_intersect( $labels, $result['enabled'] );
 	$blocked = array_intersect( $labels, $result['blocked'] );
-	echo '<div class="notice ' . ( $blocked ? 'notice-warning' : 'notice-success' ) . '"><p>' . esc_html__( 'Defaults restored. Revision retention and alternative WP Rocket Codex sign-in are off. Other connector tools are enabled.', 'church-website-connector' ) . '</p>';
+	echo '<div class="notice ' . ( $blocked ? 'notice-warning' : 'notice-success' ) . '"><p>' . esc_html__( 'Defaults restored. Revision choices are unchanged. Alternative WP Rocket Codex sign-in is off. Other connector tools are enabled.', 'church-website-connector' ) . '</p>';
 	if ( $enabled ) {
 		echo '<p>' . esc_html__( 'Automatic updates enabled for: ', 'church-website-connector' ) . esc_html( implode( ', ', $enabled ) ) . '.</p>';
 	}
@@ -165,7 +163,7 @@ function render_notice(): void {
 
 /** Keep the deliberate restore action visible beside the connector summary. */
 function render(): void {
-	echo '<section aria-labelledby="cwc-defaults-title"><h3 id="cwc-defaults-title">' . esc_html__( 'Restore connector defaults', 'church-website-connector' ) . '</h3><p id="cwc-defaults-help">' . esc_html__( 'Reset revision retention to off, 21 days and 25 revisions. Enable other tools for existing authorised GeneratePress connections. Leave “Allow official Codex sign-in through the alternative WP Rocket connection” disabled. Enable automatic updates for ChurchWeb Connector itself and the installed plugins listed below, subject to website policy. This does not install plugins, activate licences or run updates now.', 'church-website-connector' ) . '</p><p>' . esc_html( implode( ', ', plugins() ) ) . '.</p>';
+	echo '<section aria-labelledby="cwc-defaults-title"><h3 id="cwc-defaults-title">' . esc_html__( 'Restore connector defaults', 'church-website-connector' ) . '</h3><p id="cwc-defaults-help">' . esc_html__( 'Keep existing revision retention choices and limits. Enable other tools for existing authorised GeneratePress connections. Leave “Allow official Codex sign-in through the alternative WP Rocket connection” disabled. Enable automatic updates for ChurchWeb Connector itself and the installed plugins listed below, subject to website policy. This does not install plugins, activate licences or run updates now.', 'church-website-connector' ) . '</p><p>' . esc_html( implode( ', ', plugins() ) ) . '.</p>';
 	if ( Connector\is_bound() && current_user_can( 'update_plugins' ) ) {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		wp_nonce_field( ACTION );

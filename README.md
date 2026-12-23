@@ -66,15 +66,36 @@ Use `church-connector/manage-search-index` with the exact `site_url` and `action
 
 Repeat the same inputs with the returned `preview`, `expires` and `confirm: true` within ten minutes. Check `batch_verified`, progress and a fresh health read. Preview each further batch separately. Use `resume` for a full build in progress. Stop and inspect on errors or lack of progress. Never replay an uncertain write. The Connector does not schedule background indexing or edit search settings.
 
-## Optional revision retention
+## GenerateBlocks section review in 2.12.0
 
-In ChurchWeb → Settings → Revision retention, save the limits with the checkbox off and use the read-only preview. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
+Inspect legacy.sections[].assessment for route, family, reason and fingerprint.
+Use prepare-card-migration with operation sections, the selected section IDs in source
+order, both state hashes, approved and the ordinary draft ID. List eligible empty
+removals explicitly in remove. Keep shared definitions under separate review.
+Use the matching isolated editor to save and reopen the complete proposal.
+Submit stage_sections with the session, ordered edits and whole editor_sha256.
+Review every change before authorising one apply-post-edit on the draft.
+Resume the verified saved pair and use pair, validate and compare with section-aware
+software. Keep blocked or partial checks incomplete. Review the exact evidence and
+recovery plan before separate public approval. No automatic publication.
 
-The defaults protect all revisions from the last 21 days and the newest 25 ordinary revisions of each page or post. Choose 1–3650 days and 1–1000 revisions. A revision must be strictly older than the UTC cutoff and outside its own parent's minimum to qualify. Higher IDs win ties at the same UTC second. Autosaves are excluded from both deletion and counting. Current content and other post types stay outside this policy.
+## Reviewed changes in 2.11.0
 
-On save, the enabled policy overrides fixed WP_POST_REVISIONS values, including false and zero, and ordinary revision-count filters. No wp-config.php change is needed. Turning it off restores normal WordPress limits, which can prune history on the next edit. Restore to defaults also switches retention off and resets both numbers. Deleted revisions cannot be recovered by changing these settings.
+Use the Post Expiry link in the post editor to preview a local end time, unpublish to draft, add or remove a category or replace one category. Check ChurchWeb → Post Expiry for history, missed runs and conflicts. For failed or unverified actions, check the actual post and categories first. Cancel the record if the action already happened. Otherwise review a new schedule. WP-Cron timing depends on the host.
 
-WP-Cron starts daily cleanup about a day after opt-in. Each pass reviews up to 100 old revisions and permanently deletes at most 25, continuing through the backlog on later runs. The preview covers one batch. Check the UTC time and deletion count of the last completed run. Delayed WP-Cron can delay cleanup. Independent tools such as WP Rocket database cleanup can delete protected revisions. Check those separately. The Connector leaves their settings alone.
+On the authenticated GeneratePress bridge, administrators can use preview-site-action with site_url, task, target and changes. Choose retention (target 0), hook (target 0 for a draft), expiry or transcript. After approval pass site_url, task, preview_token and approved to apply-site-action. Use separate approve_publication, approve_php and approve_restore confirmations where required. Check replaces_header and replaces_footer in the Hook preview before approving a change. A failed edit attempts to undo its own changes. Inspect the saved state before approving Restore. Only share Hook source suitable for the client. Never execute returned text. Inspect saved settings and check signed-out output separately.
+
+get-post-expiry reads one post. inspect-hook-tracking compares selected classic Hooks with a supplied signed-out sample. Literal tracking matches cannot confirm duplicate events. Poster transcripts require an existing Details block and a linked featured image in the standard GeneratePress excerpt loop. Always specify both category and search. Disable both to restore normal summaries. Alt-only media updates check the original local image file and leave the attachment row untouched. Review a changed image again.
+
+## Daily revision retention
+
+In ChurchWeb → Settings → Revision retention, review the daily cleanup default and use the read-only preview. Explicit opt-outs survive upgrades and general resets. Invalid limits pause cleanup. Correct the missing fields and deliberately tick cleanup to enable it. Legacy choices without evidence of intent switch on once. It shows the next batch for the saved limits, even while cleanup is off. Tick the checkbox and save again to start. Only an administrator can change these settings on a reviewed single site.
+
+The defaults protect all revisions from the last 32 days and the newest 25 ordinary revisions of each page or post. Choose 1–3650 days and 1–1000 revisions. A revision must be strictly older than the UTC cutoff and outside its own parent's minimum to qualify. Higher IDs win ties at the same UTC second. Autosaves are excluded from both deletion and counting. Current content and other post types stay outside this policy.
+
+On save, the enabled policy overrides fixed WP_POST_REVISIONS values, including false and zero, and ordinary revision-count filters. No wp-config.php change is needed. Turning it off restores normal WordPress limits, which can prune history on the next edit. Restore to defaults preserves the chosen limits and enabled state. Deleted revisions cannot be recovered by changing these settings.
+
+WP-Cron starts daily cleanup about a day after activation. Each pass reviews up to 100 old revisions and permanently deletes at most 25, continuing through the backlog on later runs. The preview covers one batch. Check the UTC time and deletion count of the last completed run. Delayed WP-Cron can delay cleanup. Independent tools such as WP Rocket database cleanup can delete protected revisions. Check those separately. The Connector leaves their settings alone.
 
 ## Reviewing an existing Custom HTML block
 
@@ -150,11 +171,11 @@ versions. A missing plugin header value is reported as null.
    on **Plugins → Installed Plugins**, choose **Enable auto-updates** for
    ChurchWeb Connector. WordPress's normal schedule and hosting policy apply.
 
-Version 2.10.4 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
+Version 2.12.0 requires PHP 8.5+, single-site WordPress 7.2+, compatible GeneratePress AI, MCP Adapter 0.7.4+ (or a higher GeneratePress minimum) and
 optional WP Rocket integration. Read [the plugin guide](readme.txt) for compatibility,
 feature permissions, authentication and recovery information.
 
-Upgrade PHP before installing 2.10.4. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
+Upgrade PHP before installing 2.12.0. WordPress enforces the minimum. Only the latest stable PHP 8.5 patch is tested. Later branches are allowed pending separate verification.
 
 The updater reads published stable GitHub releases from this repository. A release
 must include its versioned installation ZIP and matching JSON metadata with
@@ -381,7 +402,7 @@ licence form. GeneratePress AI's own updates use the licence saved on the websit
 
 ## Restore to defaults in 1.9.2
 
-Choose **Restore to defaults** in Settings to enable the connector tools, including Imagify PDF protection and the single GeneratePress connection. From 2.2.0, revision retention resets to off with limits of 21 days and 25 revisions. **Allow official Codex sign-in through the
+Choose **Restore to defaults** in Settings to enable the connector tools, including Imagify PDF protection and the single GeneratePress connection. From 2.11.0 existing revision retention choices are preserved. **Allow official Codex sign-in through the
 alternative WP Rocket connection** is set to disabled. The action enables tools
 for existing authorised GeneratePress clients as described on the settings page.
 
