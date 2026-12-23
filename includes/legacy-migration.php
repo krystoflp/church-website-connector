@@ -358,7 +358,7 @@ function plan( array $state, array $input ): array|\WP_Error {
 	if ( is_wp_error( $blocks ) || is_wp_error( $replacement ) || ! $replacement || 0 !== $replacement[1]['start'] || strlen( $after ) !== $replacement[1]['end'] ) {
 		return RestTools\error( 'migration_structure', 'Supply one complete valid block tree.' );
 	}
-	$section = array_find( analyse( $blocks )['sections'], static fn( $row ) => ( $input['block'] ?? null ) === $row['block'] );
+	$section = array_find( analyse( $blocks, $content, $post->post_type )['sections'], static fn( $row ) => ( $input['block'] ?? null ) === $row['block'] );
 	if ( ! $section || $section['blockers'] || ( $input['section_id'] ?? null ) !== $section['section_id'] ) {
 		return RestTools\error( 'migration_section', 'Read a unique, registered, unlocked legacy root without shared dependencies.', 409 );
 	}

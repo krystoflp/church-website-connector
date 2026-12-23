@@ -147,7 +147,7 @@ function get_blocks( $input ): array|\WP_Error {
 		'site_url' => Connector\bound_site(),
 		'post'     => $state['review'],
 		'blocks'   => $list,
-		'legacy'   => Connector\LegacyBlocks\analyse( $blocks ),
+		'legacy'   => Connector\LegacyBlocks\analyse( $blocks, $content, $state['post']->post_type ),
 	) + ( $sources ? array( 'editor_wordpress' => get_bloginfo( 'version' ) ) : array() );
 }
 
@@ -496,6 +496,10 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 		return Connector\CardMigration\gap_plan( $state, $input );
 	}
 	if ( 'migrate_legacy_blocks' === $operation ) {
+		if ( isset( $input['section_edits'] ) ) {
+			$job = get_transient( Connector\CardMigration\key_name() );
+			return isset( $job['sections'], $job['receipt'] ) && 'draft approval' === $job['status'] ? Connector\SectionMigration\assemble( $state, $input, $job ) : Connector\MigrationEditor\stale();
+		}
 		return Connector\LegacyBlocks\plan( $state, $input );
 	}
 	if ( 'replace_page_body' === $operation ) {

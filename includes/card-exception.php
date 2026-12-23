@@ -51,6 +51,9 @@ function exception_context( array $job, array $review ): array|\WP_Error {
 			$risks[ $name ] = $risk;
 		}
 	}
+	if ( in_array( 'embedded-pdf-blocked', array_column( $job['diagnostics'] ?? array(), 'category' ), true ) ) {
+		$risks['document'] = 'Embedded PDF rendering was unavailable. Verify the document and download separately.';
+	}
 	if ( in_array( 'google-analytics-blocked', array_column( $job['diagnostics'] ?? array(), 'category' ), true ) ) {
 		$risks['analytics'] = 'Google Analytics was blocked. The captures cannot verify its effects or tracking behaviour.';
 	}

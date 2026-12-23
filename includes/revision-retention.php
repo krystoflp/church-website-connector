@@ -1,6 +1,6 @@
 <?php
 /**
- * Opt-in revision retention for ordinary pages and posts.
+ * Daily revision retention for ordinary pages and posts.
  *
  * @package ChurchWebsiteConnector
  */
@@ -27,8 +27,8 @@ const BATCH  = 25;
  */
 function choices( array $flags, array $previous ): array|\WP_Error {
 	$values  = $flags + $previous + array(
-		'revision_retention' => false,
-		'revision_days'      => 21,
+		'revision_retention' => true,
+		'revision_days'      => 32,
 		'revision_minimum'   => 25,
 	);
 	$enabled = $values['revision_retention'];
@@ -38,6 +38,8 @@ function choices( array $flags, array $previous ): array|\WP_Error {
 		return new \WP_Error( 'church_connector_retention', __( 'Enter whole numbers from 1 to 3650 days and 1 to 1000 revisions.', 'church-website-connector' ), array( 'status' => 400 ) );
 	}
 	return array(
+		'revision_migrated'  => true,
+		'revision_source'    => isset( $flags['revision_retention'] ) && ( $previous['revision_retention'] ?? true ) !== $enabled ? 'administrator' : ( $previous['revision_source'] ?? 'default' ),
 		'revision_retention' => $enabled,
 		'revision_days'      => $days,
 		'revision_minimum'   => $minimum,
@@ -79,6 +81,10 @@ function unschedule(): void {
 /** Reconcile on settings writes, activation and administrator visits. */
 function schedule(): void {
 	if ( active() ) {
+		$events = array_filter( _get_cron_array(), static fn( $hooks )=>isset( $hooks[ HOOK ] ) );
+		if ( count( $events ) > 1 || ( $events && 'daily' !== wp_get_schedule( HOOK ) ) ) {
+			unschedule();
+		}
 		if ( ! wp_next_scheduled( HOOK ) ) {
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', HOOK );
 		}
@@ -264,15 +270,28 @@ function cleanup(): void {
 /** Part of the administrator's existing reviewed settings form. */
 function render(): void {
 	global $wpdb;
-	$policy = choices( Connector\settings(), array() );
+	$saved   = Connector\settings();
+	$policy  = choices( $saved, array() );
+	$invalid = is_wp_error( $policy );
 	if ( is_wp_error( $policy ) ) {
-		echo '<p>' . esc_html( $policy->get_error_message() ) . '</p>';
-		$policy = choices( array(), array() );
+		echo '<p>' . esc_html( $policy->get_error_message() ) . ' ' . esc_html__( 'Cleanup is paused. Correct the limits and explicitly select cleanup to enable it.', 'church-website-connector' ) . '</p>';
+		$policy = array(
+			'revision_retention' => false,
+			'revision_days'      => valid_limits( $saved['revision_days'] ?? null, 1 ) ? $saved['revision_days'] : '',
+			'revision_minimum'   => valid_limits( 1, $saved['revision_minimum'] ?? null ) ? $saved['revision_minimum'] : '',
+		);
 	}
 	echo '<fieldset id="cwc-retention"><legend><strong>' . esc_html__( 'Revision retention', 'church-website-connector' ) . '</strong></legend>';
 	echo '<p><label><input type="checkbox" name="revision_retention" value="1"' . checked( $policy['revision_retention'], true, false ) . '> ' . esc_html__( 'Manage page and post revisions and permanently delete eligible history daily', 'church-website-connector' ) . '</label></p>';
 	echo '<p><label>' . esc_html__( 'Days to keep all revisions', 'church-website-connector' ) . ' <input type="number" required min="1" max="3650" name="revision_days" value="' . esc_attr( $policy['revision_days'] ) . '"></label></p>';
 	echo '<p><label>' . esc_html__( 'Minimum ordinary revisions per page or post', 'church-website-connector' ) . ' <input type="number" required min="1" max="1000" name="revision_minimum" value="' . esc_attr( $policy['revision_minimum'] ) . '"></label></p>';
+	if ( $invalid ) {
+		echo '</fieldset>';
+		return;
+	}
+	$count = $policy['revision_minimum'];
+	$days  = $policy['revision_days'];
+	echo '<p>' . esc_html( sprintf( 'For each page or post, cleanup keeps the newest %d %s, however old %s. It also keeps every revision from the last %d %s.', $count, 1 === $count ? 'revision' : 'revisions', 1 === $count ? 'it is' : 'they are', $days, 1 === $days ? 'day' : 'days' ) ) . '</p>';
 	echo '<p>' . esc_html__( 'While enabled, this overrides fixed WordPress revision limits on save. Turning it off restores those limits on the next edit. Only revisions older than the age limit and outside the minimum can be deleted. Autosaves never count and are left alone. Independent cleaners such as WP Rocket can erase protected revisions. Check their settings separately.', 'church-website-connector' ) . '</p>';
 	$last = get_option( RESULT, array() );
 	if ( is_int( $last['now'] ?? null ) && is_int( $last['deleted'] ?? null ) ) {
@@ -307,3 +326,38 @@ add_action( 'add_option_' . Connector\SETTINGS, __NAMESPACE__ . '\\schedule' );
 add_action( 'update_option_' . Connector\SETTINGS, __NAMESPACE__ . '\\schedule' );
 add_action( 'admin_init', __NAMESPACE__ . '\\schedule' );
 add_action( HOOK, __NAMESPACE__ . '\\cleanup' );
+
+/** Apply the one-time legacy policy only to a validated binding. */
+function migrate(): void {
+	$old = Connector\settings();
+	if ( isset( $old['revision_migrated'] ) || ! Connector\settings_are_bound( $old ) ) {
+		return;
+	}
+	$policy = choices( array(), $old );
+	if ( is_wp_error( $policy ) ) {
+		return;
+	}
+	if ( ! isset( $old['revision_source'] ) ) {
+		$policy['revision_retention'] = true;
+		if ( 21 === $policy['revision_days'] && empty( $old['revision_days_explicit'] ) ) {
+			$policy['revision_days'] = 32;
+		}
+	}
+	Connector\save_reviewed_settings( $policy + $old, $old, Connector\current_identity() );
+}
+add_action( 'init', __NAMESPACE__ . '\\migrate', 1 );
+
+/** Return effective limits and timing for authenticated project checks. */
+function report(): array {
+	$s    = Connector\settings();
+	$next = wp_next_scheduled( HOOK );
+	return array(
+		'enabled'   => active(),
+		'source'    => $s['revision_source'] ?? 'pending',
+		'days'      => $s['revision_days'] ?? null,
+		'minimum'   => $s['revision_minimum'] ?? null,
+		'frequency' => 'daily',
+		'next_utc'  => $next ? gmdate( 'c', $next ) : null,
+		'reason'    => ! active() ? ( false === ( $s['revision_retention'] ?? null ) ? 'disabled' : 'invalid or unbound' ) : ( ! $next ? 'unscheduled' : '' ),
+	);
+}

@@ -22,6 +22,7 @@ foreach ( array( 'church_website_connector_settings', 'church_connector_search_c
 global $wpdb;
 if ( is_object( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
 	$connector_prefixes = array(
+		'cwc_hook_backup_',
 		'church_connector_rest_preview_',
 		'church_connector_rest_lock_',
 		'church_connector_card_difference_',
@@ -51,6 +52,9 @@ if ( is_object( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
 		}
 	}
 }
+delete_option( 'cwc_expiry_history' );
+delete_metadata( 'post', 0, '_cwc_listing_transcript', '', true );
+delete_metadata( 'post', 0, '_cwc_post_expiry', '', true );
 delete_option( 'church_connector_revision_run' );
 delete_option( 'church_connector_rest_audit' );
 delete_option( 'church_connector_footer_recovery' );
@@ -58,6 +62,7 @@ delete_option( 'church_connector_notice_reference' );
 if ( function_exists( 'wp_unschedule_hook' ) ) {
 	wp_unschedule_hook( 'church_connector_expire_rest_preview' );
 	wp_unschedule_hook( 'church_connector_revision_cleanup' );
+	wp_unschedule_hook( 'church_connector_expire_post' );
 }
 
 foreach ( array( 'church_connector_redirect_lock', 'church_connector_redirect_audit' ) as $option ) {

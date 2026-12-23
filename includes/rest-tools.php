@@ -401,6 +401,13 @@ function read_item( mixed $kind, mixed $id, bool $for_publication_workflow = fal
 		'modified_gmt' => $post->post_modified_gmt,
 		'fields'       => $values,
 	);
+	if ( 'media' === $kind ) {
+		$rows = attachment_rows( $id );
+		if ( ! $rows || ( $values['alt_text'] ?? null ) !== ( $rows[1][0]['meta_value'] ?? '' ) || array_diff( fields( $kind ), array_keys( $values ) ) ) {
+			return error( 'media_read', 'Incomplete or ambiguous attachment. Review the original metadata.', 409 );
+		}
+		$snapshot['attachment_hash'] = hash( 'sha256', maybe_serialize( $rows ) );
+	}
 	// Raw block content and password are hashed server-side, never returned.
 	$snapshot['state_hash'] = hash( 'sha256', wp_json_encode( array( $snapshot, metadata_columns( $post ), publication_event( $post ) ) ) );
 	return $snapshot;
@@ -1057,8 +1064,13 @@ function metadata_columns( \WP_Post $post, array $changes = array() ): array {
 	return $data;
 }
 
-/** Match wpdb's prepared write by caller and row, even with a database drop-in. */
-function is_post_update_query( int $id ): bool {
+/**
+ * Match wpdb's prepared write by caller and row, even with a database drop-in.
+ *
+ * @param int         $id       Target post.
+ * @param string|null $meta_key Match a metadata update for this key instead of the post row.
+ */
+function is_post_update_query( int $id, ?string $meta_key = null ): bool {
 	global $wpdb;
 	$in_query = false;
 	foreach ( debug_backtrace( DEBUG_BACKTRACE_PROVIDE_OBJECT ) as $call ) {
@@ -1066,10 +1078,18 @@ function is_post_update_query( int $id ): bool {
 		if ( $database_call && 'query' === $call['function'] ) {
 			$in_query = true;
 		} elseif ( $in_query ) {
-			if ( ! $database_call || 'update' !== $call['function'] || ( $call['args'][0] ?? null ) !== $wpdb->posts ) {
+			$table = null === $meta_key ? $wpdb->posts : $wpdb->postmeta;
+			if ( ! $database_call || 'update' !== $call['function'] || ( $call['args'][0] ?? null ) !== $table ) {
 				return false;
 			}
-			$where_id = $call['args'][2]['ID'] ?? null;
+			$where = $call['args'][2];
+			if ( null !== $meta_key ) {
+				$key = $where['meta_key'] ?? null;
+				if ( ( $key['value'] ?? $key ) !== $meta_key ) {
+					return false;
+				}
+			}
+			$where_id = $where[ null === $meta_key ? 'ID' : 'post_id' ] ?? null;
 			return (int) ( $where_id['value'] ?? $where_id ) === $id;
 		}
 	}
@@ -1355,7 +1375,7 @@ function apply( $input ) {
 		if ( ! consume_preview( $saved ) ) {
 			return error( 'token', 'The preview was replaced, used or discarded. Prepare a new preview.', 409 );
 		}
-		$result = save_metadata( $current, $changes, $links, $baseline );
+		$result = 'media' === $current['kind'] && array_keys( $changes ) === array( 'alt_text' ) ? save_alt( $current, $changes['alt_text'] ) : save_metadata( $current, $changes, $links, $baseline );
 		if ( is_wp_error( $result ) ) {
 			audit( $saved, 'error' );
 			if ( in_array( $result->get_error_code(), array( 'church_connector_rest_metadata_status', 'church_connector_rest_stale', 'church_connector_rest_substituted' ), true ) ) {

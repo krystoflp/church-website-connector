@@ -724,7 +724,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 
 	$card_lock = null;
 	try {
-		if ( isset( $saved['changes']['migration_exception'] ) || 'restore_card_gap' === $operation ) {
+		if ( 'migrate_legacy_blocks' === $operation || isset( $saved['changes']['migration_review'] ) || isset( $saved['changes']['migration_exception'] ) || 'restore_card_gap' === $operation ) {
 			$card_lock = RestTools\lock_item( 'card_review', get_current_user_id() );
 			if ( is_wp_error( $card_lock ) ) {
 				return $card_lock;
@@ -789,12 +789,16 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 			$plan['recovery_revision_id'] = $revision;
 			$plan['site_identity']        = $saved['site'];
 		}
-		if ( 'migrate_legacy_blocks' === $operation && ! Connector\CardMigration\mark( $id, $saved['changes'] ) ) {
+		$created = array();
+		if ( 'migrate_legacy_blocks' === $operation && ! Connector\CardMigration\mark( $id, $saved['changes'], $created ) ) {
 			return RestTools\error( 'migration_guard', 'Cannot retain the approval guard. Review the draft again.', 409 );
 		}
 		$conditional_write = false;
 		try {
 			$review = commit( $state['post'], $plan, $editorial, $related_condition, $conditional_write );
+			if ( $created && null !== $related_condition && ! $conditional_write && is_wp_error( $review ) ) {
+				Connector\CardMigration\refused( $state['post'], $created );
+			}
 		} catch ( \Throwable $e ) {
 			// WordPress callbacks can interrupt either the native save or its read-back.
 			$review = RestTools\error( 'post_save', 'WordPress did not complete the save cleanly. Read the post before retrying.', 500 );
@@ -972,6 +976,14 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 			$blocked  = true;
 			return '';
 		}
+		if ( isset( $plan['section_guard'] ) ) {
+			$guard  = $plan['section_guard'];
+			$origin = Connector\SectionMigration\original( $guard );
+			if ( is_wp_error( $origin ) || $origin['stamp'] !== $guard['original'] || ( $guard['results'] ?? null ) !== $origin['results'] || Connector\CardMigration\relationship( $guard['page'], $id ) !== $guard['link']
+				|| ! Connector\MigrationEditor\available( $post ) || $guard['expires'] <= time() ) {
+				$conflict = true;
+			}
+		}
 		if ( isset( $plan['notice_guard'] ) ) {
 			$notice_condition = RoutineNotices\storage_condition( $plan['notice_guard'], $id );
 			if ( '' === $notice_condition || ! RoutineNotices\still_current( $plan, $id, $actor ) ) {
@@ -1003,10 +1015,17 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 			return '';
 		}
 		if ( null !== $unpublish ) {
-			$type    = get_post_type_object( $post->post_type );
-			$context = Editorial\unpublish_context( $post );
+			$type       = get_post_type_object( $post->post_type );
+			$context    = Editorial\unpublish_context( $post );
+			$expiry     = $plan['expiry_event'] ?? null;
+			$authorised = null === $expiry ? true === permission() : (
+				'post' === $post->post_type && 'draft' === $expected['post_status'] && Connector\is_bound()
+				&& $actor === $expiry['owner'] && current_user_can( 'manage_options' ) && Connector\current_identity() === $expiry['site']
+				&& $expiry['slug'] === $post->post_name && wp_timezone_string() === $expiry['zone']
+				&& get_post_meta( $id, Connector\PostExpiry\META, false ) === array( $expiry )
+			);
 			// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Recheck the publish capability registered for this exact post type immediately before writing.
-			if ( get_current_user_id() !== $actor || true !== permission() || ! $type || ! current_user_can( 'edit_post', $id ) || ! current_user_can( $type->cap->publish_posts ) || $context !== $unpublish ) {
+			if ( get_current_user_id() !== $actor || ! $authorised || ! $type || ! current_user_can( 'edit_post', $id ) || ! current_user_can( $type->cap->publish_posts ) || $context !== $unpublish ) {
 				$conflict = true;
 				$blocked  = true;
 				return '';

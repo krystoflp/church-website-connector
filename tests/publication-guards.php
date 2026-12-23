@@ -982,7 +982,9 @@ $history = array_keys( wp_get_post_revisions( $published ) );
 $wpdb->update( $wpdb->posts, array( 'post_content' => 'Imported current wording.' ), array( 'ID' => $published ) );
 clean_post_cache( $published );
 $retain_one = static fn( $limit, $item ) => $published === $item->ID ? 1 : $limit;
-add_filter( 'wp_revisions_to_keep', $retain_one, 10, 2 );
+$cleanup_original = \ChurchWebsiteConnector\settings();
+ \ChurchWebsiteConnector\configure( array( 'revision_retention' => false ) + $cleanup_original );
+ add_filter( 'wp_revisions_to_keep', $retain_one, 10, 2 );
 try {
 	$result = guard_ok( guard_unpublish_apply( guard_ok( guard_unpublish_preview( $published ) ) ) );
 	guard_assert( $history && $result['verified'] && ! array_diff( $history, array_keys( wp_get_post_revisions( $published ) ) ) && 'Imported current wording.' === get_post_field( 'post_content', $published ), 'A status-only withdrawal keeps earlier revisions even when core creates a revision under a retention limit' );
@@ -990,6 +992,7 @@ try {
 	guard_assert( 1 === count( wp_get_post_revisions( $published ) ), 'The normal revision limit applies again on the next content edit' );
 } finally {
 	remove_filter( 'wp_revisions_to_keep', $retain_one, 10 );
+ \ChurchWebsiteConnector\configure( $cleanup_original );
 }
 
 $published = guard_public_item();

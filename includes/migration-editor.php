@@ -32,6 +32,15 @@ function available( \WP_Post $post ): bool {
 		|| ! Connector\is_bound() || true !== PostTools\permission() || ! current_user_can( 'edit_post', $post->ID ) || ! current_user_can( 'unfiltered_html' ) ) {
 		return false;
 	}
+	return idle( $post );
+}
+
+/**
+ * Apply the same editing conflict checks to either side of a transfer.
+ *
+ * @param \WP_Post $post Current page or draft.
+ */
+function idle( \WP_Post $post ): bool {
 	require_once ABSPATH . 'wp-admin/includes/post.php';
 	$autosave = wp_get_post_autosave( $post->ID );
 	return ! wp_check_post_lock( $post->ID ) && ( ! $autosave || $autosave->post_modified_gmt <= $post->post_modified_gmt );
