@@ -167,7 +167,7 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 	if ( in_array( $operation, PostDetails\OPERATIONS, true ) ) {
 		return PostDetails\plan( $operation, $state, $input );
 	}
-	if ( 'replace_pdf' === $operation ) {
+	if ( in_array( $operation, array( 'replace_pdf', 'replace_media' ), true ) ) {
 		if ( 'future' === $post->post_status ) {
 			$due   = get_post_datetime( $post, 'date', 'gmt' );
 			$event = wp_next_scheduled( 'publish_future_post', array( $post->ID ) );
@@ -183,7 +183,18 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 			return RestTools\error( 'post_pdf_input', 'Choose an enumerated File block, a PDF attachment ID and a descriptive plain-text label up to 300 bytes.' );
 		}
 		$label = sanitize_text_field( $label );
-		$pdf   = PostFiles\attachment( $id );
+		$pair  = null;
+		if ( 'replace_media' === $operation ) {
+			$file   = $state['ranges'][ $number - 1 ];
+			$old    = $input['previous_id'] ?? null;
+			$digest = $input['replacement_sha256'] ?? null;
+			$pair   = is_int( $old ) && $old > 0 && ( $file['attrs']['id'] ?? null ) === $old && is_string( $digest ) ? Connector\Workbook\pair( $old, $id, $digest, true ) : null;
+			if ( ! $pair || is_wp_error( PostFiles\publication_targets( $file, $number, $pair['previous']['url'] ) )
+				|| ( ! empty( $file['attrs']['displayPreview'] ) && 'application/pdf' !== $pair['replacement']['mime'] ) ) {
+				return RestTools\error( 'media_pair', 'Verify the original block ID and links, distinct same-type replacement, digest and signed-out download. No change made.', 409 );
+			}
+		}
+		$pdf = PostFiles\attachment( $id, ! $pair || 'application/pdf' === $pair['replacement']['mime'] );
 		if ( is_wp_error( $pdf ) ) {
 			return $pdf;
 		}
@@ -215,6 +226,11 @@ function plan( string $operation, array $state, array $input ): array|\WP_Error 
 			'expected' => array( 'post_content' => $content ),
 			'pdf'      => $pdf,
 		);
+		if ( $pair ) {
+			unset( $plan['pdf'], $plan['review']['change']['pdf_sha256'] );
+			$plan['media_pair']                     = $pair;
+			$plan['review']['change']['media_pair'] = $pair;
+		}
 		if ( isset( $event ) ) {
 			$plan['minimum_schedule_timestamp'] = $event;
 			$plan['schedule_timestamp']         = $event;
@@ -416,6 +432,15 @@ function preview_pdf( $input ): array|\WP_Error {
 	return preview( 'replace_pdf', $input, array( 'file_block', 'attachment_id', 'label' ), true );
 }
 
+/**
+ * Preview one exact File block while preserving the previous upload.
+ *
+ * @param mixed $input Reviewed post and media identifiers.
+ */
+function preview_media( $input ): array|\WP_Error {
+	return preview( 'replace_media', $input, array( 'file_block', 'previous_id', 'attachment_id', 'replacement_sha256', 'label' ), true );
+}
+
 function preview_date( $input ): array|\WP_Error {
 	return preview( 'set_draft_date', $input, array( 'date_local' ) );
 }
@@ -429,7 +454,7 @@ function preview( string $operation, $input, array $keys, bool $editorial = fals
 	if ( is_wp_error( $checked ) ) {
 		return $checked;
 	}
-	$kind = $editorial ? ( $input['kind'] ?? ( 'replace_pdf' === $operation ? 'post' : null ) ) : 'post';
+	$kind = $editorial ? ( $input['kind'] ?? ( in_array( $operation, array( 'replace_pdf', 'replace_media' ), true ) ? 'post' : null ) ) : 'post';
 	if ( ! in_array( $kind, array( 'post', 'page' ), true ) ) {
 		return RestTools\error( 'target', 'Choose post or page and its exact ID.' );
 	}
@@ -496,7 +521,7 @@ function prepare_review( string $operation, array $state, array $parameters, ?ar
 	$comparison  = null;
 	if ( 'set_draft_date' === $operation ) {
 		$body_guard['date_review_fields'] = date_review_fields( $state );
-	} elseif ( in_array( $operation, array( 'replace_pdf', ...PostDetails\OPERATIONS ), true ) ) {
+	} elseif ( in_array( $operation, array( 'replace_pdf', 'replace_media', ...PostDetails\OPERATIONS ), true ) ) {
 		// Bind a content edit to the exact bytes produced by the reviewed serializer.
 		$body_guard['replacement_content_hash'] = hash( 'sha256', $plan['body']['content'] );
 	}
@@ -533,7 +558,7 @@ function prepare_review( string $operation, array $state, array $parameters, ?ar
 			);
 		}
 	}
-	$block_hash = 'replace_pdf' === $operation ? file_block_hash( $state, $parameters['file_block'] ) : null;
+	$block_hash = in_array( $operation, array( 'replace_pdf', 'replace_media' ), true ) ? file_block_hash( $state, $parameters['file_block'] ) : null;
 	$saved      = RestTools\save_preview(
 		array(
 			'operation'  => $operation,
@@ -645,7 +670,7 @@ function refresh_review( string $operation, array $state, array $saved, string $
 		}
 		return RestTools\error( 'stale', 'The page or post changed. Read its block list again and preview the intended location.', 409 );
 	}
-	if ( 'replace_pdf' === $operation && ( empty( $saved['block_hash'] ) || file_block_hash( $state, $saved['changes']['file_block'] ) !== $saved['block_hash'] ) ) {
+	if ( in_array( $operation, array( 'replace_pdf', 'replace_media' ), true ) && ( empty( $saved['block_hash'] ) || file_block_hash( $state, $saved['changes']['file_block'] ) !== $saved['block_hash'] ) ) {
 		RestTools\consume_preview( $saved );
 		return new \WP_Error( $error->get_error_code(), 'The selected File block changed or moved. Identify the intended block again before preparing a replacement.', array( 'status' => 409 ) );
 	}
@@ -659,7 +684,7 @@ function refresh_review( string $operation, array $state, array $saved, string $
 }
 
 function apply_edit( $input ): array|\WP_Error {
-	return apply( $input, 'approved', array( 'replace_pdf', 'set_draft_date', ...PostDetails\OPERATIONS ) );
+	return apply( $input, 'approved', array( 'replace_pdf', 'replace_media', 'set_draft_date', ...PostDetails\OPERATIONS ) );
 }
 
 /**
@@ -716,7 +741,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 	$id        = $saved['id'];
 	$kind      = $saved['kind'];
 	$unpublish = 'unpublish' === $operation;
-	$editorial = in_array( $operation, array( 'replace_pdf', 'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision', ...PostDetails\OPERATIONS ), true );
+	$editorial = in_array( $operation, array( 'replace_pdf', 'replace_media', 'publish_page', 'schedule', 'cancel_schedule', 'unpublish', 'restore_revision', ...PostDetails\OPERATIONS ), true );
 	$lock      = RestTools\lock_item( $kind, $id );
 	if ( is_wp_error( $lock ) ) {
 		return $lock;
@@ -763,7 +788,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 		if ( is_wp_error( $plan ) ) {
 			return 'church_connector_rest_pdf_target' === $plan->get_error_code() ? offer_pdf_correction( $plan, $state, $saved ) : $plan;
 		}
-		if ( in_array( $operation, array( 'replace_pdf', ...PostDetails\OPERATIONS ), true ) && ! hash_equals( $saved['replacement_content_hash'] ?? '', hash( 'sha256', $plan['body']['content'] ) ) ) {
+		if ( in_array( $operation, array( 'replace_pdf', 'replace_media', ...PostDetails\OPERATIONS ), true ) && ! hash_equals( $saved['replacement_content_hash'] ?? '', hash( 'sha256', $plan['body']['content'] ) ) ) {
 			return refresh_review( $operation, $state, $saved, 'The earlier approval does not cover the exact replacement markup. Review the current block selection.' );
 		}
 		if ( ! hash_equals( $saved['review'], hash( 'sha256', wp_json_encode( $plan['review'] ) ) ) ) {
@@ -890,6 +915,10 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 function file_dependencies_match( array $plan, string $content, \WP_Post $destination, array $expected = array() ): bool {
 	if ( isset( $plan['poster'] ) ) {
 		return PostDetails\poster_attachment( $plan['poster']['attachment_id'] ) === $plan['poster'];
+	}
+	if ( isset( $plan['media_pair'] ) ) {
+		$pair = $plan['media_pair'];
+		return Connector\Workbook\pair( $pair['previous']['attachment_id'], $pair['replacement']['attachment_id'], $pair['replacement']['sha256'], false ) === $pair;
 	}
 	if ( isset( $plan['pdf'] ) ) {
 		$id = $plan['pdf']['attachment_id'];
@@ -1185,7 +1214,7 @@ function register_abilities(): void {
 	);
 	$apply   = $site + array( 'preview_token' => $token );
 
-	$tools = array(
+	$tools                              = array(
 		'get-post-workflow'       => array(
 			'Read a post for the reviewed workflow',
 			'Read an editable post or draft, its saved site-local date, category IDs, numbered File blocks with stored links, and state_hash. File blocks are numbered from 1 in document order, including inside groups.',
@@ -1224,7 +1253,7 @@ function register_abilities(): void {
 		),
 		'apply-post-edit'         => array(
 			'Apply a confirmed page body, block, flyer, Details, PDF or draft date edit',
-			'Apply only the approved live page body replacement from a draft, saved block field edit (immediately visible on a published item), draft block edit, whole flyer, flyer poster correction, Details block creation, summary edit, PDF replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved item and any indicated review_required details before any correction. Do not repeat the edit.',
+			'Apply only the approved live page body replacement from a draft, saved block field edit (immediately visible on a published item), draft block edit, whole flyer, flyer poster correction, Details block creation, summary edit, PDF or media replacement or draft date preview. This cannot publish or schedule a post. Check verified. When saved is true and verified is false, inspect the saved item and any indicated review_required details before any correction. Do not repeat the edit.',
 			'apply_edit',
 			$apply + array( 'approved' => $approve ),
 		),
@@ -1263,6 +1292,15 @@ function register_abilities(): void {
 			'PUBLISH: Immediately publish the exact draft post or page after approval of the wording, any saved excerpt, publication date and files shown in its preview. Rechecks current WordPress permissions and reviewed state. Returns the verified published item and permalink.',
 			'apply_publish',
 			$apply + array( 'confirm_publish' => $approve ),
+		),
+	);
+	$tools['preview-media-replacement'] = array(
+		'Preview replacing a superseded download',
+		'Preview one numbered core/file block. Supply previous_id and a different same-type attachment_id with its approved replacement_sha256. Verifies the public download. Apply separately with apply-post-edit. This never deletes media.',
+		'preview_media',
+		$tools['preview-pdf-replacement'][3] + array(
+			'previous_id'        => $id,
+			'replacement_sha256' => $token,
 		),
 	);
 	foreach ( $tools as $name => $definition ) {
