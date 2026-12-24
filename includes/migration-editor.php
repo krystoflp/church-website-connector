@@ -41,9 +41,21 @@ function available( \WP_Post $post ): bool {
  * @param \WP_Post $post Current page or draft.
  */
 function idle( \WP_Post $post ): bool {
+	return ! in_array( true, editing_conflicts( $post ), true );
+}
+
+/**
+ * Distinguish a concurrent editor from unsaved newer work.
+ *
+ * @param \WP_Post $post Current page or draft.
+ */
+function editing_conflicts( \WP_Post $post ): array {
 	require_once ABSPATH . 'wp-admin/includes/post.php';
 	$autosave = wp_get_post_autosave( $post->ID );
-	return ! wp_check_post_lock( $post->ID ) && ( ! $autosave || $autosave->post_modified_gmt <= $post->post_modified_gmt );
+	return array(
+		'locked'         => (bool) wp_check_post_lock( $post->ID ),
+		'newer_autosave' => $autosave && $autosave->post_modified_gmt > $post->post_modified_gmt,
+	);
 }
 
 /**

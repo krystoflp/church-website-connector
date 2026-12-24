@@ -110,6 +110,7 @@ const ABILITIES = array(
 	'church-connector/apply-yoast-start-rewrite',
 	'church-connector/preview-yoast-republish',
 	'church-connector/apply-yoast-republish',
+	'church-connector/diagnose-yoast-discard',
 	'church-connector/preview-yoast-cancel-or-discard',
 	'church-connector/apply-yoast-unlink-copy',
 	'wp-rocket/get-options',
