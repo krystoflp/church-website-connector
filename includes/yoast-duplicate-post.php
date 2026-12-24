@@ -754,6 +754,15 @@ function operations(): array {
 				'approved'      => $approved,
 			),
 		),
+		'diagnose-yoast-discard'          => array(
+			'Diagnose an unmanaged rewrite discard refusal',
+			'Check discard_existing for the published original id and expected draft_id. Read only. No preview or approval is issued.',
+			'\ChurchWebsiteConnector\YoastRepublish\diagnose_discard',
+			array(
+				'id'       => $id,
+				'draft_id' => $id,
+			),
+		),
 		'preview-yoast-cancel-or-discard' => array(
 			'Review cancellation or discard of a Yoast rewrite',
 			'Cancel a waiting schedule and keep its draft, or move the working draft to Trash. For an unmanaged linked draft use discard_existing only after checking both IDs. Approve the preview through apply-yoast-republish.',
@@ -788,7 +797,7 @@ function register( bool $rest ): void {
 			),
 		) + $required + ( $definition[4] ?? array() );
 		$keys   = array_merge( array( 'site_url' ), array_keys( $required ) );
-		$read   = in_array( $name, array( 'yoast-duplicate-post-status', 'get-yoast-copy' ), true );
+		$read   = in_array( $name, array( 'yoast-duplicate-post-status', 'get-yoast-copy', 'diagnose-yoast-discard' ), true );
 		if ( $rest ) {
 			foreach ( $keys as $key ) {
 				$fields[ $key ]['required'] = true;

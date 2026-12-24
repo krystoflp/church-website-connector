@@ -274,43 +274,111 @@ function pair( int $id, bool $discard_existing = false ) {
 }
 
 /**
+ * Inspect the requested IDs without staging, adopting or following a different copy.
+ *
+ * @param mixed $input Site, original and expected draft.
+ */
+function diagnose_discard( $input ) {
+	$allowed = Yoast\authorize( $input, array( 'id', 'draft_id' ) );
+	if ( is_wp_error( $allowed ) ) {
+		return $allowed;
+	}
+	$id   = $input['id'] ?? null;
+	$copy = $input['draft_id'] ?? null;
+	if ( ! is_int( $id ) || ! is_int( $copy ) || min( $id, $copy ) < 1 || $id === $copy ) {
+		return Yoast\error( 'input', 'Supply distinct positive original and draft IDs.', 400 );
+	}
+	$original = Yoast\post( $id );
+	$draft    = Yoast\post( $copy );
+	if ( is_wp_error( $original ) || is_wp_error( $draft ) ) {
+		return Yoast\error( 'forbidden', 'Both items must be accessible and eligible for editing.', 403 );
+	}
+	$checks = discard_checks( $original, $draft );
+	return array(
+		'state'       => array_diff( array_column( $checks, 'status' ), array( 'passed' ) ) ? 'refused' : 'clear',
+		'checks'      => $checks,
+		'next_step'   => 'Keep both copies intact. Only a separately authorised preview can start a discard.',
+		'apply_ready' => false,
+	);
+}
+
+/**
+ * Shared with preview and locked apply. Never return raw evidence.
+ *
+ * @param \WP_Post $original Published post.
+ * @param \WP_Post $draft Expected copy.
+ */
+function discard_checks( \WP_Post $original, \WP_Post $draft ): array {
+	global $wpdb;
+	$id     = $original->ID;
+	$copy   = $draft->ID;
+	$checks = array();
+	$check  = static function ( string $role, string $code, ?bool $passed, string $step ) use ( &$checks ) {
+		$checks[] = array(
+			'role'      => $role,
+			'code'      => $code,
+			'status'    => null === $passed ? 'unevaluated' : ( $passed ? 'passed' : 'failed' ),
+			'next_step' => $passed ? '' : $step,
+		);
+	};
+	$review = 'Verify both IDs and the native rewrite relationship in Yoast. Do not restart or edit metadata.';
+	$helper = new Permissions_Helper();
+	$check( 'original', 'published', 'publish' === $original->post_status, $review );
+	$check( 'original', 'original_role', ! $helper->is_rewrite_and_republish_copy( $original ), $review );
+	$check( 'original', 'expected_copy', (int) $helper->get_rewrite_and_republish_copy_id( $original ) === $copy, $review );
+	$check( 'draft', 'draft_status', 'draft' === $draft->post_status, $review );
+	$check( 'pair', 'matching_type', $original->post_type === $draft->post_type, $review );
+	$check( 'original', 'copy_link', array( (string) $copy ) === get_post_meta( $id, '_dp_has_rewrite_republish_copy', false ), $review );
+	$check( 'draft', 'original_link', array( (string) $id ) === get_post_meta( $copy, '_dp_original', false ), $review );
+	$check( 'draft', 'rewrite_marker', array( '1' ) === get_post_meta( $copy, '_dp_is_rewrite_republish_copy', false ), $review );
+	$check( 'draft', 'no_original_marker', ! metadata_exists( 'post', $copy, '_dp_has_rewrite_republish_copy' ), $review );
+	$check( 'original', 'no_copy_marker', ! metadata_exists( 'post', $id, '_dp_is_rewrite_republish_copy' ), $review );
+	$events = array();
+	foreach ( _get_cron_array() as $hooks ) {
+		foreach ( $hooks[ DUE ] ?? array() as $event ) {
+			$events[] = (int) ( $event['args'][0] ?? 0 );
+		}
+	}
+	foreach ( array(
+		'original' => $original,
+		'draft'    => $draft,
+	) as $role => $post ) {
+		$job     = RestTools\option_bytes( JOB . $post->ID );
+		$editing = Connector\MigrationEditor\editing_conflicts( $post );
+		$check( $role, 'unprotected', ! $post->post_password, 'Leave password protection intact and review eligibility.' );
+		$check( $role, 'job_readable', false !== $job, 'Stop and investigate unavailable job evidence.' );
+		$check( $role, 'no_stored_job', false === $job ? null : null === $job, 'Check Connector job history before proceeding.' );
+		$check( $role, 'no_managed_marker', ! metadata_exists( 'post', $post->ID, MANAGED ), 'Review the managed rewrite workflow.' );
+		$check( $role, 'no_editor_lock', ! $editing['locked'], 'Wait for the other editor to finish.' );
+		$check( $role, 'no_newer_autosave', ! $editing['newer_autosave'], 'Review unsaved work with the editor.' );
+		$check( $role, 'no_wordpress_event', ! wp_next_scheduled( 'publish_future_post', array( $post->ID ) ), 'Review the WordPress publication schedule.' );
+		$check( $role, 'no_connector_event', ! in_array( $post->ID, $events, true ), 'Review the Connector rewrite schedule.' );
+	}
+	$other = workflow_value( $id, $copy );
+	$known = ! $wpdb->last_error && in_array( $other, array( '0', '1' ), true );
+	$check( 'pair', 'links_readable', $known, 'Stop and investigate unavailable relationship evidence.' );
+	$check( 'pair', 'no_conflicting_links', $known ? '0' === $other : null, $review );
+	$check( 'draft', 'recoverable_trash', (bool) EMPTY_TRASH_DAYS, 'Keep the draft until recoverable Trash is available.' );
+	$check( 'draft', 'delete_permission', current_user_can( 'delete_post', $copy ), 'Ask an authorised administrator to review the draft.' );
+	return $checks;
+}
+
+/**
  * Prove an exact native pair without assuming any historical baseline.
  *
  * @param \WP_Post $original Published post.
  * @param \WP_Post $draft Working copy.
  */
 function discard_candidate( \WP_Post $original, \WP_Post $draft ): array|\WP_Error {
-	global $wpdb;
-	$id   = $original->ID;
 	$copy = $draft->ID;
-	$fail = Yoast\error( 'relationship', 'The rewrite is scheduled, locked, already managed or inconsistent. Inspect both copies and schedules in Yoast. Do not restart.' );
-	if ( 'draft' !== $draft->post_status || $draft->post_password || $original->post_type !== $draft->post_type
-		|| array( (string) $copy ) !== get_post_meta( $id, '_dp_has_rewrite_republish_copy', false )
-		|| array( (string) $id ) !== get_post_meta( $copy, '_dp_original', false )
-		|| array( '1' ) !== get_post_meta( $copy, '_dp_is_rewrite_republish_copy', false )
-		|| metadata_exists( 'post', $copy, '_dp_has_rewrite_republish_copy' )
-		|| metadata_exists( 'post', $id, '_dp_is_rewrite_republish_copy' ) ) {
-		return $fail;
-	}
-	foreach ( array( $original, $draft ) as $post ) {
-		if ( null !== RestTools\option_bytes( JOB . $post->ID ) || metadata_exists( 'post', $post->ID, MANAGED )
-			|| ! Connector\MigrationEditor\idle( $post ) || wp_next_scheduled( 'publish_future_post', array( $post->ID ) ) ) {
-			return $fail;
+	foreach ( discard_checks( $original, $draft ) as $check ) {
+		if ( 'passed' === $check['status'] ) {
+			continue;
 		}
-	}
-	foreach ( _get_cron_array() as $events ) {
-		foreach ( $events[ DUE ] ?? array() as $event ) {
-			if ( in_array( (int) ( $event['args'][0] ?? 0 ), array( $id, $copy ), true ) ) {
-				return $fail;
-			}
+		if ( in_array( $check['code'], array( 'recoverable_trash', 'delete_permission' ), true ) ) {
+			return Yoast\error( 'trash_unavailable', 'Recoverable Trash and permission to trash this draft are required. Leave both copies intact.', 403 );
 		}
-	}
-	$other = workflow_value( $id, $copy );
-	if ( $wpdb->last_error || '0' !== $other ) {
-		return $fail;
-	}
-	if ( ! EMPTY_TRASH_DAYS || ! current_user_can( 'delete_post', $copy ) ) {
-		return Yoast\error( 'trash_unavailable', 'Recoverable Trash and permission to trash this draft are required. Leave both copies intact.', 403 );
+		return Yoast\error( 'relationship', 'The rewrite is scheduled, locked, already managed or inconsistent. Use diagnose-yoast-discard with both expected IDs. Do not restart.' );
 	}
 	return array(
 		'site'      => Connector\current_identity(),
