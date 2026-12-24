@@ -32,7 +32,7 @@ const OUTCOMES    = array( 'passed', 'failed', 'unavailable' );
  * @param array $review Fresh transfer, including both saved bodies.
  */
 function exception_context( array $job, array $review ): array|\WP_Error {
-	if ( null !== RestTools\option_bytes( difference_key( $job ) ) ) {
+	if ( ! empty( $job['remove'] ) || null !== RestTools\option_bytes( difference_key( $job ) ) ) {
 		return RestTools\error( 'migration_exception_difference', 'Resolve known differences with a full matching comparison before continuing.', 409 );
 	}
 	$change = $review['change'];

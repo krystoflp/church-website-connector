@@ -756,13 +756,13 @@ function operations(): array {
 		),
 		'preview-yoast-cancel-or-discard' => array(
 			'Review cancellation or discard of a Yoast rewrite',
-			'Cancel a waiting schedule and keep its draft, or move the working draft to Trash. Approve the preview through apply-yoast-republish.',
+			'Cancel a waiting schedule and keep its draft, or move the working draft to Trash. For an unmanaged linked draft use discard_existing only after checking both IDs. Approve the preview through apply-yoast-republish.',
 			'\ChurchWebsiteConnector\YoastRepublish\preview_stop',
 			array(
 				'id'     => $id,
 				'action' => array(
 					'type' => 'string',
-					'enum' => array( 'cancel', 'discard' ),
+					'enum' => array( 'cancel', 'discard', 'discard_existing' ),
 				),
 			),
 		),

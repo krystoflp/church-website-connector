@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.15.0
+Stable tag: 2.16.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -772,6 +772,11 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.16.0 =
+* Review specific empty heading removals and aligned layout differences separately from automatic migration matches. Diagnose differences and preview isolated draft corrections.
+* Preview recoverable discard of an existing unmanaged Yoast rewrite with action discard_existing. Inspect both contents, then approve once through apply-yoast-republish. Verify Trash, links, original and assets. No adoption for publication.
+* Explain missing and inconsistent rewrite records.
 
 = 2.15.0 =
 
