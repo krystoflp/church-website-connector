@@ -25,7 +25,7 @@ const REASONS    = array( 'external-origin', 'embedded-pdf-blocked', 'google-ana
  * @param array $job Saved pair with original dependency stamp and draft digest.
  */
 function difference_key( array $job ): string {
-	return 'church_connector_card_difference_' . hash( 'sha256', wp_json_encode( array( $job['site'], $job['page'], $job['draft'], $job['original'], $job['body'] ) ) );
+	return 'church_connector_card_difference_' . hash( 'sha256', wp_json_encode( array( $job['site'], $job['page'], $job['draft'], $job['prior_stamp'] ?? $job['original'], $job['body'] ) ) );
 }
 
 /**
@@ -246,3 +246,70 @@ function operator_request(): array|\WP_Error {
 	return $result;
 }
 add_action( 'wp_ajax_churchweb_compare', __NAMESPACE__ . '\\capture' );
+
+/**
+ * Check the exact revision and retained manual decision again at transfer.
+ *
+ * @param array    $job Saved review.
+ * @param \WP_Post $page Original page.
+ */
+function approved_removal( array $job, \WP_Post $page ): bool {
+	$decision = $job['accepted_removal'] ?? array();
+	return ! empty( $decision['revision_id'] ) && Connector\PageBody\revision_matches( $decision['revision_id'], $page )
+		&& get_option( 'churchweb_removal_' . $job['comparison'] ) === $decision
+		&& get_current_user_id() === $decision['actor'] && $decision['pair_id'] === $job['pair_id']
+		&& $decision['receipt'] === $job['receipt'] && $decision['saved_hash'] === $job['saved_hash'];
+}
+
+/**
+ * Record a trusted administrator's complete aligned comparison. Never an automatic match.
+ *
+ * @param array $job Current protected render.
+ * @param array $input Exact reviewed evidence.
+ */
+function accept_removal( array $job, array $input ): array|\WP_Error {
+	$error  = RestTools\error( 'migration_difference', 'Review the exact empty headings, displacement, complete evidence and matching recovery revision. Keep unresolved differences on hold.', 409 );
+	$checks = $input['checks'] ?? array();
+	$widths = $input['widths'] ?? array();
+	$page   = get_post( $job['page'] );
+	if ( 'comparing' !== $job['status'] || ! isset( $job['sections'], $job['receipt'], $job['render'], $job['pair_id'], $job['saved_hash'] )
+		|| ! empty( $job['operator'] ) || ! $page || ! current( $job ) || get_transient( $job['render'] )
+		|| ! hash_equals( hash_hmac( 'sha256', $job['render'], wp_salt() ), $input['render_proof'] ?? '' )
+		|| ( $input['pair_id'] ?? null ) !== $job['pair_id'] || ( $input['draft_id'] ?? null ) !== $job['draft']
+		|| ! RestTools\valid_digest( $input['comparison_sha256'] ?? null ) || ! is_int( $input['revision_id'] ?? null )
+		|| ! Connector\PageBody\revision_matches( $input['revision_id'], $page )
+		|| empty( $job['remove'] ) || $job['remove'] !== $job['sections'] || ( $input['remove'] ?? null ) !== $job['remove']
+		|| -20 !== ( $input['shift'] ?? null ) || true !== ( $input['approved'] ?? null ) || true !== ( $input['editor_verified'] ?? null )
+		|| true !== ( $input['aligned'] ?? null ) || ! empty( $input['diagnostics'] ) || isset( $input['matched'] ) || isset( $input['accept_risks'] )
+		|| ! is_array( $checks ) || count( $checks ) !== count( CHECK_RISKS ) || array_diff_key( CHECK_RISKS, $checks ) || array_diff( $checks, array( 'passed' ) )
+		|| ! is_array( $widths ) || ! array_is_list( $widths ) || count( $widths ) !== count( array_unique( $widths ) )
+		|| array_diff( array( 1440, 1026, 1025, 1024, 1023, 770, 769, 768, 767, 766, 601, 600, 599, 390, 320 ), $widths ) ) {
+		return $error;
+	}
+	$origin = Connector\SectionMigration\original( $job );
+	if ( is_wp_error( $origin ) ) {
+		return $error;
+	}
+	$body = $page->post_content;
+	foreach ( array_reverse( $origin['rows'] ) as $row ) {
+		if ( 'headline' !== $row['section']['assessment']['family'] || 'empty' !== $row['section']['assessment']['route'] ) {
+			return $error;
+		}
+		$body = substr_replace( $body, '', $row['start'], $row['end'] - $row['start'] );
+	}
+	if ( hash( 'sha256', $body ) !== $job['body'] || ( $job['difference'] ?? null ) !== RestTools\option_bytes( difference_key( $job ) ) ) {
+		return $error;
+	}
+	$decision                = array_intersect_key( $job, array_flip( array( 'site', 'page', 'draft', 'actor', 'receipt', 'pair_id', 'original', 'before', 'body', 'saved_hash', 'results', 'remove' ) ) )
+		+ array_intersect_key( $input, array_flip( array( 'revision_id', 'shift', 'widths', 'checks', 'comparison_sha256' ) ) );
+	$decision['time']        = time();
+	$job['accepted_removal'] = $decision;
+	$job['comparison']       = hash( 'sha256', wp_json_encode( $decision ) );
+	if ( ! add_option( 'churchweb_removal_' . $job['comparison'], $decision, '', false ) || ! approved_removal( $job, $page ) ) {
+		return $error;
+	}
+	$hold = $job['difference'];
+	unset( $job['difference'], $job['render'] );
+	return remember( $job, 'awaiting approval', 'Manual removal decision recorded. Require separate publication authority and a fresh transfer preview.' )
+		&& ( null === $hold || RestTools\conditional_delete( difference_key( $job ), $hold ) ) ? status() : $error;
+}

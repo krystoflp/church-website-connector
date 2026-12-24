@@ -262,7 +262,7 @@ function original( array $job ): array|\WP_Error {
 	if ( $scan['unknown_blocks'] || array_column( $parts, 'id' ) !== $job['sections'] ) {
 		return RestTools\error( 'section_order', 'Choose unique supported roots in source order. Resolve unknown blocks first.', 409 );
 	}
-	$context = array(
+	$context               = array(
 		$contexts,
 		$state['review'],
 		$content,
@@ -277,12 +277,15 @@ function original( array $job ): array|\WP_Error {
 		wp_get_custom_css(),
 		get_theme_mods(),
 	);
+	$prior                 = $context;
+	$prior[5]['connector'] = '2.15.0';
 	return array(
-		'results' => $results,
-		'stamp'   => hash( 'sha256', wp_json_encode( $context ) ),
-		'map'     => array( 'sections' => $parts ),
-		'rows'    => $rows,
-		'state'   => $state,
+		'prior_stamp' => hash( 'sha256', wp_json_encode( $prior ) ),
+		'results'     => $results,
+		'stamp'       => hash( 'sha256', wp_json_encode( $context ) ),
+		'map'         => array( 'sections' => $parts ),
+		'rows'        => $rows,
+		'state'       => $state,
 	);
 }
 

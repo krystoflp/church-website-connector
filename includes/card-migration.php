@@ -376,6 +376,9 @@ function reviewed( \WP_Post $page, \WP_Post $draft, string $digest, string $pair
 	}
 	$marker = get_post_meta( $draft->ID, '_churchweb_card_review', true );
 	$job    = get_transient( key_name() );
+	if ( ! empty( $job['remove'] ) && ! approved_removal( $job, $page ) ) {
+		return false;
+	}
 	if ( ( $job['automatic_pair'] ?? '' ) !== $pair ) {
 		return false;
 	}
@@ -628,6 +631,11 @@ function resume( array $input ): array|\WP_Error {
 		if ( is_wp_error( $origin ) ) {
 			return $origin;
 		}
+		// Permit a fresh comparison of an otherwise identical 2.15.0 removal. Keep its difference hold.
+		if ( ! empty( $job['remove'] ) && $job['original'] === $origin['prior_stamp'] ) {
+			$job['prior_stamp'] = $job['original'];
+			$job['original']    = $origin['stamp'];
+		}
 		$job['results'] = $origin['results'];
 	}
 	if ( empty( $input['approved'] ) || ! is_array( $job ) || get_current_user_id() !== $job['actor'] || Connector\current_identity() !== $job['site']
@@ -740,8 +748,10 @@ function operation( array $input ): array|\WP_Error {
 		return $error;
 	} elseif ( 'stage_sections' === $op && isset( $job['sections'] ) && 'validating' === $job['status'] ) {
 		return Connector\SectionMigration\stage( $job, $input );
-	} elseif ( isset( $job['sections'] ) && in_array( $op, array( 'stage', 'render', 'repair', 'evidence' ), true ) ) {
+	} elseif ( isset( $job['sections'] ) && in_array( $op, array( 'stage', 'render', 'evidence' ), true ) ) {
 		return MigrationEditor\stale();
+	} elseif ( 'accept_removal' === $op ) {
+		return accept_removal( $job, $input );
 	} elseif ( 'incomplete' === $op ) {
 		return incomplete( $job, $input );
 	} elseif ( 'assess_exception' === $op || 'accept_exception' === $op ) {
@@ -773,8 +783,25 @@ function operation( array $input ): array|\WP_Error {
 			'original'    => $job['original'],
 			'body_sha256' => $job['body'],
 		);
-	} elseif ( 'repair' === $op && ! empty( $input['approved'] ) && isset( $job['saved_hash'], $job['render'] )
+	} elseif ( in_array( $op, array( 'trial', 'repair' ), true ) && ! empty( $input['approved'] ) && isset( $job['saved_hash'], $job['render'] )
 		&& hash_equals( hash_hmac( 'sha256', $job['render'], wp_salt() ), $input['render_proof'] ?? '' ) ) {
+		$state = PostTools\snapshot( $job['draft'], 'page', true );
+		$plan  = is_wp_error( $state ) ? $state : gap_plan( $state, array( 'pair_hash' => hash( 'sha256', $job['session'] ) ) );
+		if ( is_wp_error( $plan ) ) {
+			return $plan;
+		}
+		$change = $plan['review']['change'];
+		if ( 'trial' === $op ) {
+			return Connector\SectionMigration\versions() + array(
+				'change' => $change,
+				'source' => $plan['body']['content'],
+				'draft'  => $job['draft'],
+				'prior'  => $job['body'],
+			);
+		}
+		if ( ( isset( $job['sections'] ) || isset( $input['editor_sha256'] ) ) && ( $input['editor_sha256'] ?? null ) !== $change['body_sha256'] ) {
+			return MigrationEditor\stale();
+		}
 		return PostTools\preview(
 			'restore_card_gap',
 			array(
@@ -798,7 +825,7 @@ function operation( array $input ): array|\WP_Error {
 	} elseif ( 'render' === $op && in_array( $job['status'], array( 'draft approval', 'comparing', 'review required' ), true ) ) {
 		unset( $job['operator'] );
 		$result = render_grant( $job );
-	} elseif ( 'compare' === $op && 'comparing' === $job['status'] && empty( $job['operator'] ) && current( $job ) && ! get_transient( $job['render'] )
+	} elseif ( 'compare' === $op && empty( $job['remove'] ) && 'comparing' === $job['status'] && empty( $job['operator'] ) && current( $job ) && ! get_transient( $job['render'] )
 		&& hash_equals( hash_hmac( 'sha256', $job['render'], wp_salt() ), $input['render_proof'] ?? '' ) && isset( $input['comparison_sha256'] ) && ! empty( $input['matched'] ) ) {
 		$job['comparison'] = $input['comparison_sha256'];
 		$result            = remember_match( $job, 'Review screenshots, accessibility, behaviour and recovery.' ) ? status() : MigrationEditor\stale();
@@ -843,7 +870,7 @@ function operation( array $input ): array|\WP_Error {
 function gap_plan( array $state, array $input ): array|\WP_Error {
 	$job   = get_transient( key_name() );
 	$post  = $state['post'];
-	$error = RestTools\error( 'migration_gap', 'Only a verified draft grid with a changed explicit pixel row gap can be restored. Review the layout.', 409 );
+	$error = RestTools\error( 'migration_gap', 'No unique local draft setting can be restored safely. Review the layout.', 409 );
 	if ( 'comparing' !== status()['status'] || ! isset( $job['session'], $job['saved_hash'], $job['render'] )
 		|| get_transient( $job['render'] ) || ! empty( $job['operator'] )
 		|| ! allowed( array( 'site_url' => Connector\bound_site() ) ) || $job['draft'] !== $post->ID
@@ -851,38 +878,51 @@ function gap_plan( array $state, array $input ): array|\WP_Error {
 		|| ! current( $job ) || ! wp_revisions_enabled( $post ) ) {
 		return $error;
 	}
-	$source = original( $job['page'] );
-	$blocks = PostDetails\locations( $post->post_content );
-	if ( is_wp_error( $source ) || $job['original'] !== $source['stamp'] || is_wp_error( $blocks ) ) {
-		return $error;
+	if ( isset( $job['sections'] ) ) {
+		$change = section_spacing( $job, $state, $error );
+		if ( is_wp_error( $change ) ) {
+			return $change;
+		}
+		$content = $change['content'];
+		unset( $change['content'] );
+		$review           = $state['review'];
+		$review['change'] = $change + array( 'body_sha256' => hash( 'sha256', $content ) );
+	} else {
+		$source = original( $job['page'] );
+		$blocks = PostDetails\locations( $post->post_content );
+		if ( is_wp_error( $source ) || $job['original'] !== $source['stamp'] || is_wp_error( $blocks ) ) {
+			return $error;
+		}
+		$map    = $source['map'];
+		$gap    = parse_blocks( $source['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null;
+		$styles = array();
+		foreach ( $blocks as $block ) {
+			$styles[ LegacyBlocks\identifier( $block ) ] = $block['attrs'];
+		}
+		$grid = $map['grid'];
+		$old  = $styles[ $grid ]['styles']['rowGap'] ?? null;
+		if ( ! is_int( $gap ) || $gap < 0 || $gap > 200 || ! is_string( $old ) || ! preg_match( '/^\d{1,3}px$/D', $old )
+			|| $gap . 'px' === $old || convert( $map, $styles ) !== $post->post_content ) {
+			return $error;
+		}
+		$css   = $styles[ $grid ]['css'];
+		$match = '/(?<=[;{])row-gap:' . preg_quote( $old, '/' ) . '(?=[;}])/';
+		if ( ! str_starts_with( $css, '.gb-element-' . $grid . '{' ) || 1 !== substr_count( $css, '{' ) || 1 !== preg_match_all( $match, $css ) ) {
+			return $error;
+		}
+		$styles[ $grid ]['styles']['rowGap'] = $gap . 'px';
+		$styles[ $grid ]['css']              = preg_replace( $match, 'row-gap:' . $gap . 'px', $css );
+		$content                             = convert( $map, $styles );
+		$review                              = $state['review'];
+		$review['change']                    = array(
+			'grid'        => $grid,
+			'before'      => $old,
+			'after'       => $gap . 'px',
+			'body_sha256' => hash( 'sha256', $content ),
+		);
+		$review['change']['selector']        = '.gb-element-' . $grid;
+		$review['change']['property']        = 'row-gap';
 	}
-	$map    = $source['map'];
-	$gap    = parse_blocks( $source['read']['source'] )[0]['innerBlocks'][0]['attrs']['verticalGap'] ?? null;
-	$styles = array();
-	foreach ( $blocks as $block ) {
-		$styles[ LegacyBlocks\identifier( $block ) ] = $block['attrs'];
-	}
-	$grid = $map['grid'];
-	$old  = $styles[ $grid ]['styles']['rowGap'] ?? null;
-	if ( ! is_int( $gap ) || $gap < 0 || $gap > 200 || ! is_string( $old ) || ! preg_match( '/^\d{1,3}px$/D', $old )
-		|| $gap . 'px' === $old || convert( $map, $styles ) !== $post->post_content ) {
-		return $error;
-	}
-	$css   = $styles[ $grid ]['css'];
-	$match = '/(?<=[;{])row-gap:' . preg_quote( $old, '/' ) . '(?=[;}])/';
-	if ( ! str_starts_with( $css, '.gb-element-' . $grid . '{' ) || 1 !== substr_count( $css, '{' ) || 1 !== preg_match_all( $match, $css ) ) {
-		return $error;
-	}
-	$styles[ $grid ]['styles']['rowGap'] = $gap . 'px';
-	$styles[ $grid ]['css']              = preg_replace( $match, 'row-gap:' . $gap . 'px', $css );
-	$content                             = convert( $map, $styles );
-	$review                              = $state['review'];
-	$review['change']                    = array(
-		'grid'        => $grid,
-		'before'      => $old,
-		'after'       => $gap . 'px',
-		'body_sha256' => hash( 'sha256', $content ),
-	);
 	return array(
 		'review'         => $review,
 		'body'           => array( 'content' => $content ),
@@ -908,9 +948,75 @@ function finish_gap( array $plan, array $review ): array|\WP_Error {
 	if ( isset( $job['receipt'] ) ) {
 		$marker = get_post_meta( $job['draft'], '_churchweb_card_review', true );
 		if ( ( $marker['receipt'] ?? null ) !== $job['receipt'] || $marker['body'] !== $job['body']
-			|| ! update_post_meta( $job['draft'], '_churchweb_card_review', array_merge( $marker, array( 'body' => hash( 'sha256', $plan['body']['content'] ) ) ), $marker ) ) {
+			|| ! update_post_meta(
+				$job['draft'],
+				'_churchweb_card_review',
+				array_merge(
+					$marker,
+					array(
+						'body'    => hash( 'sha256', $plan['body']['content'] ),
+						'receipt' => bin2hex( random_bytes( 32 ) ),
+					)
+				),
+				$marker
+			) ) {
 			return MigrationEditor\stale();
 		}
 	}
 	return $review;
+}
+
+/**
+ * Restore one existing local native declaration from the selected legacy root.
+ *
+ * @param array     $job Protected pair.
+ * @param array     $state Locked draft snapshot.
+ * @param \WP_Error $error Unsupported or ambiguous correction.
+ */
+function section_spacing( array $job, array $state, \WP_Error $error ): array|\WP_Error {
+	$origin = Connector\SectionMigration\original( $job );
+	$body   = $state['post']->post_content;
+	$blocks = PostDetails\locations( $body );
+	if ( is_wp_error( $origin ) || is_wp_error( $blocks ) || ! empty( $job['remove'] ) || ! empty( $job['context_ids'] ) ) {
+		return $error;
+	}
+	$changes = array();
+	foreach ( $origin['rows'] as $row ) {
+		$id     = $row['section']['section_id'];
+		$source = parse_blocks( $row['source'] )[0]['attrs']['styles'] ?? array();
+		foreach ( $blocks as $block ) {
+			if ( LegacyBlocks\identifier( $block ) !== $id || ! in_array( $block['name'], array( 'generateblocks/text', 'generateblocks/element' ), true ) ) {
+				continue;
+			}
+			$attrs = $block['attrs'];
+			$css   = $attrs['css'] ?? '';
+			$class = 'gb-' . substr( $block['name'], 15 ) . '-' . $id;
+			if ( ! is_string( $css ) || ! str_starts_with( $css, '.' . $class . '{' ) || 1 !== substr_count( $css, '{' ) || ! empty( $attrs['globalClasses'] ) ) {
+				continue;
+			}
+			foreach ( array( 'marginTop', 'marginBottom', 'paddingTop', 'paddingBottom', 'fontSize', 'lineHeight', 'rowGap' ) as $key ) {
+				$old = $attrs['styles'][ $key ] ?? null;
+				$new = $source[ $key ] ?? null;
+				if ( $old === $new || ! is_string( $old ) || ! is_string( $new ) || ! preg_match( '/^\d{1,3}px$/D', $old ) || ! preg_match( '/^\d{1,3}px$/D', $new ) ) {
+					continue;
+				}
+				$property = strtolower( preg_replace( '/[A-Z]/', '-$0', $key ) );
+				$match    = '/(?<=[;{])' . $property . ':' . $old . '(?=[;}])/';
+				$part     = substr( $body, $block['start'], $block['inner'] - $block['start'] );
+				$needle   = '"' . $key . '":"' . $old . '"';
+				if ( 1 !== preg_match_all( $match, $css ) || 1 !== substr_count( $part, $needle ) || 1 !== substr_count( $part, $css ) ) {
+					return $error;
+				}
+				$next      = str_replace( array( $needle, $css ), array( '"' . $key . '":"' . $new . '"', preg_replace( $match, $property . ':' . $new, $css ) ), $part );
+				$changes[] = array(
+					'content'  => substr_replace( $body, $next, $block['start'], strlen( $part ) ),
+					'selector' => '.' . $class,
+					'property' => $property,
+					'before'   => $old,
+					'after'    => $new,
+				);
+			}
+		}
+	}
+	return 1 === count( $changes ) ? $changes[0] : $error;
 }

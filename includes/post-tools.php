@@ -818,6 +818,13 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 			$plan['recovery_revision_id'] = $revision;
 			$plan['site_identity']        = $saved['site'];
 		}
+		if ( 'restore_card_gap' === $operation ) {
+			$revision = PageBody\recovery_revision( $state['post'] );
+			if ( is_wp_error( $revision ) ) {
+				return $revision;
+			}
+			$plan['recovery_revision_id'] = $revision;
+		}
 		$created = array();
 		if ( 'migrate_legacy_blocks' === $operation && ! Connector\CardMigration\mark( $id, $saved['changes'], $created ) ) {
 			return RestTools\error( 'migration_guard', 'Cannot retain the approval guard. Review the draft again.', 409 );
@@ -879,7 +886,7 @@ function apply( $input, string $approval, array $operations ): array|\WP_Error {
 				'verified'    => $verified,
 				'preview_url' => set_url_scheme( get_preview_post_link( $id ), wp_parse_url( Connector\bound_site(), PHP_URL_SCHEME ) ),
 				'message'     => $verified ? 'Saved content and metadata verified. Check the rendered draft for the intended result.' : 'WordPress wrote the draft but read-back failed. Inspect the saved draft before another edit.',
-			);
+			) + array_intersect_key( $plan, array( 'recovery_revision_id' => true ) );
 		}
 		if ( is_wp_error( $review ) && $conditional_write && isset( $plan['poster'] ) ) {
 			// The guarded SQL write succeeded. A failed check after that write must not invite another insertion.
@@ -1107,7 +1114,7 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 	}
 	add_filter( 'wp_insert_post_data', $preserve_blocks, PHP_INT_MAX, 2 );
 	add_action( 'pre_post_update', $verify, PHP_INT_MAX, 2 );
-	if ( null !== $unpublish || isset( $plan['source_page'] ) ) {
+	if ( null !== $unpublish || isset( $plan['recovery_revision_id'] ) ) {
 		// Keep the withdrawal history or the pre-transfer recovery revision during this save.
 		$keep_revisions = static function ( $revisions, $post_id ) use ( $id, &$conditional_write ) {
 			return $conditional_write && $id === $post_id ? array() : $revisions;
@@ -1153,6 +1160,9 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 			return RestTools\error( 'poster_read_back', 'The saved poster could not be verified.', 409 );
 		}
 		return RestTools\error( 'post_read_back', 'A reviewed file or synced pattern changed during the save. Inspect the post and its publication status before retrying.', 409 );
+	}
+	if ( isset( $plan['recovery_revision_id'] ) && ! PageBody\revision_matches( $plan['recovery_revision_id'], $post ) ) {
+		return RestTools\error( 'post_read_back', 'Check the retained recovery revision before any further write.', 409 );
 	}
 	if ( isset( $plan['source_page'] ) ) {
 		$source = snapshot( $plan['source_page']->ID, 'page' );

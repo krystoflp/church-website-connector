@@ -161,14 +161,44 @@ function clear_read_caches( int $id ): void {
 }
 
 /**
+ * Read the authoritative job or check for conflicting links inside the same transaction.
+ *
+ * @param int $id Original post.
+ * @param int $copy Optional native copy for the reverse reference check.
+ */
+function workflow_value( int $id, int $copy = 0 ): ?string {
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Never trust cached ownership or uncommitted receipts.
+	return $wpdb->get_var(
+		$wpdb->prepare(
+			"SELECT CASE WHEN %d = 0 THEN
+				(SELECT option_value FROM %i WHERE option_name = %s)
+			ELSE EXISTS (
+				SELECT 1 FROM %i WHERE
+				(meta_key = '_dp_has_rewrite_republish_copy' AND meta_value = %d AND post_id <> %d)
+				OR (meta_key = '_dp_original' AND meta_value = %d AND post_id <> %d
+				AND post_id IN (SELECT post_id FROM %i WHERE meta_key = '_dp_is_rewrite_republish_copy'))
+			) END",
+			$copy,
+			$wpdb->options,
+			JOB . $id,
+			$wpdb->postmeta,
+			$copy,
+			$id,
+			$id,
+			$copy,
+			$wpdb->postmeta
+		)
+	);
+}
+
+/**
  * Read the current job only if it belongs to this verified website.
  *
  * @param int $id Original WordPress post ID.
  */
 function job( int $id ): ?array {
-	global $wpdb;
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A retry must never observe an uncommitted receipt from a shared object cache.
-	$record = maybe_unserialize( $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, JOB . $id ) ) );
+	$record = maybe_unserialize( workflow_value( $id ) );
 	return is_array( $record ) && RestTools\preview_site_matches( $record ) ? $record : null;
 }
 
@@ -206,9 +236,10 @@ function original( $id ) {
 /**
  * Validate the native relationship and its Connector baseline before review.
  *
- * @param int $id Original WordPress post ID.
+ * @param int  $id Original WordPress post ID.
+ * @param bool $discard_existing Only for approved unmanaged discard.
  */
-function pair( int $id ) {
+function pair( int $id, bool $discard_existing = false ) {
 	$original = original( $id );
 	if ( is_wp_error( $original ) ) {
 		return $original;
@@ -219,14 +250,75 @@ function pair( int $id ) {
 	if ( is_wp_error( $draft ) ) {
 		return $draft;
 	}
-	if ( ! $draft || ( $record['copy_id'] ?? null ) !== $copy_id || 'draft' !== $draft->post_status || $draft->post_password
+	if ( ! $draft ) {
+		return Yoast\error( 'working_draft', 'No linked working draft was found. Check Yoast copy status before starting a new rewrite.' );
+	}
+	if ( $discard_existing || ! $record ) {
+		$check = discard_candidate( $original, $draft );
+		if ( is_wp_error( $check ) ) {
+			return $check;
+		}
+		if ( ! $discard_existing ) {
+			return Yoast\error( 'unmanaged', 'This linked draft has no Connector baseline. Starting again cannot create one. Review both copies and use discard_existing only if authorised to discard.' );
+		}
+		return array( $original, $draft, $check );
+	}
+	if ( ( $record['copy_id'] ?? null ) !== $copy_id || 'draft' !== $draft->post_status || $draft->post_password
 		|| ! in_array( $record['state'] ?? null, array( 'draft', 'scheduled', 'paused' ), true )
 		|| ! is_array( $record['live_base'] ?? null ) || ! is_array( $record['draft_base'] ?? null )
 		|| $draft->post_type !== $original->post_type || (int) get_post_meta( $copy_id, MANAGED, true ) !== $id
 		|| (int) get_post_meta( $copy_id, '_dp_original', true ) !== $id || ! ( new Permissions_Helper() )->is_rewrite_and_republish_copy( $draft ) ) {
-		return Yoast\error( 'working_draft', 'Start a Connector rewrite to establish a linked draft and a baseline for comparison.' );
+		return Yoast\error( 'working_draft', 'The rewrite record or relationship is inconsistent. Stop and inspect both copies and the schedule in Yoast.' );
 	}
 	return array( $original, $draft, $record );
+}
+
+/**
+ * Prove an exact native pair without assuming any historical baseline.
+ *
+ * @param \WP_Post $original Published post.
+ * @param \WP_Post $draft Working copy.
+ */
+function discard_candidate( \WP_Post $original, \WP_Post $draft ): array|\WP_Error {
+	global $wpdb;
+	$id   = $original->ID;
+	$copy = $draft->ID;
+	$fail = Yoast\error( 'relationship', 'The rewrite is scheduled, locked, already managed or inconsistent. Inspect both copies and schedules in Yoast. Do not restart.' );
+	if ( 'draft' !== $draft->post_status || $draft->post_password || $original->post_type !== $draft->post_type
+		|| array( (string) $copy ) !== get_post_meta( $id, '_dp_has_rewrite_republish_copy', false )
+		|| array( (string) $id ) !== get_post_meta( $copy, '_dp_original', false )
+		|| array( '1' ) !== get_post_meta( $copy, '_dp_is_rewrite_republish_copy', false )
+		|| metadata_exists( 'post', $copy, '_dp_has_rewrite_republish_copy' )
+		|| metadata_exists( 'post', $id, '_dp_is_rewrite_republish_copy' ) ) {
+		return $fail;
+	}
+	foreach ( array( $original, $draft ) as $post ) {
+		if ( null !== RestTools\option_bytes( JOB . $post->ID ) || metadata_exists( 'post', $post->ID, MANAGED )
+			|| ! Connector\MigrationEditor\idle( $post ) || wp_next_scheduled( 'publish_future_post', array( $post->ID ) ) ) {
+			return $fail;
+		}
+	}
+	foreach ( _get_cron_array() as $events ) {
+		foreach ( $events[ DUE ] ?? array() as $event ) {
+			if ( in_array( (int) ( $event['args'][0] ?? 0 ), array( $id, $copy ), true ) ) {
+				return $fail;
+			}
+		}
+	}
+	$other = workflow_value( $id, $copy );
+	if ( $wpdb->last_error || '0' !== $other ) {
+		return $fail;
+	}
+	if ( ! EMPTY_TRASH_DAYS || ! current_user_can( 'delete_post', $copy ) ) {
+		return Yoast\error( 'trash_unavailable', 'Recoverable Trash and permission to trash this draft are required. Leave both copies intact.', 403 );
+	}
+	return array(
+		'site'      => Connector\current_identity(),
+		'site_hash' => Connector\identity_fingerprint( Connector\current_identity() ),
+		'state'     => 'unmanaged',
+		'copy_id'   => $copy,
+		'current'   => fingerprint( array( $original->to_array(), $draft->to_array(), get_permalink( $original ) ) ),
+	);
 }
 
 /**
@@ -461,7 +553,7 @@ function plan( array $pair, string $action, int $when ) {
 	$comparison = array();
 	$conflicts  = array();
 	$omitted    = array();
-	foreach ( array_keys( $work['hashes'] + $record['draft_base'] ) as $key ) {
+	foreach ( array_keys( $work['hashes'] + ( $record['draft_base'] ?? array() ) ) as $key ) {
 		if ( ! $publishing || ( $work['hashes'][ $key ] ?? null ) === ( $record['draft_base'][ $key ] ?? null ) ) {
 			continue;
 		}
@@ -492,6 +584,10 @@ function plan( array $pair, string $action, int $when ) {
 		'date_utc'       => $when ? gmdate( 'c', $when ) : null,
 		'date_local'     => $when ? wp_date( 'Y-m-d H:i:s T', $when ) : null,
 	);
+	if ( 'discard_existing' === $action ) {
+		$review['live_content']  = $original->post_content;
+		$review['draft_content'] = $draft->post_content;
+	}
 	if ( $publishing && ! EMPTY_TRASH_DAYS ) {
 		$review['working_copy_after_publish'] = 'WordPress Trash is disabled. The working copy will be kept as an ordinary draft.';
 	}
@@ -597,10 +693,10 @@ function preview_stop( $input ) {
 	}
 	$id     = $input['id'] ?? null;
 	$action = $input['action'] ?? null;
-	if ( ! is_int( $id ) || ! in_array( $action, array( 'cancel', 'discard' ), true ) ) {
+	if ( ! is_int( $id ) || ! in_array( $action, array( 'cancel', 'discard', 'discard_existing' ), true ) ) {
 		return Yoast\error( 'input', 'Supply the original post ID and choose cancel or discard.', 400 );
 	}
-	$pair = pair( $id );
+	$pair = pair( $id, 'discard_existing' === $action );
 	return is_wp_error( $pair ) ? $pair : stage( $pair, $action, 0 );
 }
 
@@ -730,6 +826,11 @@ function complete_job( array $pair, array $plan, array $record, ?array $preview 
 	$actual   = array_filter( $after['hashes'], $verify, ARRAY_FILTER_USE_KEY );
 	ksort( $expected );
 	ksort( $actual );
+	if ( 'discard_existing' === ( $preview['action'] ?? '' ) && ( $after['hashes'] !== $plan['live']['hashes']
+		|| metadata_exists( 'post', $id, '_dp_has_rewrite_republish_copy' ) || $after_draft->post_content !== $pair[1]->post_content
+		|| 'draft' !== get_post_meta( $draft, '_wp_trash_meta_status', true ) ) ) {
+		return Yoast\error( 'verification', 'The original, rewrite link or recoverable copy changed. Discard rolled back.', 503 );
+	}
 	if ( $expected !== $actual ) {
 		return Yoast\error( 'verification', 'A WordPress hook changed a field outside the approved result. The rewrite was rolled back.', 503 );
 	}
@@ -761,7 +862,7 @@ function apply( $input ) {
 	if ( ! is_array( $saved ) || ( $saved['owner'] ?? null ) !== $owner || ( $saved['original'] ?? null ) !== $id
 		|| ! is_string( $saved['token_hash'] ?? null ) || ! hash_equals( $saved['token_hash'], $hash ) || ! RestTools\preview_site_matches( $saved )
 		|| ! is_int( $saved['expires'] ?? null ) || time() >= $saved['expires'] || ! is_int( $saved['copy_id'] ?? null ) || $saved['copy_id'] < 1
-		|| ! in_array( $saved['action'] ?? null, array( 'schedule', 'cancel', 'discard', 'publish' ), true )
+		|| ! in_array( $saved['action'] ?? null, array( 'schedule', 'cancel', 'discard', 'discard_existing', 'publish' ), true )
 		|| ! is_int( $saved['when'] ?? null ) || ( 'schedule' === $saved['action'] ? $saved['when'] < 1 : 0 !== $saved['when'] )
 		|| ! RestTools\valid_digest( $saved['signature'] ?? null ) || ! RestTools\valid_digest( $saved['job_revision'] ?? null ) ) {
 		return Yoast\error( 'expired', 'The preview is no longer available for this account.', 410 );
@@ -785,7 +886,7 @@ function apply( $input ) {
 			if ( get_option( PREVIEW . $owner ) !== $saved ) {
 				return Yoast\error( 'stale', 'The active review changed before this request ran.' );
 			}
-			$pair = pair( $id );
+			$pair = pair( $id, 'discard_existing' === $saved['action'] );
 			if ( is_wp_error( $pair ) ) {
 				return $pair;
 			}
@@ -822,6 +923,7 @@ function apply( $input ) {
 				case 'cancel':
 					$record['state'] = 'draft';
 					break;
+				case 'discard_existing':
 				case 'discard':
 					$record['state'] = 'discarded';
 					return complete_job( $pair, $plan, $record, $saved );
