@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.17.0
+Stable tag: 2.18.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -772,6 +772,10 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.18.0 =
+* Record which page failed a comparison and why, using fixed diagnostic codes without private response data.
+* Recognise supplementary recording layout checks from the private runner. These checks leave the comparison incomplete and grant no approval.
 
 = 2.17.0 =
 

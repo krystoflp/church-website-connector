@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
 
 const SIDES      = array( 'original', 'draft', 'both' );
 const DIRECTIVES = array( 'object-src', 'script-src-elem', 'script-src-attr', 'script-src', 'style-src-elem', 'style-src-attr', 'style-src', 'img-src', 'font-src', 'connect-src', 'frame-src', 'worker-src', 'default-src', 'other', 'none' );
-const REASONS    = array( 'external-origin', 'embedded-pdf-blocked', 'google-analytics-blocked', 'local-mapping', 'unsupported-local', 'missing-local', 'unavailable-local', 'inline', 'generated', 'restricted', 'script-error', 'page-unavailable', 'runner', 'interaction', 'paused', 'differences', 'state-changed' );
+const REASONS    = array( 'external-origin', 'embedded-pdf-blocked', 'google-analytics-blocked', 'local-mapping', 'unsupported-local', 'missing-local', 'unavailable-local', 'inline', 'generated', 'restricted', 'script-error', 'page-unavailable', 'page-request', 'page-status', 'page-type', 'page-protection', 'page-preview', 'page-policy', 'page-signed-in', 'page-markup', 'page-embed', 'recording-mismatch', 'recording-layout', 'runner', 'interaction', 'paused', 'differences', 'state-changed' );
 
 /**
  * Keep an unresolved difference across administrators and session expiry.
@@ -81,6 +81,9 @@ function incomplete( array $job, array $input ): array|\WP_Error {
 	$message            = sprintf( '%s, %s, %s. Check the private report and resume after correction. No approval recorded.', $rows[0]['side'], $rows[0]['directive'], $rows[0]['category'] );
 	if ( in_array( 'google-analytics-blocked', array_column( $rows, 'category' ), true ) ) {
 		$message .= ' Google Analytics was blocked. Any captures are supplementary and cannot confirm the full page.';
+	}
+	if ( in_array( 'recording-layout', array_column( $rows, 'category' ), true ) ) {
+		$message .= ' Supplementary layout only. Player rendering, playback and keyboard access remain unverified. No transfer approval.';
 	}
 	if ( ! remember( $job, 'incomplete', $message ) ) {
 		return RestTools\error( 'migration_storage', 'Check the native comparison status before resuming.', 409 );
