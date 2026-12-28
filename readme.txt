@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.18.0
+Stable tag: 2.19.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -772,6 +772,12 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.19.0 =
+* Review generated WS Form actions and create drafts without email.
+* Schedule and cancel removal of one category from a published post.
+* Audit crawler directives, download headers and sitemap exposure.
+* Inspect saved Page Hero and Layout title suppression.
 
 = 2.18.0 =
 * Record which page failed a comparison and why, using fixed diagnostic codes without private response data.

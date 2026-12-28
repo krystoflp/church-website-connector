@@ -43,6 +43,21 @@ function describe( \WP_Post $element ): array {
 			$result[ $field ] = '';
 		}
 	}
+	$hero = 'block' === $result['type'] && 'page-hero' === $result['block_type'];
+	if ( $hero || 'layout' === $result['type'] ) {
+		$key   = $hero ? '_generate_disable_title' : '_generate_disable_content_title';
+		$flags = get_post_meta( $id, $key, false );
+		$known = defined( 'GP_PREMIUM_VERSION' ) && version_compare( GP_PREMIUM_VERSION, '2.5.6', '>=' ) && version_compare( GP_PREMIUM_VERSION, '2.6', '<' );
+		$flag  = $known && is_array( $flags ) && 1 === count( $flags ) ? match ( $flags[0] ) {
+			'true', '1', 'on' => true, '', '0' => false, default => null,
+		} : null;
+		$result['title_suppression'] = array(
+			'content'         => $flag,
+			'archive'         => $hero ? $flag : null,
+			'archive_control' => $hero,
+			'content_scope'   => $hero ? 'singular' : 'layout',
+		);
+	}
 	foreach ( RULES as $group => $key ) {
 		$value = get_post_meta( $id, $key, true );
 		$rules = array();

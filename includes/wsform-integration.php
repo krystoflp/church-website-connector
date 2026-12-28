@@ -24,8 +24,8 @@ function definition(): array {
 		'constant'   => 'WS_FORM_VERSION',
 		'minimum'    => '1.12.20',
 		'before'     => '1.13',
-		'tested'     => '1.12.20 Pro',
-		'interfaces' => array( '\\WS_Form_Common::can_user' ),
+		'tested'     => '1.12.20 and 1.12.27 Pro',
+		'interfaces' => array( '\\WS_Form_Common::can_user', '\\WS_Form_Action::update_form', '\\WS_Form_Config::get_meta_keys', '\\WS_Form_Common::build_data_grid_meta' ),
 		'operations' => array_column( Operation::cases(), 'value' ),
 	);
 }
@@ -84,7 +84,11 @@ function schema(): array {
 			),
 		),
 		'create'        => array(
-			'design' => array(
+			'no_email' => array(
+				'type'        => 'boolean',
+				'description' => 'Omit Send Email at creation. Submissions are still stored.',
+			),
+			'design'   => array(
 				'type'        => 'object',
 				'description' => 'A labelled draft with up to 20 tabs, 100 sections and 100 requested fields, subject to the native limit. Give each tab, section and field a label. Omit existing IDs, actions and conditionals. WS Form appends its standard consent checkbox and Submit button.',
 			),
@@ -129,7 +133,8 @@ function json_array( mixed $data ): array {
 
 function design( int $id ): array {
 	$value = json_array( ai( $id )->form_get() );
-	unset( $value['actions'], $value['conditionals'] );
+	// WS Form 1.12.27 adds spam settings outside the editable layout.
+	unset( $value['actions'], $value['conditionals'], $value['spam'] );
 	return $value;
 }
 
@@ -584,22 +589,34 @@ function prepare( array $target, array $item, mixed $operation, array $changes )
 		return unpublished_changes_error( $item, $target['id'] );
 	}
 	if ( Operation::Create === $op ) {
-		if ( array_keys( $changes ) !== array( 'design' ) ) {
-			return I\error( 'fields', 'Create a form using only a design object.' );
+		$silent = $changes['no_email'] ?? false;
+		if ( ! isset( $changes['design'] ) || array_diff( array_keys( $changes ), array( 'design', 'no_email' ) ) || ! is_bool( $silent ) || ( array_key_exists( 'no_email', $changes ) && null === $changes['no_email'] ) ) {
+			return I\error( 'fields', 'Create a form using a design and optional no_email boolean.' );
 		}
 		$clean = validate_design( $changes['design'], true );
 		if ( is_wp_error( $clean ) ) {
 			return $clean;
 		}
 		return array(
-			'changes' => array( 'design' => $clean ),
+			'changes' => array(
+				'design'   => $clean,
+				'no_email' => $silent,
+			),
 			'diff'    => array(
-				'design' => array(
+				'design'  => array(
 					'before' => null,
 					'after'  => creation_layout( $clean ),
 				),
+				'actions' => array(
+					'before' => null,
+					'after'  => creation_actions( $silent ),
+				),
+				'routes'  => array(
+					'before' => null,
+					'after'  => array(),
+				),
 			),
-			'warning' => 'Creates a draft including the standard WS Form consent checkbox and Submit button shown in the design. Publishing requires a separate approval.',
+			'warning' => 'Creates a draft including the standard WS Form consent checkbox and Submit button shown in the design. Save Submission stores entries. Publishing requires a separate approval.',
 		);
 	}
 	if ( Operation::Publish === $op || Operation::Unpublish === $op ) {
@@ -867,7 +884,7 @@ function write( array $target, array $item, mixed $operation, array $changes ) {
 		return I\error( 'forbidden', 'Automatic publication requires publish_form permission.', 403 );
 	}
 	if ( Operation::Create === $op ) {
-		return create_form( $target, $changes['design'] );
+		return create_form( $target, $changes['design'], $changes['no_email'] );
 	}
 	// Claiming an approval runs hooks, including the native editor's first publication.
 	$current = I\read( $target );
@@ -1228,13 +1245,137 @@ function still_draft( \WS_Form_Form $form ): bool {
 }
 
 /**
+ * Use the native layout builder because the JSON importer always adds email.
+ *
+ * @param int   $id Allocated form.
+ * @param array $design Reviewed import.
+ */
+function silent_layout( int $id, array $design ): void {
+	$ai     = ai( $id );
+	$fields = array();
+	$layout = array();
+	$source = json_decode( wp_json_encode( $design ) );
+	foreach ( $source->groups as $g => $group ) {
+		$key                               = 'group_' . $g;
+		$layout['group_meta_data'][ $key ] = array( 'label' => $group->label );
+		foreach ( $group->sections as $s => $section ) {
+			$settings = array(
+				'label' => $section->label,
+				'ai_id' => $s + 1,
+			);
+			$width    = $ai->breakpoint_width_factor_from( $section );
+			if ( null !== $width ) {
+				$settings['width_factor'] = $width;
+			}
+			if ( isset( $section->meta->label_render ) ) {
+				$settings['label_render'] = $section->meta->label_render;
+			}
+			$layout['section_meta_data'][ $key ][ 'section_' . $s ] = $settings + $ai->breakpoint_widths_to_meta( $ai->breakpoint_widths_parse( $section ) );
+			foreach ( $section->fields as $f => $field ) {
+				$meta     = (array) ( $field->meta ?? array() );
+				$fields[] = array(
+					'id'            => $field->id,
+					'type'          => $field->type,
+					'label'         => $field->label,
+					'label_field'   => $field->label,
+					'required'      => \WS_Form_Common::is_true( $meta['required'] ?? '' ),
+					'default_value' => $meta['default_value'] ?? '',
+					'placeholder'   => $meta['placeholder'] ?? '',
+					'help'          => $meta['help'] ?? '',
+					'pattern'       => '',
+					'input_mask'    => false,
+					'visible'       => true,
+					'width_factor'  => $meta['width_factor'] ?? 1,
+					'meta'          => $ai->breakpoint_widths_prepare_field_meta( $field ),
+					'group_index'   => $g,
+					'section_index' => $s,
+					'sort_index'    => $f,
+				);
+			}
+		}
+	}
+	$row      = array(
+		'id'       => 1,
+		'required' => 'on',
+		'data'     => array( __( 'I consent to #blog_name storing my submitted information so they can respond to my inquiry', 'ws-form' ) ),
+	);
+	$controls = array(
+		'opt_in_field' => array(
+			'type'  => 'checkbox',
+			'label' => __( 'GDPR', 'ws-form' ),
+			'meta'  => array( 'data_grid_checkbox' => \WS_Form_Common::build_data_grid_meta( 'data_grid_checkbox', false, false, array( $row ) ) ),
+		),
+		'submit'       => array( 'type' => 'submit' ),
+	);
+	\WS_Form_Action::update_form( $id, false, false, false, array( 'label' => $design['label'] ), $fields, $layout, $controls, array( 'message', 'database' ) );
+}
+
+/**
+ * Describe exactly the permitted draft actions.
+ *
+ * @param bool $silent Omit mail.
+ */
+function creation_actions( bool $silent ): array {
+	$actions = array();
+	if ( ! $silent ) {
+		$actions[] = array(
+			'type'    => 'email',
+			'enabled' => true,
+			'to'      => array( '#blog_admin_email' ),
+			'cc'      => array(),
+			'bcc'     => array(),
+		);
+	}
+	$actions[] = array(
+		'type'    => 'message',
+		'enabled' => true,
+	);
+	$actions[] = array(
+		'type'    => 'database',
+		'enabled' => true,
+	);
+	return $actions;
+}
+
+/**
+ * Reject extra routes and unapproved actions.
+ *
+ * @param array $item Fresh native item.
+ * @param bool  $silent Omit mail.
+ */
+function actions_match( array $item, bool $silent ): bool {
+	$meta   = json_array( $item['raw'] )['meta'];
+	$config = $item['data']['configuration'];
+	if ( $config['routes'] || ! is_array( $meta['conditional']['groups'] ?? null ) || ! is_array( $meta['action']['groups'] ?? null ) || 1 !== count( $meta['action']['groups'] ) ) {
+		return false;
+	}
+	foreach ( $meta['conditional']['groups'] as $group ) {
+		if ( array() !== ( $group['rows'] ?? null ) ) {
+			return false;
+		}
+	}
+	$actual = array();
+	foreach ( $config['actions'] as $action ) {
+		$entry = array_intersect_key( $action, array_flip( array( 'type', 'enabled' ) ) );
+		if ( 'email' === $action['type'] ) {
+			foreach ( array( 'to', 'cc', 'bcc' ) as $key ) {
+				$entry[ $key ] = $action['values'][ $key ] ?? array();
+			}
+		}
+		$actual[] = $entry;
+	}
+	return creation_actions( $silent ) === $actual;
+}
+
+/**
  * Create one draft and report its allocated ID if a subsequent native step fails.
  *
  * @param array $target Validated creation target without a native form ID.
  * @param array $design Approved layout with temporary field references.
+ * @param bool  $silent Omit mail.
  * @return array|\WP_Error Verified draft or a recovery message safe to show to the client.
  */
-function create_form( array $target, array $design ): array|\WP_Error {
+function create_form( array $target, array $design, bool $silent ): array|\WP_Error {
 	$expected    = creation_layout( $design );
 	$import      = $design;
 	$field_count = 0;
@@ -1260,13 +1401,27 @@ function create_form( array $target, array $design ): array|\WP_Error {
 	};
 	$form->label = $design['label'];
 	try {
+		if ( $silent ) {
+			$grid                 = json_array( \WS_Form_Config::get_meta_keys()['action']['default'] );
+			$grid['groups']       = array(
+				array(
+					'id'   => 0,
+					'rows' => array(),
+				),
+			);
+			$form->meta['action'] = $grid;
+		}
 		$id = (int) $form->db_create( false );
 		if ( $id < 1 || ! still_draft( $form ) ) {
 			return $failure( 'WS Form could not initialise the draft.' );
 		}
 		$target['id'] = $id;
 		$ai           = ai( $id );
-		$ai->form_create_json( wp_json_encode( $import ) );
+		if ( $silent ) {
+			silent_layout( $id, $import );
+		} else {
+			$ai->form_create_json( wp_json_encode( $import ) );
+		}
 		$after = I\read( $target );
 		if ( is_wp_error( $after ) || 'draft' !== $after['data']['status'] || ! design_matches( $expected, $after['data']['design'], false ) ) {
 			return $failure( 'The saved draft layout differs from the approved layout or could not be read.' );
@@ -1286,8 +1441,8 @@ function create_form( array $target, array $design ): array|\WP_Error {
 		if ( $edited ) {
 			$after = I\read( $target );
 		}
-		if ( is_wp_error( $after ) || 'draft' !== $after['data']['status'] || false !== $form->db_read_published() || ! design_matches( $expected, $after['data']['design'] ) ) {
-			return $failure( 'The saved draft differs from the approved design or could not be read.' );
+		if ( is_wp_error( $after ) || 'draft' !== $after['data']['status'] || false !== $form->db_read_published() || ! actions_match( $after, $silent ) || ! design_matches( $expected, $after['data']['design'] ) ) {
+			return $failure( 'The saved draft differs from the approved design or actions, or could not be read.' );
 		}
 	} catch ( \Throwable ) {
 		// Keep the recovery ID, but never forward a vendor exception containing private form data.
