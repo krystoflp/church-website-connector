@@ -8,6 +8,22 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets a
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## WS Form email rules and notification routing in 2.21.0
+
+In private review, check each rule's `complete` flag and any
+`requires_native_review` entries in both snapshots. Check the compared field
+IDs, case sensitivity and invalid and reset branches. Partial results require
+native review.
+
+For one visitor email action, supply `{"to":["#field(3)"]}` under
+`configuration.values`, using the actual primary email field ID. For the
+administrator action, change only `{"reply_to_email":"#field(3)"}`.
+Keep the office To and fixed site From unchanged. CC and BCC require literals.
+Review one action per draft edit. Approve any removed recipients explicitly.
+Check `to_field` and `reply_to_field` on read-back and after separate
+publication approval. Verify generated headers in isolation before relying
+on delivery. Never send a test message to a live visitor.
+
 ## Review forms and SEO in 2.20.0
 
 Use an authorised administrator on the bound site. For WS Form PRO, request

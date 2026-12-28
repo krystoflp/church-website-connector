@@ -81,6 +81,21 @@ function access_rules( array $meta, string $prefix, array &$issues ): array {
 }
 
 /**
+ * Selecting a native field adds these defaults even on validity effects.
+ * Reject variable expressions, multiple values and unknown properties.
+ *
+ * @param mixed $node Comparison or effect.
+ * @param array $keys Supported properties.
+ */
+function single_field_node( mixed $node, array $keys ): bool {
+	return is_array( $node )
+		&& ( ! array_key_exists( 'variable', $node ) || '' === $node['variable'] )
+		&& ( ! array_key_exists( 'multiple', $node ) || false === $node['multiple'] )
+		&& in_array( $node['object_row_id'] ?? '', array( '', 0, '0' ), true )
+		&& ! array_diff( array_keys( $node ), array_merge( $keys, array( 'variable', 'multiple', 'object_row_id' ) ) );
+}
+
+/**
  * Return only allowlisted operations and references. Never return rule literals.
  *
  * @param array $form Native snapshot.
@@ -144,13 +159,34 @@ function inspect_logic( array $form ): array {
 						'type'    => $type,
 						'enabled' => $enabled,
 					);
+					if ( 'email' === $type ) {
+						$destinations = $data['meta']['action_email_to'] ?? array();
+						$reply        = $data['meta']['action_email_reply_to_email'] ?? '';
+						foreach ( (array) $destinations as $destination ) {
+							$to = $destination['action_email_email'] ?? '';
+							if ( ! valid_address( $to, $fields ) || ! is_array( $destinations ) || ! array_is_list( $destinations ) ) {
+								$issues[] = "Invalid To for action $id";
+							} elseif ( str_starts_with( $to, '#field(' ) ) {
+								if ( 1 !== count( $destinations ) ) {
+									$issues[] = "Mixed To for action $id";
+								}
+								$actions[ $id ]['to_field'] = (int) substr( $to, 7 );
+							}
+						}
+						if ( '' !== $reply && ! valid_address( $reply, $fields ) ) {
+							$issues[] = "Invalid Reply-To for action $id";
+						} elseif ( str_starts_with( $reply, '#field(' ) ) {
+							$actions[ $id ]['reply_to_field'] = (int) substr( $reply, 7 );
+						}
+					}
 					continue;
 				}
 				if ( isset( $rules[ $id ] ) || array_diff( array_keys( $data ), array( 'if', 'then', 'else' ) ) || empty( $data['if'] ) || ! is_array( $data['if'] ) || ! array_is_list( $data['if'] ) ) {
 					$issues[] = "Invalid rule $id";
 					continue;
 				}
-				$rule = array(
+				$issue_count = count( $issues );
+				$rule        = array(
 					'enabled' => $enabled,
 					'if'      => array(),
 					'then'    => array(),
@@ -165,7 +201,7 @@ function inspect_logic( array $form ): array {
 					foreach ( $set['conditions'] as $test ) {
 						$left  = review_id( $test['object_id'] ?? null );
 						$right = review_id( $test['value'] ?? null );
-						if ( 'field' !== ( $test['object'] ?? null ) || ! isset( $fields[ $left ], $fields[ $right ] ) || (string) $right !== (string) $test['value'] || ! empty( $test['object_row_id'] ) || ! in_array( $test['logic'] ?? '', array( 'field_match', 'field_match_not' ), true ) || ! in_array( $test['logic_previous'] ?? '', array( '||', '&&' ), true ) || ! is_bool( $test['case_sensitive'] ?? null ) || array_diff( array_keys( $test ), array( 'id', 'logic', 'logic_previous', 'object', 'object_id', 'object_row_id', 'value', 'case_sensitive' ) ) ) {
+						if ( 'field' !== ( $test['object'] ?? null ) || ! isset( $fields[ $left ], $fields[ $right ] ) || (string) $right !== (string) $test['value'] || ! in_array( $test['logic'] ?? '', array( 'field_match', 'field_match_not' ), true ) || ! in_array( $test['logic_previous'] ?? '', array( '||', '&&' ), true ) || ! is_bool( $test['case_sensitive'] ?? null ) || ! single_field_node( $test, array( 'id', 'logic', 'logic_previous', 'object', 'object_id', 'value', 'case_sensitive' ) ) ) {
 							$issues[] = "Unsupported comparison or field in rule $id";
 							continue;
 						}
@@ -190,7 +226,7 @@ function inspect_logic( array $form ): array {
 					foreach ( $data[ $branch ] as $effect ) {
 						$ref = review_id( $effect['object_id'] ?? null );
 						$op  = $effect['action'] ?? '';
-						if ( ! is_array( $effect ) || ! empty( $effect['object_row_id'] ) || array_diff( array_keys( $effect ), array( 'object', 'object_id', 'object_row_id', 'action', 'id', 'value' ) ) ) {
+						if ( ! single_field_node( $effect, array( 'object', 'object_id', 'action', 'id', 'value' ) ) ) {
 									$issues[] = "Unknown $branch effect in rule $id";
 							continue;
 						}
@@ -209,7 +245,8 @@ function inspect_logic( array $form ): array {
 						}
 					}
 				}
-				$rules[ $id ] = $rule;
+				$rule['complete'] = count( $issues ) === $issue_count;
+				$rules[ $id ]     = $rule;
 			}
 		}
 	}

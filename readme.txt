@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.20.0
+Stable tag: 2.21.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -772,6 +772,11 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.21.0 =
+
+* Recognise native single-field comparison and validity defaults. Mark incomplete rules for review.
+* Allow one validated email field as the sole To recipient. Identify To and Reply-To fields separately during private review. Require draft-only routing edits.
 
 = 2.20.0 =
 
