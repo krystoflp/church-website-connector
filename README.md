@@ -8,6 +8,31 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets a
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## Review forms and SEO in 2.20.0
+
+Use an authorised administrator on the bound site. For WS Form PRO, request
+\`get-integration-item\` with \`private_review=true\` and edit permission. Protect
+the private response. Inspect login restrictions, groups, comparisons, both
+branches and disabled targets. Unsupported rules need native review.
+Readiness concerns configuration only. Verify delivery, accessibility,
+visual layout and recovery separately.
+
+Preview one \`update\` using \`configuration.rule\` or \`configuration.style_id\`.
+Choose an existing published style or the site default. These edits require
+draft-only saving. Review recipients, both branches and the previous value
+before applying. Read back and recheck the draft. Publication requires its
+own approval. Restore a previous choice through a fresh reviewed edit.
+
+For an editable post or category, request \`compare_seo=true\` through the
+enabled provider. Plugin management permission is required to inspect
+inactive storage. Check unmapped values in the provider and compare public
+metadata, sitemap and restricted files separately. This does not switch plugins.
+
+For leading empty headings the migration trial can propose a neutral native
+margin. Validate the exact candidate in the editor and compare the complete
+page at every width. Require manual approval of the accessibility change,
+recovery verification and separate publication approval.
+
 ## ChurchWeb menu and post attribution
 
 From 2.7.0, open ChurchWeb in the WordPress admin menu. Settings opens the existing Connector controls. Old Settings bookmarks still work.

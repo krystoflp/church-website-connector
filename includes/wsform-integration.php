@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit;
 const SETTINGS = array( 'label_render_off', 'submit_on_enter', 'invalid_field_focus' );
 
 require_once __DIR__ . '/wsform-configuration.php';
+require_once __DIR__ . '/wsform-review.php';
 require_once __DIR__ . '/enum-ws-form-node-kind.php';
 require_once __DIR__ . '/enum-ws-form-operation.php';
 
@@ -206,13 +207,17 @@ function read( array $target ) {
 		}
 	}
 	$public_copy = $public ?? array();
-	if ( 'publish' === $raw_array['status'] && ! isset( $public ) ) {
+	if ( ! isset( $public ) ) {
 		$snapshot    = model( $target['id'] )->db_read_published();
 		$public_copy = $snapshot ? json_array( $snapshot ) : array();
 	}
-	$config = configuration( $raw_array );
+	$state['public_design_hash'] = publication_hash( $public_copy );
+	$state['style_catalogue']    = I\fingerprint( style_catalogue() );
+	$config                      = configuration( $raw_array );
 	return array(
-		'data'          => array(
+		'published_copy'         => $public_copy,
+		'unexpected_public_copy' => 'publish' !== $raw_array['status'] && ! empty( $public_copy ),
+		'data'                   => array(
 			'configuration'         => $config,
 			'audit'                 => audit_configuration( $raw_array, $config, $public_copy ),
 			'breakpoints'           => ai()->breakpoint_widths_legend(),
@@ -223,9 +228,9 @@ function read( array $target ) {
 			'auto_publish'          => $auto_publish,
 			'auto_publish_conflict' => $pending ?? false,
 		),
-		'state'         => $state,
-		'raw'           => $raw,
-		'pending_areas' => $differences ?? array(),
+		'state'                  => $state,
+		'raw'                    => $raw,
+		'pending_areas'          => $differences ?? array(),
 	);
 }
 
@@ -632,16 +637,20 @@ function prepare( array $target, array $item, mixed $operation, array $changes )
 		);
 		$warning     = 'Unpublishing removes the visitor-facing form and keeps its draft.';
 		if ( Operation::Publish === $op ) {
-			$publication['after']  = 'Publish the current draft design';
-			$publication['review'] = array(
+			$guard = publication_guard( $item );
+			if ( is_wp_error( $guard ) ) {
+				return $guard; }
+			$publication['snapshot'] = $guard;
+			$publication['after']    = 'Publish the current draft design';
+			$publication['review']   = array(
 				'form_id'           => $target['id'],
 				'form_label'        => $item['data']['label'],
 				'edit_url'          => admin_url( 'admin.php?page=ws-form-edit&id=' . $target['id'] ),
 				'connector_shows'   => array( 'Form title, tabs, sections and fields', 'Selected form settings: label_render_off, submit_on_enter, invalid_field_focus' ),
-				'review_in_ws_form' => array( 'Actions, including notification destinations', 'Conditional rules', 'Other native form and field settings' ),
+				'review_in_ws_form' => array( 'Unsupported actions or notification destinations', 'Unsupported conditional rules', 'Other native form and field settings outside the private review' ),
 			);
 
-			$warning  = 'This publishes the entire saved draft. Show the form name, ID and editor link. Use get-integration-item for its layout and supported settings. Ask the user to check actions, notification destinations, conditional rules and other native settings in that editor before approving publication.';
+			$warning  = 'This publishes the entire saved draft. Show the form name, ID and editor link. Use get-integration-item for its layout and supported settings. Use private_review for actions, notification destinations and conditional rules. Check unsupported and other native settings in that editor before approving publication.';
 			$warning .= ' ' . implode( ' ', $item['data']['audit']['warnings'] ?? array() );
 		}
 		return array(
@@ -898,6 +907,11 @@ function write( array $target, array $item, mixed $operation, array $changes ) {
 		return I\error( 'stale', 'The form or its publication setting changed during approval. Preview the edit again.', 409 );
 	}
 
+	if ( Operation::Unpublish !== $op && 'publish' === $item['data']['status'] && $item['data']['auto_publish'] ) {
+		$guard = publication_guard( $current );
+		if ( is_wp_error( $guard ) ) {
+			return $guard; }
+	}
 	$id      = $target['id'];
 	$form    = model( $id );
 	$success = array(
@@ -932,6 +946,9 @@ function write( array $target, array $item, mixed $operation, array $changes ) {
 			return I\error( 'readback', 'Other native design values changed while WS Form saved the draft. Review those changes before publishing.', 502 );
 		}
 	}
+	$guard = publication_guard( $expected );
+	if ( is_wp_error( $guard ) ) {
+		return $guard; }
 	$result = publish_reviewed( $form, $expected );
 	if ( is_wp_error( $result ) ) {
 		if ( Operation::Publish !== $op ) {

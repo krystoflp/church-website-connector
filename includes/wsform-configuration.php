@@ -29,12 +29,14 @@ const SPAM_KEYS = array( 'honeypot', 'random_text', 'spam_threshold' );
 function configuration_schema(): array {
 	return array(
 		'type'        => 'object',
-		'description' => 'Use update with configuration only. Supply spam or one action_id and values. Recipients are lists of literal addresses. Use confirm_replacement=true to remove existing addresses. Reply-To accepts #field(id) for an email field. Use the active message editor. Expiry applies to new records. The deletion method also affects existing expiry dates.',
+		'description' => 'Use update with configuration only. Supply rule, style_id, spam or one action_id and values. Recipients are lists of literal addresses. Use confirm_replacement=true to remove existing addresses. Reply-To accepts #field(id) for an email field. Use the active message editor. Expiry applies to new records. The deletion method also affects existing expiry dates.',
 		'spam'        => array(
 			'honeypot'       => 'boolean',
 			'random_text'    => 'boolean',
 			'spam_threshold' => 'integer 0–100',
 		),
+		'rule'        => 'Use id with enabled, or id, group and condition (zero based) with compare field_match or field_match_not. To redirect a branch use id, branch (then or else), zero-based effect and enabled action_id of the same type. Draft only.',
+		'style_id'    => 'Published WS Form style ID, or 0 for site default. Draft only.',
 		'email'       => MAIL_KEYS,
 		'message'     => array( 'message' ),
 		'database'    => array(
@@ -150,9 +152,9 @@ function action_keys( array $action ): array {
  * @param array $meta Native metadata.
  */
 function action_rows( array $meta ): \Generator {
-	foreach ( $meta['action']['groups'] ?? array() as $g => $group ) {
-		foreach ( $group['rows'] ?? array() as $r => $row ) {
-			$action = json_decode( (string) ( $row['data'][1] ?? '' ), true );
+	foreach ( (array) ( $meta['action']['groups'] ?? array() ) as $g => $group ) {
+		foreach ( (array) ( $group['rows'] ?? array() ) as $r => $row ) {
+			$action = json_decode( is_string( $row['data'][1] ?? null ) ? $row['data'][1] : '', true );
 			yield array( $g, $r, $row, is_array( $action ) ? $action : array(), ! empty( $group['disabled'] ) );
 		}
 	}
@@ -165,11 +167,11 @@ function action_rows( array $meta ): \Generator {
  */
 function routing_rules( array $meta ): array {
 	$routes = array();
-	foreach ( $meta['conditional']['groups'] ?? array() as $group ) {
-		foreach ( $group['rows'] ?? array() as $row ) {
-			$rule = json_decode( (string) ( $row['data'][1] ?? '' ), true );
+	foreach ( (array) ( $meta['conditional']['groups'] ?? array() ) as $group ) {
+		foreach ( (array) ( $group['rows'] ?? array() ) as $row ) {
+			$rule = json_decode( is_string( $row['data'][1] ?? null ) ? $row['data'][1] : '', true );
 			foreach ( array( 'then', 'else' ) as $branch ) {
-				foreach ( $rule[ $branch ] ?? array() as $effect ) {
+				foreach ( (array) ( $rule[ $branch ] ?? array() ) as $effect ) {
 					if ( 'action' === ( $effect['object'] ?? '' ) ) {
 						$routes[] = array(
 							'rule_id'   => $row['id'],
@@ -294,14 +296,30 @@ function audit_configuration( array $form, array $config, array $published ): ar
 		$values = $action['values'];
 		switch ( $action['type'] ) {
 			case 'email':
-				$addresses                      = array_merge( $values['to'], $values['cc'], $values['bcc'], array( $values['reply_to_email'], $values['from_email'] ) );
-				$checks['sender_domain'][ $id ] = is_email( $values['from_email'] ) ? substr( strrchr( $values['from_email'], '@' ), 1 ) : 'unknown';
+				$reply                          = $values['reply_to_email'] ?? '';
+				$sender                         = $values['from_email'] ?? '';
+				$checks['sender_domain'][ $id ] = is_string( $sender ) && is_email( $sender ) ? substr( strrchr( $sender, '@' ), 1 ) : 'unknown';
 				if ( 'unknown' === $checks['notification'] ) {
 					$checks['notification'] = 'verified';
 				}
-				if ( ! in_array( 'submit', $action['events'], true ) || ! $values['to'] || array_filter( $addresses, static fn( $address ) => ! valid_address( $address, $fields ) ) ) {
-					$checks['warnings'][]   = "Check recipient, sender or Reply-To mapping for action $id.";
+				if ( ! in_array( 'submit', (array) $action['events'], true ) ) {
+					$checks['warnings'][]   = "Missing submit trigger for action $id.";
 					$checks['notification'] = 'warning';
+				}
+				$mappings  = array(
+					'To'       => $values['to'] ?? array(),
+					'CC'       => $values['cc'] ?? array(),
+					'BCC'      => $values['bcc'] ?? array(),
+					'From'     => array( $sender ),
+					'Reply-To' => '' === $reply ? array() : array( $reply ),
+				);
+				$addresses = array();
+				foreach ( $mappings as $label => $items ) {
+					if ( ! is_array( $items ) || ( 'To' === $label && ! $items ) || array_filter( $items, static fn( $address ) => ! valid_address( $address, $fields ) ) ) {
+						$checks['warnings'][]   = "Check $label mapping for action $id.";
+						$checks['notification'] = 'warning';
+					}
+					$addresses = array_merge( $addresses, array_filter( (array) $items, 'is_string' ) );
 				}
 				if ( 'unknown' === $checks['test_destinations'] ) {
 					$checks['test_destinations'] = 'verified';
@@ -338,6 +356,20 @@ function audit_configuration( array $form, array $config, array $published ): ar
  */
 function configuration_patch( array $form, array $request ) {
 	$meta = $form['meta'];
+	if ( array_keys( $request ) === array( 'rule' ) && is_array( $request['rule'] ) ) {
+		return rule_patch( $form, $request['rule'] );
+	}
+	if ( array_keys( $request ) === array( 'style_id' ) ) {
+		$id = $request['style_id'];
+		if ( ! is_int( $id ) || $id < 0 || ! class_exists( '\WS_Form_Style' ) || ! \WS_Form_Common::can_user( 'read_form_style' ) ) {
+			return I\error( 'style', 'Select a published native style with style read permission.' );
+		}
+		$styles = style_catalogue();
+		if ( ! isset( $styles[ $id ] ) ) {
+			return I\error( 'style', 'Select an available native style.' );
+		}
+		return array( 'style_id' => (string) $id );
+	}
 	if ( array_keys( $request ) === array( 'spam' ) ) {
 		$spam = $request['spam'];
 		if ( ! is_array( $spam ) || ! $spam || array_diff( array_keys( $spam ), SPAM_KEYS ) ) {
@@ -457,6 +489,24 @@ function preview_configuration( array $item, array $request, string $warning ) {
 	$patch = configuration_patch( $form, $request );
 	if ( is_wp_error( $patch ) ) {
 		return $patch;
+	}
+	if ( isset( $patch['conditional'] ) || isset( $patch['style_id'] ) ) {
+		if ( 'publish' === $form['status'] && $item['data']['auto_publish'] ) {
+			return I\error( 'draft', 'These changes require a draft-only edit.' );
+		}
+		$after         = $form;
+		$after['meta'] = $patch + $form['meta'];
+		$before_view   = review_snapshot( $form );
+		$after_view    = review_snapshot( $after );
+		if ( isset( $patch['style_id'] ) ) {
+			$before_view = array( 'style_id' => (int) ( $form['meta']['style_id'] ?? 0 ) );
+			$after_view  = array( 'style_id' => $request['style_id'] );
+		}
+		return array(
+			'changes' => array( 'configuration' => $request ),
+			'diff'    => I\diff( $before_view, $after_view ),
+			'warning' => $warning . ' Review both branches, appearance and recovery before separate publication.',
+		);
 	}
 	$before       = configuration( $form );
 	$form['meta'] = $patch + $form['meta'];

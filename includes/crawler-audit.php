@@ -60,7 +60,8 @@ function crawler_evidence( string $url, string $type ): array {
 			$general[] = $header;
 		}
 	}
-	$tags = array();
+	$tags   = array();
+	$counts = array();
 	if ( 'text/html' === $type ) {
 		$body = wp_remote_retrieve_body( $response );
 		$end  = stripos( $body, '</head>' );
@@ -68,7 +69,23 @@ function crawler_evidence( string $url, string $type ): array {
 			return $unknown;
 		}
 		$html = new \WP_HTML_Tag_Processor( substr( $body, 0, $end ) );
-		while ( $html->next_tag( 'META' ) ) {
+		while ( $html->next_tag() ) {
+			$tag = $html->get_tag();
+			if ( 'META' === $tag ) {
+				$key = strtolower( (string) ( $html->get_attribute( 'property' ) ?? $html->get_attribute( 'name' ) ) );
+			} elseif ( 'LINK' === $tag && 'canonical' === strtolower( (string) $html->get_attribute( 'rel' ) ) ) {
+				$key = 'canonical';
+			} elseif ( 'SCRIPT' === $tag && 'application/ld+json' === strtolower( (string) $html->get_attribute( 'type' ) ) ) {
+				$key = 'json_ld';
+			} else {
+				continue;
+			}
+			if ( in_array( $key, array( 'description', 'canonical', 'robots', 'og:title', 'og:description', 'twitter:title', 'twitter:description', 'json_ld' ), true ) ) {
+				$counts[ $key ] = ( $counts[ $key ] ?? 0 ) + 1;
+			}
+			if ( 'META' !== $tag ) {
+				continue;
+			}
 			$name = strtolower( (string) $html->get_attribute( 'name' ) );
 			if ( 'robots' === $name ) {
 				$tags[] = (string) $html->get_attribute( 'content' );
@@ -92,6 +109,8 @@ function crawler_evidence( string $url, string $type ): array {
 		'general_header'            => (bool) $general,
 		'specific_or_complex_rules' => $specific,
 		'meta_count'                => count( $tags ),
+		'metadata_counts'           => $counts,
+		'duplicate_metadata'        => array_keys( array_filter( array_diff_key( $counts, array( 'json_ld' => true ) ), static fn( $n ) => $n > 1 ) ),
 	);
 }
 

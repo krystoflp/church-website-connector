@@ -324,7 +324,7 @@ function capabilities( $input = array() ) {
 }
 
 function get_item( $input ) {
-	$ok = check( $input, array( 'site_url', 'integration', 'kind', 'id', 'section', 'design_page', 'state_hash', 'private_review', 'embed_ids' ) );
+	$ok = check( $input, array( 'site_url', 'integration', 'kind', 'id', 'section', 'design_page', 'state_hash', 'private_review', 'embed_ids', 'compare_seo' ) );
 	if ( is_wp_error( $ok ) ) {
 		return $ok;
 	}
@@ -359,7 +359,17 @@ function get_item( $input ) {
 			$item['data']['audit']['intended_embeds'] = Forms\embed_checks( $input['embed_ids'], $target['id'] );
 		}
 	}
-	return public_item( $target, $item, $page, $input['private_review'] ?? false );
+	if ( ! empty( $input['private_review'] ) ) {
+		$item['data']['review'] = Forms\form_review( $item );
+	}
+	if ( isset( $input['compare_seo'] ) ) {
+		if ( true !== $input['compare_seo'] || ! in_array( $target['provider'], array( 'seo-framework', 'rank-math' ), true ) || ! in_array( $target['kind'], array( 'post', 'category' ), true ) ) {
+			return error( 'comparison', 'Select an editable post, page or category using the active SEO provider.' );
+		}
+		$item['data']['migration'] = Seo\migration_map( $target );
+	}
+	$result = public_item( $target, $item, $page, $input['private_review'] ?? false );
+	return is_wp_error( $result ) || bounded_json( $result ) ? $result : error( 'size', 'Review this oversized item in the native editor.' );
 }
 
 function listing( $input ) {
@@ -753,9 +763,13 @@ function schemas(): array {
 			'Read supported SEO fields/settings, one snippet, or form design and settings, with a state_hash. SEO settings use ID 0. Rank Math settings require section general, titles or sitemap. For category robots use kind category and the term ID without a section. Large WS Form designs return ordered nodes, design_page and next_design_page. Read the next page with its state_hash.',
 			'get_item',
 			$target + array(
+				'compare_seo'    => array(
+					'type'        => 'boolean',
+					'description' => 'Compare stored Rank Math and The SEO Framework overrides for a post or category.',
+				),
 				'private_review' => array(
 					'type'        => 'boolean',
-					'description' => 'Include private WS Form actions and routes for an authorised editor only.',
+					'description' => 'Include private WS Form actions, rules, access, published comparison, style choices and readiness for an authorised editor only.',
 				),
 				'embed_ids'      => array(
 					'type'     => 'array',

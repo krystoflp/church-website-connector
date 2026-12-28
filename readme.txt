@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.19.0
+Stable tag: 2.20.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -772,6 +772,15 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.20.0 =
+
+* Accept blank optional Reply-To settings and identify notification mapping and trigger warnings by action.
+* Review form access, supported comparisons, validation resets, conditional actions, readiness and configuration fingerprints privately.
+* Compare both saved copies before publishing. Unsupported rules or unresolved action references require native review.
+* Preview a draft-only rule change or choose a published WS Form style for one form. No change to the shared style.
+* Compare stored SEO overrides and inspect duplicate public metadata.
+* Review a measured spacing correction for leading empty headings in a separate GenerateBlocks draft.
 
 = 2.19.0 =
 * Review generated WS Form actions and create drafts without email.
