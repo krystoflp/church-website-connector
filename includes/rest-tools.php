@@ -19,6 +19,9 @@ const AUDIT          = 'church_connector_rest_audit';
 const EXPIRE_HOOK    = 'church_connector_expire_rest_preview';
 const TTL            = 900;
 
+require_once __DIR__ . '/category-removal.php';
+require_once __DIR__ . '/crawler-audit.php';
+
 /** Recovery instructions also reach assistants whose MCP host only displays error text. */
 function workflow_error( string $prefix, string $code, string $message, int $status ): \WP_Error {
 	$data = array( 'status' => $status );
@@ -1504,9 +1507,47 @@ function register_abilities(): void {
 		'pattern' => '^[a-f0-9]{64}$',
 	);
 	$definitions = array(
-		'rest-capabilities'   => array( 'REST-backed tool capabilities', 'Lists the fixed page/post and media metadata operations supported behind existing MCP sign-in. Read-only; not a general REST proxy.', 'capabilities', $site, array( 'site_url' ), true ),
-		'get-item-details'    => array( 'Read page, post or media details', 'Reads supported item metadata and a state_hash through core REST edit-context permissions. Does not return raw block content, passwords or arbitrary meta.', 'get_item', $target, array( 'site_url', 'kind', 'id' ), true ),
-		'preview-item-update' => array(
+		'category-removal'           => array(
+			'Schedule one category removal',
+			'Preview with id, category_id and at (future Unix seconds). Apply with id, preview_token and approved=true. Use status with id, or cancel with id, schedule_id and approved=true. Check public listings separately after WP-Cron.',
+			'category_removal',
+			$site + array(
+				'id'            => $target['id'],
+				'category_id'   => $target['id'],
+				'at'            => $target['id'],
+				'preview_token' => $token,
+				'schedule_id'   => array( 'type' => 'string' ),
+				'approved'      => array( 'type' => 'boolean' ),
+				'operation'     => array(
+					'type' => 'string',
+					'enum' => array( 'preview', 'apply', 'status', 'cancel' ),
+				),
+			),
+			array( 'site_url', 'operation', 'id' ),
+			false,
+		),
+		'audit-crawler-restrictions' => array(
+			'Audit crawler restrictions',
+			'Compare saved post or category settings with anonymous HTML and sitemap evidence. For PDF media inspect direct and preview headers separately.',
+			'crawler_audit',
+			$site + array(
+				'id'          => $target['id'],
+				'page'        => $target['id'],
+				'kind'        => array(
+					'type' => 'string',
+					'enum' => array( 'post', 'category', 'media' ),
+				),
+				'integration' => array(
+					'type' => 'string',
+					'enum' => array( 'seo-framework', 'rank-math' ),
+				),
+			),
+			array( 'site_url', 'kind', 'id' ),
+			true,
+		),
+		'rest-capabilities'          => array( 'REST-backed tool capabilities', 'Lists the fixed page/post and media metadata operations supported behind existing MCP sign-in. Read-only; not a general REST proxy.', 'capabilities', $site, array( 'site_url' ), true ),
+		'get-item-details'           => array( 'Read page, post or media details', 'Reads supported item metadata and a state_hash through core REST edit-context permissions. Does not return raw block content, passwords or arbitrary meta.', 'get_item', $target, array( 'site_url', 'kind', 'id' ), true ),
+		'preview-item-update'        => array(
 			'Preview item metadata update',
 			'Stages a metadata-only update without changing the item. Post/page fields include title, excerpt, slug, featured_media and taxonomy/hierarchy details; media supports title, alt_text, caption and description. Use latest state_hash. Text is plain text. Returns a 15-minute owner-bound token; a new preview replaces the previous one. Use GeneratePress for block content.',
 			'preview',
@@ -1523,7 +1564,7 @@ function register_abilities(): void {
 			array( 'site_url', 'kind', 'id', 'state_hash', 'changes' ),
 			false,
 		),
-		'apply-item-update'   => array(
+		'apply-item-update'          => array(
 			'Apply approved item metadata update',
 			'WRITE: applies one retained metadata preview only after approval. Rechecks user, exact website, expiry, latest item state and native REST permissions. approved=true acknowledges approval; it is not authentication or proof of human consent. No block content or publication-status changes.',
 			'apply',
@@ -1537,12 +1578,12 @@ function register_abilities(): void {
 			array( 'site_url', 'preview_token', 'approved' ),
 			false,
 		),
-		'discard-item-update' => array( 'Discard item metadata preview', 'Discards only the current account’s preview without changing the item.', 'discard', $site + array( 'preview_token' => $token ), array( 'site_url', 'preview_token' ), false ),
+		'discard-item-update'        => array( 'Discard item metadata preview', 'Discards only the current account’s preview without changing the item.', 'discard', $site + array( 'preview_token' => $token ), array( 'site_url', 'preview_token' ), false ),
 	);
 	foreach ( $definitions as $name => list( $label, $description, $callback, $input, $required, $readonly ) ) {
 		$annotations = array(
 			'readonly'    => $readonly,
-			'destructive' => 'apply-item-update' === $name,
+			'destructive' => in_array( $name, array( 'apply-item-update', 'category-removal' ), true ),
 			'idempotent'  => $readonly,
 		);
 		if ( 'rest-capabilities' === $name ) {

@@ -27,6 +27,8 @@ const ABILITIES = array(
 	'church-connector/preview-media-removal',
 	'church-connector/apply-media-removal',
 	'church-connector/rest-capabilities',
+	'church-connector/category-removal',
+	'church-connector/audit-crawler-restrictions',
 	'church-connector/get-item-details',
 	'church-connector/preview-item-update',
 	'church-connector/apply-item-update',
