@@ -29,7 +29,7 @@ const SPAM_KEYS = array( 'honeypot', 'random_text', 'spam_threshold' );
 function configuration_schema(): array {
 	return array(
 		'type'        => 'object',
-		'description' => 'Use update with configuration only. Supply rule, style_id, spam or one action_id and values. Recipients are lists of literal addresses. Use confirm_replacement=true to remove existing addresses. Reply-To accepts #field(id) for an email field. Use the active message editor. Expiry applies to new records. The deletion method also affects existing expiry dates.',
+		'description' => 'Use update with configuration only. Supply rule, style_id, spam or one action_id and values. Use literal lists for recipients or a sole #field(id) email field for To. Field routes require draft-only edits. Use confirm_replacement=true to remove existing addresses. Reply-To accepts #field(id) for an email field. Use the active message editor. Expiry applies to new records. The deletion method also affects existing expiry dates.',
 		'spam'        => array(
 			'honeypot'       => 'boolean',
 			'random_text'    => 'boolean',
@@ -429,8 +429,9 @@ function configuration_patch( array $form, array $request ) {
 				}
 				$rows = array();
 				foreach ( $value as $address ) {
-					if ( ! is_string( $address ) || ! is_email( $address ) ) {
-						return I\error( 'recipient', 'Use valid literal email addresses.' );
+					$field_to = 'to' === $key && 1 === count( $value ) && str_starts_with( $address, '#field(' ) && valid_address( $address, $fields );
+					if ( ! $field_to && ! is_email( $address ) ) {
+						return I\error( 'recipient', 'Use literal addresses or a single email field for To.' );
 					}
 					$index  = array_search( $address, $old, true );
 					$rows[] = false === $index ? array(
@@ -507,6 +508,10 @@ function preview_configuration( array $item, array $request, string $warning ) {
 			'diff'    => I\diff( $before_view, $after_view ),
 			'warning' => $warning . ' Review both branches, appearance and recovery before separate publication.',
 		);
+	}
+	$values = $request['values'] ?? array();
+	if ( 'publish' === $form['status'] && $item['data']['auto_publish'] && ( isset( $values['to'] ) || isset( $values['reply_to_email'] ) ) ) {
+		return I\error( 'draft', 'Routing changes require a draft-only edit and separate publication.' );
 	}
 	$before       = configuration( $form );
 	$form['meta'] = $patch + $form['meta'];
