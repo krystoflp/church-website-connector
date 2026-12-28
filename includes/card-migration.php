@@ -977,8 +977,12 @@ function section_spacing( array $job, array $state, \WP_Error $error ): array|\W
 	$origin = Connector\SectionMigration\original( $job );
 	$body   = $state['post']->post_content;
 	$blocks = PostDetails\locations( $body );
-	if ( is_wp_error( $origin ) || is_wp_error( $blocks ) || ! empty( $job['remove'] ) || ! empty( $job['context_ids'] ) ) {
+	if ( is_wp_error( $origin ) || is_wp_error( $blocks ) || ! empty( $job['context_ids'] ) ) {
 		return $error;
+	}
+	if ( ! empty( $job['remove'] ) ) {
+		$change = heading_space( $job, $origin );
+		return $change && $body === $change['prior'] ? array_diff_key( $change, array( 'prior' => true ) ) : $error;
 	}
 	$changes = array();
 	foreach ( $origin['rows'] as $row ) {
@@ -1019,4 +1023,51 @@ function section_spacing( array $job, array $state, \WP_Error $error ): array|\W
 		}
 	}
 	return 1 === count( $changes ) ? $changes[0] : $error;
+}
+
+/**
+ * Reconstruct exactly one neutral leading margin. The client must prove the actual collapsed displacement.
+ *
+ * @param array $job Protected section selection.
+ * @param array $origin Revalidated original page.
+ */
+function heading_space( array $job, array $origin ): ?array {
+	if ( empty( $job['remove'] ) || $job['remove'] !== $job['sections'] || ! empty( $job['context_ids'] ) || count( $origin['rows'] ) !== count( $job['remove'] ) ) {
+		return null;
+	}
+	$source = $origin['state']['post']->post_content;
+	$pos    = 0;
+	$prior  = '';
+	foreach ( $origin['rows'] as $row ) {
+		$gap = substr( $source, $pos, $row['start'] - $pos );
+		if ( '' !== trim( $gap ) || 'empty' !== $row['section']['assessment']['route'] || 'headline' !== $row['section']['assessment']['family'] ) {
+			return null;
+		}
+		$prior .= $gap;
+		$pos    = $row['end'];
+	}
+	$prior .= substr( $source, $pos );
+	$id     = $origin['rows'][0]['section']['section_id'];
+	if ( ! preg_match( '/^[a-f0-9]{8}$/D', $id ) || str_contains( $prior, $id ) || '' === trim( $prior ) ) {
+		return null;
+	}
+	$class  = 'gb-element-' . $id;
+	$attrs  = array(
+		'uniqueId'       => $id,
+		'tagName'        => 'div',
+		'styles'         => array( 'marginBottom' => '20px' ),
+		'css'            => '.' . $class . '{margin-bottom:20px}',
+		'htmlAttributes' => new \stdClass(),
+		'metadata'       => new \stdClass(),
+	);
+	$markup = get_comment_delimited_block_content( 'generateblocks/element', $attrs, "\n<div class=\"$class\"></div>\n" );
+	return array(
+		'content'       => substr_replace( $prior, $markup, $origin['rows'][0]['start'], 0 ),
+		'prior'         => $prior,
+		'selector'      => '.' . $class,
+		'property'      => 'margin-bottom',
+		'before'        => '0px',
+		'after'         => '20px',
+		'heading_space' => true,
+	);
 }

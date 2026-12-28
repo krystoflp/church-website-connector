@@ -282,7 +282,7 @@ function accept_removal( array $job, array $input ): array|\WP_Error {
 		|| ! RestTools\valid_digest( $input['comparison_sha256'] ?? null ) || ! is_int( $input['revision_id'] ?? null )
 		|| ! Connector\PageBody\revision_matches( $input['revision_id'], $page )
 		|| empty( $job['remove'] ) || $job['remove'] !== $job['sections'] || ( $input['remove'] ?? null ) !== $job['remove']
-		|| -20 !== ( $input['shift'] ?? null ) || true !== ( $input['approved'] ?? null ) || true !== ( $input['editor_verified'] ?? null )
+		|| ! in_array( $input['shift'] ?? null, array( -20, 0 ), true ) || true !== ( $input['approved'] ?? null ) || true !== ( $input['editor_verified'] ?? null )
 		|| true !== ( $input['aligned'] ?? null ) || ! empty( $input['diagnostics'] ) || isset( $input['matched'] ) || isset( $input['accept_risks'] )
 		|| ! is_array( $checks ) || count( $checks ) !== count( CHECK_RISKS ) || array_diff_key( CHECK_RISKS, $checks ) || array_diff( $checks, array( 'passed' ) )
 		|| ! is_array( $widths ) || ! array_is_list( $widths ) || count( $widths ) !== count( array_unique( $widths ) )
@@ -299,6 +299,13 @@ function accept_removal( array $job, array $input ): array|\WP_Error {
 			return $error;
 		}
 		$body = substr_replace( $body, '', $row['start'], $row['end'] - $row['start'] );
+	}
+	if ( 0 === $input['shift'] ) {
+		$repair = heading_space( $job, $origin );
+		if ( ! $repair || $repair['prior'] !== $body ) {
+			return $error;
+		}
+		$body = $repair['content'];
 	}
 	if ( hash( 'sha256', $body ) !== $job['body'] || ( $job['difference'] ?? null ) !== RestTools\option_bytes( difference_key( $job ) ) ) {
 		return $error;

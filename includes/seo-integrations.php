@@ -756,3 +756,112 @@ function preview_category( array $target, array $data, array $changes ): array|\
 		'warning' => sprintf( 'Category %d (%s). %s Verify the archive and pagination after saving. Filters can change the rendered directives.', $target['id'], $data['slug'], $next ? 'A term override replaces inheritance.' : 'Restore inherited directives.' ),
 	);
 }
+
+/**
+ * Compare stored overrides without loading or executing the inactive provider.
+ *
+ * @param array $target Authorised post or category.
+ */
+function migration_map( array $target ): array {
+	require_once ABSPATH . 'wp-admin/includes/plugin.php';
+	$plugins                    = get_plugins();
+	$term                       = 'category' === $target['kind'];
+	$id                         = $target['id'];
+	$providers                  = array(
+		'rank-math'     => 'seo-by-rank-math/rank-math.php',
+		'seo-framework' => 'autodescription/autodescription.php',
+	);
+	$maps                       = array(
+		'rank-math'     => rank_map(),
+		'seo-framework' => tsf_map(),
+	);
+	$result                     = array(
+		'source' => $target['provider'],
+		'kind'   => $target['kind'],
+		'id'     => $id,
+		'output' => 'Verify effective metadata, archive pages, sitemaps and downloads with the crawler audit. Stored overrides do not predict generated values.',
+	);
+	$result['attribution_mode'] = \ChurchWebsiteConnector\Attribution\preferences()['mode'];
+	$result['post_status']      = $term ? null : get_post_status( $id );
+	$result['public_checks']    = $term ? array( 'archive', 'pagination', 'sitemap' ) : array( 'canonical', 'robots', 'social', 'schema', 'author', 'sitemap' );
+	$out                        = array();
+	foreach ( $providers as $name => $file ) {
+		$version                      = $plugins[ $file ]['Version'] ?? '';
+		$active                       = defined( definition( $name )['constant'] );
+		$supported                    = I\version_supported( definition( $name ), $version );
+		$result['providers'][ $name ] = array(
+			'version'   => $version,
+			'active'    => $active,
+			'supported' => $supported,
+		);
+		if ( ! $supported || ! current_user_can( 'manage_options' ) || ! current_user_can( 'activate_plugins' ) ) {
+			$out[ $name ] = array();
+			continue;
+		}
+		$other             = $target;
+		$other['provider'] = $name;
+		if ( $active && ( ! I\status( $name )['enabled'] || ! I\status( $name )['compatible'] || true !== permission( $other ) ) ) {
+			$out[ $name ] = array();
+			continue;
+		}
+		$tsf                     = 'seo-framework' === $name;
+		$options                 = $tsf ? get_option( 'autodescription-site-settings', array() ) : get_option( 'rank-math-options-titles', array() );
+		$result['site'][ $name ] = is_array( $options ) ? array_intersect_key( $options, array_flip( $tsf ? array( 'author_noindex', 'site_noindex', 'sitemaps_output', 'knowledge_type' ) : array( 'disable_author_archives', 'author_custom_robots', 'author_robots', 'knowledgegraph_type', 'robots_global' ) ) ) : array();
+		$term_values             = $term && $tsf ? get_term_meta( $id, 'autodescription-term-settings', true ) : array();
+		if ( '' === $term_values ) {
+			$term_values = array();
+		}
+		foreach ( $maps[ $name ] as $field => $key ) {
+			if ( $term && ( $tsf ? ! isset( TSF_NATIVE[ $field ] ) : 'robots' !== $field ) ) {
+				continue;
+			}
+			if ( $term && $tsf ) {
+				if ( ! is_array( $term_values ) ) {
+					continue;
+				}
+				$value = $term_values[ $field ] ?? '';
+			} else {
+				$values = get_metadata( $term ? 'term' : 'post', $id, $key, false );
+				if ( ! is_array( $values ) || count( $values ) > 1 ) {
+					continue;
+				}
+				$value = $values[0] ?? '';
+			}
+			if ( 'robots' === $field && is_array( $value ) && valid_robots( $value ) ) {
+				$out[ $name ][ $field ] = $value;
+			} elseif ( is_scalar( $value ) && strlen( (string) $value ) <= 5000 ) {
+				$out[ $name ][ $field ] = (string) $value;
+			}
+		}
+		if ( $tsf ) {
+			$flags = get_metadata( $term ? 'term' : 'post', $id, TSF_META, false );
+			if ( is_array( $flags ) && count( $flags ) <= 1 ) {
+				foreach ( tsf_flags( $flags[0] ?? array() ) ?? array() as $key => $enabled ) {
+					$out[ $name ][ $key ] = $enabled ? '1' : '';
+				}
+			}
+		} elseif ( isset( $out[ $name ]['robots'] ) ) {
+			$robots = $out[ $name ]['robots'];
+			if ( is_array( $robots ) || '' === $robots ) {
+				foreach ( TSF_NATIVE + TSF_FLAGS as $directive => $default ) {
+					$out[ $name ][ $directive ] = in_array( $directive, (array) $robots, true ) ? '1' : '';
+				}
+			}
+		}
+	}
+	foreach ( array_unique( array_merge( array_keys( rank_map() ), array_keys( tsf_map() ), array_keys( TSF_FLAGS ), array( 'schema', 'author_attribution' ) ) ) as $field ) {
+		$row = array();
+		foreach ( $providers as $name => $file ) {
+			$value        = $out[ $name ][ $field ] ?? null;
+			$row[ $name ] = array(
+				'state' => null === $value ? ( ! $out[ $name ] ? 'inaccessible' : 'unsupported' ) : ( ( '' === $value || array() === $value ) ? 'empty' : 'stored' ),
+				'value' => $value,
+			);
+		}
+		$from                       = $target['provider'];
+		$to                         = 'rank-math' === $from ? 'seo-framework' : 'rank-math';
+		$row['comparison']          = ! isset( $row[ $from ]['value'], $row[ $to ]['value'] ) ? 'unmapped' : ( $row[ $from ]['value'] === $row[ $to ]['value'] ? 'same' : ( 'empty' === $row[ $to ]['state'] ? 'missing_override' : 'different' ) );
+		$result['fields'][ $field ] = $row;
+	}
+	return $result;
+}
