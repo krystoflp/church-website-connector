@@ -8,7 +8,7 @@ require_once ABSPATH . 'wp-admin/includes/user.php';
 
 use ChurchWebsiteConnector as C;
 
-define( 'WP_ROCKET_VERSION', '3.24.1' );
+define( 'WP_ROCKET_VERSION', '3.24.5' );
 function get_rocket_option( $key, $default = null ) {
 	return 'remove_unused_css' === $key ? 1 : $default;
 }

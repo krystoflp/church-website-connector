@@ -3,10 +3,22 @@
 A reusable WordPress plugin for GeneratePress AI and WP Rocket connections,
 website configuration including Imagify PDF protection, protected Used CSS operations,
 PDF and XLSX uploads, page/post/media metadata and optional
-Redirection, Yoast Duplicate Post, The SEO Framework, Rank Math, Code Snippets and WS Form Pro tools through MCP and authenticated REST.
+Redirection, Yoast Duplicate Post, The SEO Framework, Code Snippets and WS Form Pro tools through MCP and authenticated REST.
 
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
+
+## Plugin compatibility in 2.22.0
+
+The SEO Framework is the only supported SEO integration. Refresh tool discovery after upgrading. Previous cross-provider comparisons and approvals for retired providers are unavailable. No third-party data is removed.
+
+Search management checks the active Relevanssi Standard header, loaded version, native callbacks and local index. Stable 4.28.x patches from 4.28.13 qualify. The 4.29 series requires review because the Connector relies on the provider's indexing query, write signatures and table structure. A management block does not establish a visitor search failure. Check public search separately. After a fault, inspect health and preview again. Initial and rebuild operations require explicit approval to clear the index.
+
+For Memcached status use Object Cache 4 everyone 2.4.0 or later with a matching active drop-in. After updating, recheck status in a fresh request. Redis checks are independent. The Connector never replaces the drop-in or enables disk caching.
+
+The new minimums are GenerateBlocks 2.5.2, Imagify 2.3.6, The SEO Framework 5.2.3 and WS Form PRO 1.12.28. WP Rocket stays at 3.24 or later. Use stable plugin releases. GenerateBlocks conversion requires registered element and text blocks. The earlier The SEO Framework 5.2.1 and 5.2.2 output hooks remain available for existing crawler restrictions. Check crawler warnings even when editing is disabled. PDF status checks actual Imagify formats separately from version support. Check for a missing or inactive cache plugin before diagnosing a connection failure.
+
+Review skipped search documents separately from indexed and missing documents. A zero-term document or a verified exclusion has no index entry. A working index requires evidence of usable first-batch text before a reset. After an interruption, inspect the recommendation and obtain a new preview. If the recommendation is `review_rebuild`, stop and investigate before considering a new authorised rebuild.
 
 ## WS Form email rules and notification routing in 2.21.0
 
@@ -39,11 +51,6 @@ draft-only saving. Review recipients, both branches and the previous value
 before applying. Read back and recheck the draft. Publication requires its
 own approval. Restore a previous choice through a fresh reviewed edit.
 
-For an editable post or category, request \`compare_seo=true\` through the
-enabled provider. Plugin management permission is required to inspect
-inactive storage. Check unmapped values in the provider and compare public
-metadata, sitemap and restricted files separately. This does not switch plugins.
-
 For leading empty headings the migration trial can propose a neutral native
 margin. Validate the exact candidate in the editor and compare the complete
 page at every width. Require manual approval of the accessibility change,
@@ -55,7 +62,7 @@ From 2.7.0, open ChurchWeb in the WordPress admin menu. Settings opens the exist
 
 On a bound site, administrators can open ChurchWeb → Post attribution to review who receives credit in the JSON-LD on published, unprotected posts. All posts is the default for new installations and upgrades without a saved choice. It includes named authors and future posts. Technical accounts only uses the selected WordPress user IDs and preserves explicit contributor credits. An empty selection changes nothing. Off restores native provider output. Choices survive updates. This setting is independent of the optional SEO editing tools.
 
-The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires one supported provider (Rank Math Free 1.0.x from 1.0.282 or The SEO Framework 5.2.x from 5.2.1, including later stable patches) and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
+The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires The SEO Framework 5.2.x from 5.2.3, including later stable patches, and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
 
 If a plugin version blocks an enabled feature, ChurchWeb → Settings displays a red compatibility error. Check ChurchWeb → Post attribution for the effect on public author credit. The provider may still name the original author. Administrators can read feature_errors through church-connector/connection-status or the authenticated integration-capabilities endpoint. Recheck after updating, then inspect a signed-out post and its cached response.
 
@@ -101,13 +108,9 @@ From Connector 2.7.0, use `integration=seo-framework` with `kind=category` and t
 
 The Connector stores `nosnippet` and `noimageindex` separately from the native fields and adds them to The SEO Framework's existing robots tag. Set either to false to clear it. Disabling editing preserves these settings. Public overrides require an active, bound Connector and one supported SEO provider. Inspect the signed-out HTML and check archive pagination. Review individual posts, pages and file headers separately.
 
-## Rank Math category robots
-
-From 2.6.0 use the integration workflow with integration=rank-math, kind=category, the exact term ID and no section. Requires permission to edit that category and Rank Math advanced metadata. Read the current state_hash, then preview update with changes such as `{"robots_add":["noindex","nofollow"]}`. Review inheritance and the predicted archive and paginated directives. Apply only after approval. Use robots_remove for selected removals or robots alone to restore the prior list ([] restores inheritance). Verify the saved item and public HTML separately. Feed headers are outside this operation.
-
 ## Relevanssi search
 
-On a bound single site with the GeneratePress bridge, administrators can call `church-connector/get-search-health` with `{}`. From Connector 2.5.1 the response includes `minimum_version` for Standard. Detailed checks and index management require a reviewed version (currently 4.28.12 only) with up to 25,000 eligible and indexed IDs each. Compare missing and extra candidates separately from the completion flag. Late exclusions and documents without indexable text can explain missing IDs. Supply a short public `query` and optional integer `expected_id` to check the engine. Verify the rendered result separately.
+On a bound single site with the GeneratePress bridge, administrators can call `church-connector/get-search-health` with `{}`. From Connector 2.5.1 the response includes `minimum_version` for Standard. Detailed checks and index management require compatible stable Standard 4.28.x from 4.28.13 with up to 25,000 eligible and indexed IDs each. Compare missing and extra candidates separately from the completion flag. Late exclusions and documents without indexable text can explain missing IDs. Supply a short public `query` and optional integer `expected_id` to check the engine. Verify the rendered result separately.
 
 Use `church-connector/manage-search-index` with the exact `site_url` and `action` to preview one batch. Choose `counts`, `missing`, `selected` with up to ten integer `ids`, `initial`, `rebuild` or `resume`. Initial and rebuild clear the index. Searches can be incomplete until the final batch. Avoid concurrent indexing from other tools. Review the site, scope and interruption warning before authorising changes.
 
@@ -256,7 +259,7 @@ contain development files and are not the prepared installation package.
 ## Setup defaults in 1.7.0
 
 Fresh installations enable the single GeneratePress connection immediately.
-Review existing authorised GeneratePress clients; native sign-in and consent remain required. All four plugin helpers start
+Review existing authorised GeneratePress clients; native sign-in and consent remain required. All three plugin helpers start
 selected and wait when their plugin is absent or unsupported. Discovery
 compatibility stays on; direct WP Rocket Codex sign-in starts off. Existing
 websites retain their saved choices during updates and reactivation.
@@ -272,7 +275,7 @@ is installed from ordinary site visits or automatic connector upgrades.
 ## Optional integrations
 
 Choose the integrations in **ChurchWeb → Settings**, then
-refresh your connection. The SEO Framework and Rank Math cover individual SEO
+refresh your connection. The SEO Framework covers individual SEO
 fields and selected site-wide settings, including sitemaps. Code Snippets Free
 supports reviewed management; new snippets stay inactive, and activation or
 active-code edits require explicit code-execution approval.
@@ -307,7 +310,7 @@ Submission records, notification credentials and licence settings are excluded.
 All changes use a current-state read, a concrete preview and a short-lived,
 account-bound approval token. Native plugin permissions and version guards apply.
 See [the plugin guide](readme.txt) for supported versions, exact scope, six tool
-names and authenticated REST paths. New setups select all four integrations; automatic updates preserve existing
+names and authenticated REST paths. New setups select all three integrations; automatic updates preserve existing
 feature choices, including disabled integrations.
 
 ## Development and releases
@@ -427,7 +430,7 @@ the installed package versions.
 from optimising PDFs**. It uses the documented `imagify_get_mime_types` filter to
 remove only `pdf`, across ordinary uploads, bulk/manual optimisation and background
 workers, independently of MCP sign-in. Images and other code’s exclusions stay in
-place. Requires Imagify 2.3.1+; verified with 2.3.5. Missing/inactive Imagify is harmless.
+place. Requires Imagify 2.3.6+. Missing/inactive Imagify is harmless.
 
 New and upgrading installations enable protection when no choice is saved. Explicit
 off/on choices survive later upgrades, reactivation and site rebinding. Copied site
@@ -474,7 +477,7 @@ for existing authorised GeneratePress clients as described on the settings page.
 
 It also enables native automatic-update preferences for **ChurchWeb Connector itself**
 and the installed plugins listed on the page: MCP Adapter, GeneratePress AI,
-GenerateBlocks, WP Rocket, Imagify, Redirection, The SEO Framework, Rank Math,
+GenerateBlocks, WP Rocket, Imagify, Redirection, The SEO Framework,
 Code Snippets and WS Form Pro. Unrelated plugin preferences remain unchanged.
 Missing plugins are not installed or selected. Hosting policy and per-plugin
 restrictions still apply, and a warning identifies preferences that could not be

@@ -23,9 +23,9 @@ function definition(): array {
 	return array(
 		'label'      => 'WS Form Pro',
 		'constant'   => 'WS_FORM_VERSION',
-		'minimum'    => '1.12.20',
+		'minimum'    => '1.12.28',
 		'before'     => '1.13',
-		'tested'     => '1.12.20 and 1.12.27 Pro',
+		'tested'     => '1.12.28 Pro',
 		'interfaces' => array( '\\WS_Form_Common::can_user', '\\WS_Form_Action::update_form', '\\WS_Form_Config::get_meta_keys', '\\WS_Form_Common::build_data_grid_meta' ),
 		'operations' => array_column( Operation::cases(), 'value' ),
 	);

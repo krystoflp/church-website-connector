@@ -14,6 +14,7 @@ if ( $native_pro ) {
 } else {
     // Public release CI has no licensed plugins. Supply only their registration and capability interfaces.
     define( 'GENERATEPRESS_AI_VERSION', '1.0.0' );
+    if ( ! defined( 'GENERATEBLOCKS_VERSION' ) ) define( 'GENERATEBLOCKS_VERSION', '2.5.2' );
     define( 'GENERATEBLOCKS_PRO_VERSION', '2.8.0' );
     class GeneratePress_AI_MCP {}
     class GeneratePress_AI_OAuth {}

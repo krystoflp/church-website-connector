@@ -19,7 +19,7 @@ $hosting = new class() {
 };
 class_alias( get_class( $hosting ), 'WPaaS\Plugin' );
 define( 'GENERATEPRESS_AI_VERSION', '1.0.0' );
-define( 'WP_ROCKET_VERSION', '3.24.1' );
+define( 'WP_ROCKET_VERSION', '3.24.5' );
 define( 'WP_ROCKET_CACHE_PATH', WP_CONTENT_DIR . '/cache/cwc-public-cache/' );
 
 function rocket_direct_filesystem() {

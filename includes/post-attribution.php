@@ -46,24 +46,21 @@ function preferences(): array {
 	);
 }
 
-/** Do not guess which plugin owns the page when both are loaded. */
+/** Use only the graph supplied by The SEO Framework. */
 function provider(): array {
-	$rank = defined( 'RANK_MATH_VERSION' );
-	$tsf  = defined( 'THE_SEO_FRAMEWORK_VERSION' );
-	if ( $rank === $tsf ) {
+	if ( ! defined( 'THE_SEO_FRAMEWORK_VERSION' ) ) {
 		return array(
-			'label' => $rank ? 'Multiple SEO providers' : 'No supported SEO provider',
+			'label' => 'No supported SEO provider',
 			'hook'  => '',
 		);
 	}
-	$version    = (string) constant( $rank ? 'RANK_MATH_VERSION' : 'THE_SEO_FRAMEWORK_VERSION' );
-	$policy     = Connector\Integrations\Seo\definition( $rank ? 'rank-math' : 'seo-framework' );
+	$version    = (string) THE_SEO_FRAMEWORK_VERSION;
+	$policy     = Connector\Integrations\Seo\definition();
 	$compatible = 1 === preg_match( '/^\d+\.\d+\.\d+(?:\.\d+)*$/D', $version )
-		&& Connector\Integrations\version_supported( $policy, $version )
-		&& ( ! $rank || ! defined( 'RANK_MATH_PRO_FILE' ) );
+		&& Connector\Integrations\version_supported( $policy, $version );
 	return array(
-		'label' => ( $rank ? 'Rank Math ' : 'The SEO Framework ' ) . $version,
-		'hook'  => $compatible ? ( $rank ? 'rank_math/schema/validated_data' : 'the_seo_framework_schema_graph_data' ) : '',
+		'label' => 'The SEO Framework ' . $version,
+		'hook'  => $compatible ? 'the_seo_framework_schema_graph_data' : '',
 	);
 }
 
@@ -175,23 +172,16 @@ function identify( array $graph, \WP_Post $post ): ?array {
  * In technical mode only recognise the provider's own WordPress author credit.
  *
  * @param array    $node   Post entity.
- * @param array    $graph  Native graph.
  * @param \WP_Post $post   WordPress owner.
  */
-function native_credit( array $node, array $graph, \WP_Post $post ): bool {
+function native_credit( array $node, \WP_Post $post ): bool {
 	$owner  = get_userdata( (int) $post->post_author );
 	$author = $node['author'] ?? array();
 	if ( ! $owner || isset( $node['contributor'] ) || ! is_array( $author ) || ! is_string( $author['@id'] ?? null )
 		|| ( $author['name'] ?? null ) !== $owner->display_name || ( isset( $author['@type'] ) && ! typed( $author, 'Person' ) ) ) {
 		return false;
 	}
-	if ( defined( 'THE_SEO_FRAMEWORK_VERSION' ) ) {
-		return \The_SEO_Framework\Meta\Schema\Entities\Author::get_id( array( 'uid' => $owner->ID ) ) === $author['@id'];
-	}
-	$people = array_filter( $graph, static fn( $item ) => ( $item['@id'] ?? null ) === $author['@id'] );
-	$person = array_first( $people );
-	return 1 === count( $people ) && typed( $person, 'Person' ) && ( $person['name'] ?? null ) === $owner->display_name
-		&& in_array( $author['@id'], array( get_author_posts_url( $owner->ID ), get_permalink( $post ) . '#author' ), true );
+	return defined( 'THE_SEO_FRAMEWORK_VERSION' ) && \The_SEO_Framework\Meta\Schema\Entities\Author::get_id( array( 'uid' => $owner->ID ) ) === $author['@id'];
 }
 
 /**
@@ -207,7 +197,7 @@ function replace_author( array $graph, \WP_Post $post, array $choice, array $tar
 	$node = $graph[ $key ];
 	if ( 'all' !== $choice['mode'] && ( 'technical' !== $choice['mode'] || ! in_array( (int) $post->post_author, $choice['accounts'], true )
 		|| array_any( $graph, static fn( $item ) => isset( $item['contributor'] ) && is_array( $item ) && typed( $item, 'WebPage' ) )
-		|| ! native_credit( $node, $graph, $post ) ) ) {
+		|| ! native_credit( $node, $post ) ) ) {
 		return $graph;
 	}
 	unset( $node['author'] );

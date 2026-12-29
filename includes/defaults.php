@@ -30,7 +30,6 @@ function plugins(): array {
 		'imagify/imagify.php'                    => 'Imagify',
 		'redirection/redirection.php'            => 'Redirection',
 		'autodescription/autodescription.php'    => 'The SEO Framework',
-		'seo-by-rank-math/rank-math.php'         => 'Rank Math',
 		'code-snippets/code-snippets.php'        => 'Code Snippets',
 		'ws-form-pro/ws-form.php'                => 'WS Form Pro',
 	);
@@ -49,7 +48,6 @@ function flags(): array {
 		'yoast_duplicate_post'   => true,
 		'generatepress_bridge'   => true,
 		'tsf_tools'              => true,
-		'rankmath_tools'         => true,
 		'snippets_tools'         => true,
 		'wsform_tools'           => true,
 		'imagify_pdf_protection' => true,

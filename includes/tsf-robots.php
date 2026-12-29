@@ -223,13 +223,46 @@ function save_tsf_category( int $id, array $expected ): true|\WP_Error {
 		? true : I\error( 'readback', 'The native category save did not match the review. Inspect its current metadata.', 409 );
 }
 
+// Output-only compatibility for existing directives. Editing uses the stricter provider policy.
+const ROBOTS_MINIMUM = '5.2.1';
+
+/** Check the verified output interface, even when optional editing is disabled. */
+function robots_ready(): bool {
+	if ( ! defined( 'THE_SEO_FRAMEWORK_VERSION' )
+		|| ! Connector\DependencyVersions\accepts( THE_SEO_FRAMEWORK_VERSION, ROBOTS_MINIMUM, definition()['before'] ) ) {
+		return false;
+	}
+	return I\interfaces_available( array( '\The_SEO_Framework\is_headless', '\The_SEO_Framework\Meta\Robots::get_generated_meta' ) )
+		&& ! \The_SEO_Framework\is_headless( 'meta' );
+}
+
+/** Only check for existing flags if the public output adapter is unavailable. */
+function robots_issue(): ?array {
+	global $wpdb;
+	if ( robots_ready() || ! $wpdb instanceof \wpdb ) {
+		return null;
+	}
+	// Two indexed existence checks. Do not fetch metadata, post bodies or private IDs.
+	$stored = I\WriteGuard\native_rows(
+		$wpdb->prepare(
+			'SELECT 1 WHERE EXISTS (SELECT 1 FROM %i WHERE meta_key = %s) OR EXISTS (SELECT 1 FROM %i WHERE meta_key = %s)',
+			$wpdb->postmeta,
+			TSF_META,
+			$wpdb->termmeta,
+			TSF_META
+		)
+	);
+	if ( $stored ) {
+		$version = defined( 'THE_SEO_FRAMEWORK_VERSION' ) ? (string) THE_SEO_FRAMEWORK_VERSION : '';
+		return Connector\FeatureErrors\problem( 'Crawler directives', 'The SEO Framework', $version, ROBOTS_MINIMUM, definition()['before'], 'robots_unavailable', 'Saved nosnippet or noimageindex restrictions may be absent. Restore the supported SEO output and verify the public robots tag.' );
+	}
+	return null;
+}
+
 /** Extend only TSF's existing public tag for the exact queried object. */
 function register_tsf_robots(): void {
-	if ( ! defined( 'THE_SEO_FRAMEWORK_VERSION' ) || defined( 'RANK_MATH_VERSION' )
-		|| ! I\version_supported( definition( 'seo-framework' ), (string) THE_SEO_FRAMEWORK_VERSION )
-		|| is_admin() || wp_is_json_request() || is_feed() || is_preview() || is_404()
-		|| ! ( is_category() || is_singular( array( 'post', 'page' ) ) ) || ! Connector\is_bound()
-		|| ! function_exists( '\The_SEO_Framework\is_headless' ) || \The_SEO_Framework\is_headless( 'meta' ) ) {
+	if ( is_admin() || wp_is_json_request() || is_feed() || is_preview() || is_404()
+		|| ! ( is_category() || is_singular( array( 'post', 'page' ) ) ) || ! Connector\is_bound() || ! robots_ready() ) {
 		return;
 	}
 	$object = get_queried_object();

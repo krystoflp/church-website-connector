@@ -401,13 +401,10 @@ function fingerprint( $value ): string {
 /** Reuse the Connector's known SEO fields when the corresponding plugin is available. */
 function metadata_fields(): array {
 	$fields = META;
-	foreach ( array( 'seo-framework', 'rank-math' ) as $provider ) {
-		if ( ! Connector\Integrations\status( $provider )['compatible'] ) {
-			continue;
-		}
-		$map = 'seo-framework' === $provider ? Connector\Integrations\Seo\tsf_map() : Connector\Integrations\Seo\rank_map();
+	if ( Connector\Integrations\status( 'seo-framework' )['compatible'] ) {
+		$map = Connector\Integrations\Seo\tsf_map();
 		foreach ( $map as $name => $key ) {
-			$fields[ $key ] = array( $provider, 'SEO ' . str_replace( '_', ' ', $name ) );
+			$fields[ $key ] = array( 'seo-framework', 'SEO ' . str_replace( '_', ' ', $name ) );
 		}
 	}
 	return $fields;

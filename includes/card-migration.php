@@ -17,6 +17,7 @@ use ChurchWebsiteConnector\PostDetails;
 use ChurchWebsiteConnector\RestTools;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
 
 /** Keep the latest review per administrator and blog. */
 function key_name(): string {
@@ -696,6 +697,9 @@ function execute( $input ): array|\WP_Error {
  */
 function operation( array $input ): array|\WP_Error {
 	$op = $input['operation'];
+	if ( ! in_array( $op, array( 'status', 'discard', 'cancel' ), true ) && ! Connector\DependencyVersions\conversion_ready() ) {
+		return RestTools\error( 'migration_blocks', 'Check GenerateBlocks ' . Connector\DependencyVersions\BLOCKS . ' or later and its registered blocks before conversion.', 409 );
+	}
 	if ( 'status' === $op ) {
 		$error = get_transient( key_name() . '_error' );
 		$row   = status();

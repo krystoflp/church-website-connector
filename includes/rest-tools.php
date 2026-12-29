@@ -1539,7 +1539,7 @@ function register_abilities(): void {
 				),
 				'integration' => array(
 					'type' => 'string',
-					'enum' => array( 'seo-framework', 'rank-math' ),
+					'enum' => array( 'seo-framework' ),
 				),
 			),
 			array( 'site_url', 'kind', 'id' ),

@@ -7,6 +7,7 @@ namespace ChurchWebsiteConnector\Status;
 use ChurchWebsiteConnector as Connector;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
 
 /** Translate readiness without relying on colour alone. */
 function badge( string $level, string $label = '' ): string {
@@ -46,8 +47,8 @@ function rows( array $status ): array {
 	$add( 'adapter', 'MCP Adapter', Connector\AdapterSetup\presentation()['message'], $adapter['level'] );
 	$add( 'generatepress', 'GeneratePress AI', $d['generatepress_ai_version'] ? 'Active: ' . $d['generatepress_ai_version'] : 'Install and activate GeneratePress AI.', $d['generatepress_ai_version'] && Connector\GeneratePressBridge\supported_version( $d['generatepress_ai_version'] ) ? 'green' : 'red' );
 	$add( 'licence', 'GeneratePress One licence', true === $d['generatepress_license_cached_active'] ? 'Active in the cached local check' : 'Check or activate in Settings → GeneratePress AI.', true === $d['generatepress_license_cached_active'] ? 'green' : 'red' );
-	$blocks = $d['generateblocks_version'] && version_compare( $d['generateblocks_version'], '2.3', '>=' );
-	$add( 'generateblocks', 'GenerateBlocks', $blocks ? 'Active: ' . $d['generateblocks_version'] : 'Install or update GenerateBlocks to 2.3 or newer.', $blocks ? 'green' : 'red' );
+	$blocks = $d['generateblocks_version'] && Connector\DependencyVersions\accepts( $d['generateblocks_version'], Connector\DependencyVersions\BLOCKS );
+	$add( 'generateblocks', 'GenerateBlocks', $blocks ? 'Active: ' . $d['generateblocks_version'] : 'Install or update GenerateBlocks to ' . Connector\DependencyVersions\BLOCKS . ' or newer.', $blocks ? 'green' : 'red' );
 	$primary          = $status['primary_connection'];
 	$requires_rocket  = 'separate_connections' === $primary['selected'];
 	$rocket_available = ! empty( $d['wp_rocket_version'] );
@@ -81,20 +82,8 @@ function rows( array $status ): array {
 	$message = ! $css['enabled'] ? 'Switched off in Settings.' : ( $css['ready'] ? ( $css['current_user_can_clear'] ? 'Ready for this administrator' : 'Save Settings as an eligible administrator to grant clearing permission.' ) : ( $waiting ? 'WP Rocket Remove Unused CSS is switched off for this website. Clearing will be available if you choose to enable it in WP Rocket.' : $css['message'] ) );
 	$level   = ! $css['enabled'] || ( $css['ready'] && $css['current_user_can_clear'] ) ? 'green' : ( $waiting || $css['legacy_helpers_active'] ? 'yellow' : 'red' );
 	$add( 'used_css', 'Used CSS clearing', $message, $level, ! $css['enabled'] );
-	$active_integrations = array_column( array_filter( $status['integrations'], static fn( $item ) => ! empty( $item['installed_version'] ) ), 'label', 'integration' );
-	$seo_alternatives    = array(
-		'seo-framework' => 'rank-math',
-		'rank-math'     => 'seo-framework',
-	);
 	foreach ( $status['integrations'] as $integration ) {
-		$id    = $integration['integration'];
-		$other = $seo_alternatives[ $id ] ?? '';
-		if ( empty( $integration['installed_version'] ) && isset( $active_integrations[ $other ] ) ) {
-			/* translators: %s is the name of the active SEO plugin. */
-			$message = sprintf( __( 'This site uses %s.', 'church-website-connector' ), $active_integrations[ $other ] );
-			$add( $id, $integration['label'] . ' (optional)', $message, 'black' );
-			continue;
-		}
+		$id      = $integration['integration'];
 		$message = ! $integration['enabled'] ? 'Switched off in Settings.' : ( $integration['compatible'] ? 'Enabled and ready. Active version: ' . $integration['installed_version'] . '.' : ( $integration['installed_version'] ? 'Installed: ' . $integration['installed_version'] . '. Version or native interfaces are unsupported. Requires ' . $integration['supported_versions'] . '.' : 'Not active—helper waiting. Install and activate this optional plugin only if you want to use it.' ) );
 		$add( $id, $integration['label'] . ' (optional)', $message, optional_level( $integration ), ! $integration['enabled'] );
 	}
@@ -117,10 +106,6 @@ function rows( array $status ): array {
 function render( array $status ): void {
 	echo '<h3>' . esc_html__( 'Website plugins and features', 'church-website-connector' ) . '</h3><p>' . esc_html__( 'Green: ready or deliberately switched off. Yellow: waiting for an optional plugin or a non-blocking setup step. Red: a required plugin is missing or an important issue needs attention.', 'church-website-connector' ) . '</p><table class="widefat striped" id="cwc-plugin-status"><caption class="screen-reader-text">' . esc_html__( 'Website plugin and feature status', 'church-website-connector' ) . '</caption><thead><tr><th scope="col">' . esc_html__( 'Item', 'church-website-connector' ) . '</th><th scope="col">' . esc_html__( 'Status', 'church-website-connector' ) . '</th></tr></thead><tbody>';
 	foreach ( rows( $status ) as $id => $row ) {
-		if ( 'black' === $row['level'] ) {
-			echo '<tr data-cwc-status="' . esc_attr( $id ) . '"><th scope="row" style="color:#000">' . esc_html( $row['label'] ) . '</th><td style="color:#000">' . esc_html( $row['message'] ) . '</td></tr>';
-			continue;
-		}
 		echo '<tr data-cwc-status="' . esc_attr( $id ) . '"><th scope="row">' . esc_html( $row['label'] ) . '</th><td>' . badge( $row['level'], $row['off'] ? __( 'Off (optional)', 'church-website-connector' ) : '' ) . '<span' . ( 'adapter' === $id ? ' data-cwc-adapter-message' : '' ) . '>' . esc_html( $row['message'] ) . '</span></td></tr>';
 	}
 	echo '</tbody></table>';
