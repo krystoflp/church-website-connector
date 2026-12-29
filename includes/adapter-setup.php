@@ -91,9 +91,13 @@ function require_supported_call( $args, string $name ) {
 	return $adapter['compatible'] ? $args : new \WP_Error( 'church_connector_adapter_version', $adapter['message'] );
 }
 
-/** Presentation state; actual native readiness stays separate until the next request. */
-function presentation(): array {
-	$native = status();
+/**
+ * Present the current adapter state independently of saved setup history.
+ *
+ * @param array|null $native Native status from this report.
+ */
+function presentation( ?array $native = null ): array {
+	$native ??= status();
 	if ( $native['compatible'] || $native['available'] ) {
 		return array(
 			'level'   => 'green' === $native['level'] ? 'success' : 'warning',
