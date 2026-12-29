@@ -132,7 +132,7 @@ foreach ( array( 'generatepress', 'separate_connections' ) as $route ) {
 	}
 }
 $ready_status['primary_connection']['state'] = 'setup_required';
-$ready_status['dependencies']['wp_rocket_version'] = '3.24.1';
+$ready_status['dependencies']['wp_rocket_version'] = '3.24.5';
 $ready_status['dependencies']['wp_rocket_oauth'] = false;
 $library_prompt = C\setup_prompt( $ready_status );
 safety_check( str_contains( $library_prompt, 'WP Rocket connection library' ) && ! str_contains( $library_prompt, $urls['wp_rocket_mcp'] ), 'A missing alternative-route OAuth library is identified before sign-in' );

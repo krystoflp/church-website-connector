@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.21.0
+Stable tag: 2.22.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,7 +16,7 @@ From 2.7.0, open ChurchWeb in the WordPress admin menu. Settings opens the exist
 
 On a bound site, administrators can open ChurchWeb → Post attribution to review who receives credit in the JSON-LD on published, unprotected posts. All posts is the default for new installations and upgrades without a saved choice. It includes named authors and future posts. Technical accounts only uses the selected WordPress user IDs and preserves explicit contributor credits. An empty selection changes nothing. Off restores native provider output. Choices survive updates. This setting is independent of the optional SEO editing tools.
 
-The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires one supported provider (Rank Math Free 1.0.x from 1.0.282 or The SEO Framework 5.2.x from 5.2.1, including later stable patches) and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
+The Connector uses the existing WebSite publisher’s Organization type, ID and name. It leaves ownership, visible bylines, content, pages and other graph data intact. It requires The SEO Framework 5.2.x from 5.2.3, including later stable patches, and a unique matching post and publisher. Missing or ambiguous data leaves the graph unchanged.
 
 If a plugin version blocks an enabled feature, ChurchWeb → Settings displays a red compatibility error. Check ChurchWeb → Post attribution for the effect on public author credit. The provider may still name the original author. Administrators can read feature_errors through church-connector/connection-status or the authenticated integration-capabilities endpoint. Recheck after updating, then inspect a signed-out post and its cached response.
 
@@ -138,7 +138,7 @@ In ChurchWeb → Settings, select “Prevent Imagify from optimising PDFs” to 
 
 On for new installations and once on upgrade when the setting is missing. Explicit disabled/enabled choices are retained on later upgrades, reactivation and site rebinding. On an upgrade from older settings, the local PDF exclusion remains active when both saved website addresses still match. Connection tools keep their separate address review. A changed address pauses protection until an administrator reviews and saves the settings. The module uses the existing settings form, permissions and nonce.
 
-Requires Imagify 2.3.1+; verified against 2.3.5. Harmless when Imagify is absent/inactive. Settings, connection status, diagnostic report and Site Health Info show the saved and effective states, including an unsupported version or conflicting filter. No external request is made by this feature.
+Supported from Imagify 2.3.6. The preventive filter stays registered on earlier versions and status checks the returned formats independently. Harmless when Imagify is absent/inactive. Settings, connection status, diagnostic report and Site Health Info show the saved and effective states, including an unsupported version or conflicting filter. No external request is made by this feature.
 
 Prevention only: existing PDFs keep their current contents until separately restored or replaced. No language is assigned and no document is rewritten. PDF support exclusion also affects Imagify’s displays, statistics and restore controls; native recovery may need protection temporarily off as a separate controlled task. Already running remote jobs and other PDF processors are outside this setting.
 
@@ -203,7 +203,7 @@ eligible administrator the connector's separate Used CSS clearing permission.
 
 Activation enables the selected connector features on the saved website addresses.
 New setups keep discovery compatibility on, leave alternative WP Rocket Codex
-sign-in off, and select all four plugin integrations and Redirection.
+sign-in off, and select all three plugin integrations and Redirection.
 The single GeneratePress connection is enabled immediately on a fresh installation. Settings can disable individual features. Reactivation on the same installation preserves
 saved choices. The plugin binds to WordPress's saved HTTPS Site Address and
 WordPress Address, not the request Host header or a client-supplied URL. A copied
@@ -271,7 +271,7 @@ uncertain/interrupted results require inspecting Plugins before retrying.
 The adapter remains independent and has its own WordPress update controls. The
 connector enables its native auto-update preference once only when newly installed
 from connector 1.7.3 onward. It does not delete the adapter on uninstall or install
-The SEO Framework, Rank Math, Code Snippets, WS Form Pro or commercial licences.
+The SEO Framework, Code Snippets, WS Form Pro or commercial licences.
 
 == Automatic updates ==
 
@@ -319,7 +319,7 @@ updater. Vendor plugin updates remain managed by their own update systems.
 * PHP 8.5 or newer and single-site WordPress 7.2 or newer with the Abilities API.
 * HTTPS Site Address and WordPress Address on the same DNS host, without custom
   ports. Different paths on that host, including subdirectory sites, are supported.
-* GeneratePress AI, an active GeneratePress One licence and GenerateBlocks 2.3 or
+* GeneratePress AI, an active GeneratePress One licence and GenerateBlocks 2.5.2 or
   newer. Pro authoring needs the corresponding licensed plugins.
 * MCP Adapter 0.7.4 or newer, or any higher minimum required by GeneratePress AI.
   A bundled adapter can satisfy this when its loaded version is verifiable.
@@ -344,7 +344,7 @@ connected account's permissions must all be checked on the intended website.
 
 == Optional SEO, snippet and form integrations (1.6.0) ==
 
-New setups select all four integrations in ChurchWeb > Settings. Existing
+New setups select all three integrations in ChurchWeb > Settings. Existing
 websites keep their saved choices, including off choices; missing integration
 flags in older configurations remain off. Each switch remains independent. Refresh the
 connected client's tools after saving. Both the existing MCP connection and six
@@ -353,19 +353,16 @@ require an administrator on this connector's bound website plus native plugin
 permissions. No new role, licence or OAuth grant is created.
 
 Supported and locally tested native plugins:
-* The SEO Framework >=5.2.1 <5.3. Category robots, page/post titles, descriptions,
+* The SEO Framework >=5.2.3 <5.3. Category robots, page/post titles, descriptions,
   canonical URLs, robots flags, social metadata and search/archive exclusions;
   selected site-wide homepage/title/social/indexing and sitemap settings.
-* Rank Math >=1.0.282 <1.1; tested Free 1.0.282 and 1.0.285. Category robots, page/post SEO, focus keywords,
-  robots and social fields; selected general, titles and sitemap settings. Finish
-  native setup (including its normal free-account skip option if preferred).
 * Code Snippets 4.2.0 or later. Tested with Free 4.2.0. List/read, create inactive, edit,
   activate, deactivate and move site snippets to Trash. Locked/trashed/network
   snippets and permanent deletion are excluded. PHP syntax is checked during
   preview; native validation during apply can execute code. Activation and edits
   to active snippets require explicit code-execution approval and
   acknowledge_code_execution=true. Syntax validation cannot establish safety.
-* WS Form PRO >=1.12.20 <1.13; tested Pro 1.12.20. List/read form designs, create
+* WS Form PRO >=1.12.28 <1.13. List/read form designs, create
   drafts, edit labels, fields and layouts, add/update/remove fields, sections and
   tabs, and publish/unpublish. Selected per-form settings are label_render_off,
   submit_on_enter and invalid_field_focus. Use update with configuration alone to edit one existing
@@ -390,8 +387,7 @@ Supported and locally tested native plugins:
 Version ranges are guards, not claims that every version in a range was tested.
 Unsupported/missing native interfaces pause the integration. A selected helper
 for an absent plugin displays "Not active—helper waiting"; absence is not a setup
-error. Both SEO helper switches can stay selected when only one SEO plugin is
-active. Selecting a helper does not install or activate its vendor plugin.
+error. Selecting a helper does not install or activate its vendor plugin.
 Activating a compatible vendor plugin later makes its selected helper available
 to existing authorised connections, still subject to native permissions and
 preview/approval requirements. Only the documented
@@ -417,9 +413,8 @@ need a new REST credential. Anonymous access is denied. Raw Abilities REST
 execution is hidden, so it cannot bypass the preview workflow.
 
 Every request identifies the exact saved site_url. Item requests include
-integration (seo-framework, rank-math, code-snippets, ws-form), kind (post,
-category, settings, snippet, form) and integer id. SEO settings use id=0; Rank Math settings
-also require section=general, titles or sitemap. Read the current state_hash,
+integration (seo-framework, code-snippets, ws-form), kind (post,
+category, settings, snippet, form) and integer id. SEO settings use id=0. Read the current state_hash,
 preview one operation with changes, review its returned diff and effects, then
 apply preview_token with approved=true only after the user's approval. Creating
 snippets/forms uses id=0 and operation=create. Publishing and snippet activation
@@ -440,13 +435,6 @@ output requires an active, bound Connector and The SEO Framework as the only
 supported SEO provider. Disabling editing alone preserves the directives.
 Verify the signed-out HTML after clearing relevant caches. Archive choices
 cover pagination. Check individual posts, pages, feeds and PDF headers separately.
-
-For Rank Math category robots, use kind=category and the exact term ID without
-a section. Preview update with robots_add or robots_remove lists. Setting noindex
-replaces index and setting nofollow replaces follow. A first edit copies other
-inherited directives into an override. Restore the previous robots list with
-the robots field alone, or pass an empty list to resume inheritance. Check both
-the public archive and pagination because filters can affect the output.
 
 One integration preview per account expires after 15 minutes. Tokens are bound
 to the account, website, installed plugin version and current item/settings state;
@@ -773,6 +761,15 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
 
+= 2.22.0 =
+* Stop repeated search failures, distinguish empty and excluded documents from missing entries, and invalidate approvals after indexing settings change. Refuse a reset of a working index without evidence of usable first-batch text.
+* Keep existing crawler restrictions on verified The SEO Framework 5.2.1 and 5.2.2 output. Editing requires 5.2.3. Report unavailable directives independently of editing and attribution.
+* Check GenerateBlocks before conversion, reject unstable integration releases and distinguish effective PDF exclusion from Imagify version support. Report inactive and missing cache plugins with a loaded drop-in.
+* Memcached status requires Object Cache 4 everyone 2.4.0 or later with a matching active drop-in. The Connector never rewrites the drop-in.
+* The SEO Framework is now the only supported SEO integration. Retired the provider comparison tool and the legacy provider switch. Existing third-party data is preserved.
+* Support compatible stable Relevanssi Standard 4.28.x releases from 4.28.13. Recheck interfaces, site, permissions and index state before changes. Explain blocked operations without logging search terms.
+* Require GenerateBlocks 2.5.2, Imagify 2.3.6, The SEO Framework 5.2.3 and WS Form PRO 1.12.28 for their integrations. WP Rocket stays at stable 3.24 or later.
+
 = 2.21.0 =
 
 * Recognise native single-field comparison and validity defaults. Mark incomplete rules for review.
@@ -879,12 +876,12 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 * Review and restore category robots settings in The SEO Framework. Control nosnippet and noimageindex independently on posts, pages and category archives.
 * Report version-blocked features in ChurchWeb, REST and MCP, including an explicit warning if the original author may remain in structured data.
 * Move administrator settings to ChurchWeb and preserve old bookmarks.
-* Credit the existing WebSite organisation on posts by default for supported Rank Math and The SEO Framework versions. Preview the change, restrict it to selected technical accounts or switch it off.
+* Credit the existing WebSite organisation on posts by default for supported The SEO Framework versions. Preview the change, restrict it to selected technical accounts or switch it off.
 * Identify legacy GenerateBlocks, inspect a single section and preview an editor-validated draft replacement. Require a comparison review for page transfers removing legacy blocks. Add an optional read-only inventory.
 * Administrators can use church-connector/lookup-css-selector to check a class in the active child stylesheet and published Additional CSS independently of cache optimisation. The same lookup reports installed child and parent theme names and versions. With a child theme it reads the signed-out homepage once for the stylesheet ver parameter. Unconfirmed versions return null.
 
 = 2.6.0 =
-* Review and change Rank Math robots directives for one category, including restoration of inherited settings.
+* Added category robots controls for a previously supported provider.
 
 = 2.5.1 =
 * Require Relevanssi Standard 4.28.12 for detailed search checks and index management. Report minimum_version even when the plugin is absent or unsupported. Later versions require review. Other Connector tools work without Relevanssi.
@@ -944,7 +941,7 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 = 1.20.0 =
 
 * Adds browser-free Yoast Duplicate Post 4.7.x draft copies, bulk copying, and reviewed Rewrite & Republish, including changes to title, body and supported settings. The original URL is checked before and after the save. Scheduled rewrites pause if the reviewed values or access change.
-* Adds a Yoast connection switch in Settings and readiness under Website plugins and features. The connection starts enabled on installation and upgrade. Switching it off is remembered on future upgrades. When Rank Math or The SEO Framework is active, the other plugin's row uses plain black text naming the active plugin.
+* Adds a Yoast connection switch in Settings and readiness under Website plugins and features. The connection starts enabled on installation and upgrade. Switching it off is remembered on future upgrades.
 * Resumes interrupted bulk copies with the same request ID and returns the selected child under its copied parent when child copying is enabled. Verifies the live fields and URL after closing a rewrite. When WordPress Trash is disabled, Discard keeps the rewrite linked and an approved publication retains the former working copy as an ordinary draft.
 
 = 1.19.1 =
@@ -1165,17 +1162,17 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 
 = 1.7.0 =
 * Preselect the single GeneratePress method for new setups, confirmed on the first settings save; preserve existing connection choices.
-* Enable all four plugin helpers by default for new setups, with dormant waiting status for unavailable plugins and unchanged approval checks.
+* Enable all three plugin helpers by default for new setups, with dormant waiting status for unavailable plugins and unchanged approval checks.
 * Remove the master checkbox; retain normal activation/deactivation, saved feature choices and copied-site/address safeguards.
 * Install or activate the separate official MCP Adapter during new administrator setup using WordPress core APIs; include explicit retry and manual fallback.
 * Keep discovery compatibility enabled and alternative direct WP Rocket Codex sign-in off in new setups.
 * Add PHP 8.3, native installer, setup-client and WordPress coding-standard checks.
 
 = 1.6.0 =
-* Add optional authenticated REST and MCP access to The SEO Framework and Rank Math page/post and site-wide SEO settings.
+* Add optional authenticated REST and MCP access to The SEO Framework page/post and site-wide SEO settings.
 * Add Code Snippets Free management with previews and explicit code-execution acknowledgement.
 * Add WS Form Pro design and selected form settings with native permissions and preview/approval.
-* Keep all four integration switches off until explicitly enabled; exclude submission records and vendor credentials.
+* Keep all three integration switches off until explicitly enabled; exclude submission records and vendor credentials.
 
 = 1.5.0 =
 * Add WordPress-native updates from published stable GitHub releases.

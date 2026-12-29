@@ -10,10 +10,10 @@ declare(strict_types=1);
 namespace ChurchWebsiteConnector\Integrations;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
 
 const FLAGS    = array(
 	'seo-framework' => 'tsf_tools',
-	'rank-math'     => 'rankmath_tools',
 	'code-snippets' => 'snippets_tools',
 	'ws-form'       => 'wsform_tools',
 );
@@ -77,7 +77,7 @@ function bounded_json( $value ): bool {
 
 function definition( string $provider ): array {
 	return match ( $provider ) {
-		'seo-framework', 'rank-math' => Seo\definition( $provider ),
+		'seo-framework' => Seo\definition(),
 		'code-snippets' => Snippets\definition(),
 		'ws-form' => Forms\definition(),
 		default => array(),
@@ -93,8 +93,21 @@ function definition( string $provider ): array {
 function version_supported( array $definition, string $version ): bool {
 	$minimum = $definition['minimum'] ?? null;
 	$before  = $definition['before'] ?? null;
-	return '' !== $version && null !== $minimum && version_compare( $version, $minimum, '>=' )
-		&& ( null === $before || version_compare( $version, $before, '<' ) );
+	return null !== $minimum && \ChurchWebsiteConnector\DependencyVersions\accepts( $version, $minimum, $before );
+}
+
+/**
+ * Check the runtime callbacks for one specific capability.
+ *
+ * @param array $interfaces Required provider callbacks.
+ */
+function interfaces_available( array $interfaces ): bool {
+	foreach ( $interfaces as $interface ) {
+		if ( ! is_callable( $interface ) ) {
+			return false;
+		}
+	}
+	return true;
 }
 
 function status( string $provider ): array {
@@ -102,18 +115,7 @@ function status( string $provider ): array {
 	$version    = isset( $definition['constant'] ) && defined( $definition['constant'] ) ? (string) constant( $definition['constant'] ) : '';
 	$minimum    = $definition['minimum'] ?? null;
 	$before     = $definition['before'] ?? null;
-	$compatible = version_supported( $definition, $version );
-	if ( $compatible ) {
-		foreach ( $definition['interfaces'] as $interface ) {
-			if ( ! is_callable( $interface ) ) {
-				$compatible = false;
-				break;
-			}
-		}
-	}
-	if ( 'rank-math' === $provider && is_callable( '\\RankMath\\Helper::is_invalid_registration' ) && \RankMath\Helper::is_invalid_registration() ) {
-		$compatible = false;
-	}
+	$compatible = version_supported( $definition, $version ) && interfaces_available( $definition['interfaces'] );
 	if ( 'ws-form' === $provider && ( ! defined( 'WS_FORM_EDITION' ) || 'pro' !== WS_FORM_EDITION ) ) {
 		$compatible = false;
 	}
@@ -130,7 +132,7 @@ function status( string $provider ): array {
 
 function ready( string $provider ): true|\WP_Error {
 	if ( ! isset( FLAGS[ $provider ] ) ) {
-		return error( 'provider', 'Choose one of the four documented integrations.' );
+		return error( 'provider', 'Choose one of the documented integrations.' );
 	}
 	$s = status( $provider );
 	if ( ! $s['enabled'] ) {
@@ -157,7 +159,6 @@ function valid_target( mixed $target ): bool {
 	}
 	return match ( $provider ) {
 		'seo-framework' => ( in_array( $kind, array( 'post', 'category' ), true ) && $id > 0 && '' === $section ) || ( 'settings' === $kind && 0 === $id && '' === $section ),
-		'rank-math' => ( in_array( $kind, array( 'post', 'category' ), true ) && $id > 0 && '' === $section ) || ( 'settings' === $kind && 0 === $id && in_array( $section, array( 'general', 'titles', 'sitemap' ), true ) ),
 		'code-snippets' => 'snippet' === $kind && '' === $section,
 		'ws-form' => 'form' === $kind && '' === $section,
 		default => false,
@@ -170,14 +171,14 @@ function target( array $input ) {
 	$id       = $input['id'] ?? 0;
 	$section  = $input['section'] ?? '';
 	if ( ! is_string( $provider ) ) {
-		return error( 'target', 'Use a documented integration, item kind, section and integer ID.' );
+		return error( 'target', 'Use a documented integration, item kind and integer ID.' );
 	}
 	$allowed = ready( $provider );
 	if ( is_wp_error( $allowed ) ) {
 		return $allowed;
 	}
 	$target = compact( 'provider', 'kind', 'id', 'section' );
-	return valid_target( $target ) ? $target : error( 'target', 'This item kind or section is not supported for the selected integration.' );
+	return valid_target( $target ) ? $target : error( 'target', 'This item kind or legacy section is not supported for the selected integration.' );
 }
 
 /**
@@ -206,27 +207,13 @@ function check_operation( array $target, mixed $operation ): true|\WP_Error {
  */
 function native_rest( string $method, string $path, array $params = array() ) {
 	// Callers construct every route from fixed names and validated numeric IDs.
-	$allowed = preg_match( '~\A/code-snippets/v1/snippets(?:/[1-9][0-9]*(?:/(?:activate|deactivate))?)?\z~', $path )
-		|| in_array( $path, array( '/rankmath/v1/updateMeta', '/rankmath/v1/updateSettings' ), true );
+	$allowed = preg_match( '~\A/code-snippets/v1/snippets(?:/[1-9][0-9]*(?:/(?:activate|deactivate))?)?\z~', $path );
 	if ( ! $allowed || ! in_array( $method, array( 'GET', 'POST' ), true ) ) {
 		return error( 'route', 'This REST operation is outside the integration allowlist.', 403 );
 	}
 	$request = new \WP_REST_Request( $method, $path );
 	'GET' === $method ? $request->set_query_params( $params ) : $request->set_body_params( $params );
-	// Rank Math's native callback temporarily replaces protected-meta filters.
-	global $wp_filter;
-	$protected = isset( $wp_filter['is_protected_meta'] ) ? clone $wp_filter['is_protected_meta'] : null;
-	try {
-		$response = \ChurchWebsiteConnector\RestTools\checked_response( rest_do_request( $request ) );
-	} finally {
-		if ( str_starts_with( $path, '/rankmath/' ) ) {
-			if ( null === $protected ) {
-				unset( $wp_filter['is_protected_meta'] );
-			} else {
-				$wp_filter['is_protected_meta'] = $protected;
-			}
-		}
-	}
+	$response = \ChurchWebsiteConnector\RestTools\checked_response( rest_do_request( $request ) );
 	if ( is_wp_error( $response ) ) {
 		return $response;
 	}
@@ -253,7 +240,7 @@ function read( array $target ) {
 	}
 	try {
 		$item = match ( $target['provider'] ) {
-			'seo-framework', 'rank-math' => Seo\read( $target ),
+			'seo-framework' => Seo\read( $target ),
 			'code-snippets' => Snippets\read( $target ),
 			'ws-form' => Forms\read( $target ),
 		};
@@ -310,7 +297,7 @@ function capabilities( $input = array() ) {
 		$output[] = status( $provider ) + array(
 			'operations' => definition( $provider )['operations'],
 			'fields'     => match ( $provider ) {
-							'seo-framework', 'rank-math' => Seo\schemas( $provider ), 'code-snippets' => Snippets\schema(), 'ws-form' => Forms\schema() },
+							'seo-framework' => Seo\schemas(), 'code-snippets' => Snippets\schema(), 'ws-form' => Forms\schema() },
 		);
 	}
 	return array(
@@ -324,7 +311,7 @@ function capabilities( $input = array() ) {
 }
 
 function get_item( $input ) {
-	$ok = check( $input, array( 'site_url', 'integration', 'kind', 'id', 'section', 'design_page', 'state_hash', 'private_review', 'embed_ids', 'compare_seo' ) );
+	$ok = check( $input, array( 'site_url', 'integration', 'kind', 'id', 'section', 'design_page', 'state_hash', 'private_review', 'embed_ids' ) );
 	if ( is_wp_error( $ok ) ) {
 		return $ok;
 	}
@@ -362,12 +349,6 @@ function get_item( $input ) {
 	if ( ! empty( $input['private_review'] ) ) {
 		$item['data']['review'] = Forms\form_review( $item );
 	}
-	if ( isset( $input['compare_seo'] ) ) {
-		if ( true !== $input['compare_seo'] || ! in_array( $target['provider'], array( 'seo-framework', 'rank-math' ), true ) || ! in_array( $target['kind'], array( 'post', 'category' ), true ) ) {
-			return error( 'comparison', 'Select an editable post, page or category using the active SEO provider.' );
-		}
-		$item['data']['migration'] = Seo\migration_map( $target );
-	}
 	$result = public_item( $target, $item, $page, $input['private_review'] ?? false );
 	return is_wp_error( $result ) || bounded_json( $result ) ? $result : error( 'size', 'Review this oversized item in the native editor.' );
 }
@@ -392,7 +373,7 @@ function listing( $input ) {
 	}
 	try {
 		$items = match ( $provider ) {
-			'code-snippets' => Snippets\listing( $page, $limit ), 'ws-form' => Forms\listing( $page, $limit ), default => Seo\listing( $provider, $page, $limit, $input['post_type'] ?? 'page' ) };
+			'code-snippets' => Snippets\listing( $page, $limit ), 'ws-form' => Forms\listing( $page, $limit ), default => Seo\listing( $page, $limit, $input['post_type'] ?? 'page' ) };
 	} catch ( \Throwable ) {
 		return error( 'listing', 'The plugin could not list items.', 502 );
 	}
@@ -427,7 +408,7 @@ function expire( int $user, string $hash ): void {
 function proposal( array $target, array $item, string $operation, array $changes ): array|\WP_Error {
 	try {
 		return match ( $target['provider'] ) {
-			'seo-framework', 'rank-math' => Seo\prepare( $target, $item, $operation, $changes ),
+			'seo-framework' => Seo\prepare( $target, $item, $operation, $changes ),
 			'code-snippets' => Snippets\prepare( $target, $item, $operation, $changes ),
 			'ws-form' => Forms\prepare( $target, $item, $operation, $changes ),
 		};
@@ -594,7 +575,7 @@ function apply( $input ) {
 		wp_clear_scheduled_hook( EXPIRE, array( get_current_user_id(), $saved['token_hash'] ) );
 		try {
 			$result = match ( $target['provider'] ) {
-				'seo-framework', 'rank-math' => Seo\write( $target, $item, $saved['operation'], $saved['changes'] ), 'code-snippets' => Snippets\write( $target, $item, $saved['operation'], $saved['changes'] ), 'ws-form' => Forms\write( $target, $item, $saved['operation'], $saved['changes'] ) };
+				'seo-framework' => Seo\write( $target, $item, $saved['operation'], $saved['changes'] ), 'code-snippets' => Snippets\write( $target, $item, $saved['operation'], $saved['changes'] ), 'ws-form' => Forms\write( $target, $item, $saved['operation'], $saved['changes'] ) };
 		} catch ( \Throwable ) {
 			$result = error( 'write', 'The plugin did not complete cleanly. Check the saved item before retrying.', 502 );
 		}
@@ -713,28 +694,25 @@ function schemas(): array {
 		),
 	);
 	$target   = $site + $provider + array(
-		'kind'    => array(
+		'kind' => array(
 			'type' => 'string',
 			'enum' => array( 'post', 'category', 'settings', 'snippet', 'form' ),
 		),
-		'id'      => array(
+		'id'   => array(
 			'type'    => 'integer',
 			'minimum' => 0,
 			'maximum' => 2147483647,
 		),
-		'section' => array(
-			'type' => 'string',
-			'enum' => array( '', 'general', 'titles', 'sitemap' ),
-		),
+
 	);
-	$token    = $site + array(
+	$token = $site + array(
 		'preview_token' => array(
 			'type'    => 'string',
 			'pattern' => '^[a-f0-9]{64}$',
 		),
 	);
 	return array(
-		'integration-capabilities'   => array( 'Integration capabilities', 'Read site-wide feature_errors, installed versions, switches, supported operations and editable schemas for The SEO Framework, Rank Math, Code Snippets and WS Form Pro. No credentials or submissions.', 'capabilities', $site + $provider, array( 'site_url' ), true ),
+		'integration-capabilities'   => array( 'Integration capabilities', 'Read site-wide feature_errors, installed versions, switches, supported operations and editable schemas for The SEO Framework, Code Snippets and WS Form Pro. No credentials or submissions.', 'capabilities', $site + $provider, array( 'site_url' ), true ),
 		'list-integration-items'     => array(
 			'List integration items',
 			'List bounded SEO post/page IDs, snippet summaries or form summaries. Snippet code and submission data are omitted from lists.',
@@ -760,13 +738,9 @@ function schemas(): array {
 		),
 		'get-integration-item'       => array(
 			'Read an integration item',
-			'Read supported SEO fields/settings, one snippet, or form design and settings, with a state_hash. SEO settings use ID 0. Rank Math settings require section general, titles or sitemap. For category robots use kind category and the term ID without a section. Large WS Form designs return ordered nodes, design_page and next_design_page. Read the next page with its state_hash.',
+			'Read supported SEO fields/settings, one snippet, or form design and settings, with a state_hash. SEO settings use ID 0. For category robots use kind category and the term ID. Large WS Form designs return ordered nodes, design_page and next_design_page. Read the next page with its state_hash.',
 			'get_item',
 			$target + array(
-				'compare_seo'    => array(
-					'type'        => 'boolean',
-					'description' => 'Compare stored Rank Math and The SEO Framework overrides for a post or category.',
-				),
 				'private_review' => array(
 					'type'        => 'boolean',
 					'description' => 'Include private WS Form actions, rules, access, published comparison, style choices and readiness for an authorised editor only.',
@@ -846,7 +820,14 @@ function register_abilities(): void {
 					'properties'           => $properties,
 					'required'             => $required,
 					'additionalProperties' => false,
-				),
+				) + ( isset( $properties['kind'] ) ? array(
+					'patternProperties' => array(
+						'^section$' => array(
+							'type' => 'string',
+							'enum' => array( '' ),
+						),
+					),
+				) : array() ),
 				'output_schema'       => array( 'type' => 'object' ),
 				'execute_callback'    => __NAMESPACE__ . '\\' . $callback,
 				'permission_callback' => __NAMESPACE__ . '\\base_permission',

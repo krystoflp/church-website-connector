@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 2.21.0
+ * Version: 2.22.0
  * Requires at least: 7.2
  * Requires PHP: 8.5
  * Author: Church Website Toolkit
@@ -17,7 +17,7 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '2.21.0';
+const VERSION  = '2.22.0';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
@@ -134,6 +134,10 @@ function legacy_used_css(): array {
 }
 
 function feature_enabled( string $feature ): bool {
+	// Retired switches may remain in saved options until the next reviewed save.
+	if ( str_ends_with( $feature, '_tools' ) && ! in_array( $feature, array( 'rest_tools', 'redirection_tools', 'tsf_tools', 'snippets_tools', 'wsform_tools' ), true ) ) {
+		return false;
+	}
 	$saved = settings();
 	return settings_are_bound( $saved ) && true === ( $saved[ $feature ] ?? in_array( $feature, array( 'rest_tools', 'imagify_pdf_protection', 'disable_comments', 'yoast_duplicate_post', 'rocket_patches' ), true ) );
 }
@@ -255,7 +259,7 @@ function configure( array $flags, string $reviewed_binding = '' ) {
 	$saved['rest_tools']             = ( $flags['rest_tools'] ?? true ) === true;
 	$saved['redirection_tools']      = ( $flags['redirection_tools'] ?? false ) === true;
 	$saved['yoast_duplicate_post']   = ( $flags['yoast_duplicate_post'] ?? $previous['yoast_duplicate_post'] ?? true ) === true;
-	foreach ( array( 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools' ) as $key ) {
+	foreach ( array( 'tsf_tools', 'snippets_tools', 'wsform_tools' ) as $key ) {
 		$saved[ $key ] = ( $flags[ $key ] ?? false ) === true; }
 	// Save the actual choice; rendering never invents a different checkbox value.
 	$saved['rocket_patches']       = ( $flags['rocket_patches'] ?? $previous['rocket_patches'] ?? true ) === true;
@@ -337,7 +341,6 @@ function activate( $network_wide = false ): void {
 		'redirection_tools'      => true,
 		'yoast_duplicate_post'   => true,
 		'tsf_tools'              => true,
-		'rankmath_tools'         => true,
 		'snippets_tools'         => true,
 		'wsform_tools'           => true,
 		'generatepress_bridge'   => true,

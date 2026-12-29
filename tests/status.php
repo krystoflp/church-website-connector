@@ -37,7 +37,7 @@ class WP_Object_Cache {
 $wp_object_cache = new WP_Object_Cache();
 $external = true;
 function wp_using_ext_object_cache(){return $GLOBALS['external'];}
-define('ABSPATH',__DIR__);$flags=['generatepress_bridge'=>true,'codex'=>false];$bound=true;$provider_ready=true;$adapter=['compatible'=>true];$checks=0;define('WP_ROCKET_VERSION','3.24');
+define('ABSPATH',__DIR__);$flags=['generatepress_bridge'=>true,'codex'=>false];$bound=true;$provider_ready=true;$adapter=['compatible'=>true];$checks=0;define('WP_ROCKET_VERSION','3.24.5');
 function add_action(...$args){}function add_filter(...$args){}function __($s,$domain=''){return $s;}
 function esc_attr($s){return htmlspecialchars((string)$s,ENT_QUOTES);}function esc_html($s){return esc_attr($s);}
 function esc_html__($s,$domain=''){return esc_html($s);}
@@ -58,12 +58,12 @@ foreach([false,true] as $bound){foreach([false,true] as $provider_ready){foreach
  check($flags===$before,'Readiness is read-only');
 }}}}
 $bound=true;$provider_ready=true;$flags=['generatepress_bridge'=>true,'codex'=>false];$adapter=['compatible'=>true];
-$base=['dependencies'=>['wordpress_abilities'=>true,'generatepress_ai_version'=>'1.0.0','generatepress_license_cached_active'=>true,'generateblocks_version'=>'2.3.0','wp_rocket_version'=>'3.24','wp_rocket_oauth'=>true],
+$base=['dependencies'=>['wordpress_abilities'=>true,'generatepress_ai_version'=>'1.0.0','generatepress_license_cached_active'=>true,'generateblocks_version'=>'2.5.2','wp_rocket_version'=>'3.24.5','wp_rocket_oauth'=>true],
  'primary_connection'=>M\primary_connection(),'pdf_upload'=>['enabled'=>true,'current_user_can_upload'=>true,'max_bytes'=>10485760],
  'imagify_pdf_protection'=>['enabled'=>true,'state'=>'protected','message'=>'PDFs protected'],
  'redirection'=>['enabled'=>true,'compatible'=>true,'plugin_version'=>'5.10.1','message'=>'Ready'],
  'used_css'=>['enabled'=>true,'ready'=>true,'current_user_can_clear'=>true,'legacy_helpers_active'=>[],'message'=>'Ready'],
- 'integrations'=>[['integration'=>'ws-form','label'=>'WS Form Pro','enabled'=>true,'compatible'=>true,'installed_version'=>'1.12.20','supported_versions'=>'>=1.12.20 <1.13']]];
+ 'integrations'=>[['integration'=>'ws-form','label'=>'WS Form Pro','enabled'=>true,'compatible'=>true,'installed_version'=>'1.12.28','supported_versions'=>'>=1.12.28 <1.13']]];
 check(count(array_filter(S\rows($base),fn($r)=>$r['level']!=='green'))===0,'All ready requirements and helpers are green');
 // Read fresh provider state without invoking any cache key or configuration operations.
 function check_cache_state(string $colour, string $message): void {
@@ -141,24 +141,13 @@ $flags=['generatepress_bridge'=>true,'codex'=>false];
 $before=$base;ob_start();S\render($base);$html=ob_get_clean();check(str_contains($html,'scope="row"')&&str_contains($html,'data-cwc-status="pdf_protection"')&&$base===$before,'Semantic Status table is read-only and contains the PDF result');
 $seo = $base;
 $seo['integrations'] = [
-    ['integration' => 'rank-math', 'label' => 'Rank Math', 'enabled' => true, 'compatible' => false, 'installed_version' => null, 'supported_versions' => 'fixture'],
     ['integration' => 'seo-framework', 'label' => 'The SEO Framework', 'enabled' => true, 'compatible' => false, 'installed_version' => null, 'supported_versions' => 'fixture'],
 ];
-check(S\rows($seo)['rank-math']['level'] === 'yellow' && S\rows($seo)['seo-framework']['level'] === 'yellow', 'Without an active SEO plugin each enabled helper waits');
-foreach ([['rank-math', 'seo-framework'], ['seo-framework', 'rank-math']] as $index => [$active, $alternative]) {
-    $case = $seo;
-    $case['integrations'][$index]['installed_version'] = '1.2.3';
-    check(S\rows($case)[$active]['level'] === 'red' && S\rows($case)[$alternative]['level'] === 'black', 'The inactive alternative does not hide an active plugin compatibility warning');
-    $case['integrations'][$index]['compatible'] = true;
-    check(S\rows($case)[$active]['level'] === 'green' && S\rows($case)[$alternative]['level'] === 'black', 'Only the unused SEO plugin is styled black in either direction');
-    ob_start(); S\render($case); $output = ob_get_clean();
-    preg_match('~<tr data-cwc-status="' . $alternative . '">.*?</tr>~s', $output, $row);
-    $name = $case['integrations'][$index]['label'];
-    check(str_contains($row[0], '<th scope="row" style="color:#000">') && str_contains($row[0], '<td style="color:#000">This site uses ' . $name . '.</td>'), 'Inactive plugin name and status use black text and identify the active plugin');
-    check(!str_contains($row[0], '<span') && !str_contains($row[0], 'cwc-status-') && !str_contains($row[0], 'Alternative'), 'Inactive SEO row uses ordinary table text without a status badge');
-}
-$case['integrations'][0]['installed_version'] = '4.5.6';
-$case['integrations'][0]['compatible'] = true;
-check(S\rows($case)['rank-math']['level'] === 'green' && S\rows($case)['seo-framework']['level'] === 'green', 'Report actual readiness if both SEO plugins are active');
+check(S\rows($seo)['seo-framework']['level'] === 'yellow', 'SEO helper waiting');
+$seo['integrations'][0]['installed_version']='5.2.2';
+check(S\rows($seo)['seo-framework']['level'] === 'red','Old SEO release');
+$seo['integrations'][0]['installed_version']='5.2.3';
+$seo['integrations'][0]['compatible']=true;
+check(S\rows($seo)['seo-framework']['level'] === 'green','SEO ready');
 echo 'Status and primary connection checks passed ('.$checks.' checks).'.PHP_EOL;
 }

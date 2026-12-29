@@ -185,7 +185,7 @@ function diagnostic_report() {
 	}
 	$report['dependencies']['mcp_adapter_version'] = $status['dependencies']['mcp_adapter_version'];
 	$report['dependencies']['mcp_adapter_minimum'] = $status['dependencies']['mcp_adapter_minimum'];
-	foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools' ) as $flag ) {
+	foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'snippets_tools', 'wsform_tools' ) as $flag ) {
 		$report['helpers'][ $flag ] = Connector\feature_enabled( $flag );
 	}
 	$pdf = $status['imagify_pdf_protection'];
@@ -438,7 +438,6 @@ function recent_changes() {
 			$result    = $row['result'] ?? $row['status'] ?? '';
 			$labels    = array(
 				'seo-framework' => 'The SEO Framework',
-				'rank-math'     => 'Rank Math',
 				'code-snippets' => 'Code Snippets',
 				'ws-form'       => 'WS Form Pro',
 			);

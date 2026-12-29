@@ -428,7 +428,7 @@ function admin_save(): void {
 			'enabled'       => true,
 			'setup_pending' => false,
 		);
-		foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'rankmath_tools', 'snippets_tools', 'wsform_tools', 'imagify_pdf_protection', 'disable_comments' ) as $key ) {
+		foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'snippets_tools', 'wsform_tools', 'imagify_pdf_protection', 'disable_comments' ) as $key ) {
 			$flags[ $key ] = isset( $_POST[ $key ] ) && '1' === $_POST[ $key ];
 		}
 		if ( isset( $_POST['rocket_policy_present'] ) && current_user_can( 'update_plugins' ) ) {
@@ -587,7 +587,6 @@ function admin_page(): void {
 		'redirection_tools'    => 'Enable Redirection management through MCP (requires the Redirection plugin; changes use previews and approval)',
 		'yoast_duplicate_post' => 'Enable the Yoast Duplicate Post connection (MCP and REST)',
 		'tsf_tools'            => 'Enable The SEO Framework page/post and site-wide SEO tools (changes require approval)',
-		'rankmath_tools'       => 'Enable Rank Math page/post and site-wide SEO tools (changes require approval)',
 		'snippets_tools'       => 'Enable Code Snippets management (code execution requires explicit approval)',
 		'wsform_tools'         => 'Enable WS Form Pro design and settings tools (submission records are excluded)',
 		'generatepress_bridge' => 'Use one GeneratePress connection for the enabled connector and WP Rocket tools',
@@ -628,7 +627,7 @@ function admin_page(): void {
 	echo '<p>The tested client is native Codex desktop. The Codex trust helper above applies to the separate WP Rocket route; the primary connection uses GeneratePress’s native sign-in. Other clients must support the selected provider’s OAuth flow. This page checks local readiness, not completed sign-in, tool discovery or a successful upload.</p>';
 	echo '<h2 id="cwc-update-check">Automatic updates</h2><p>Updates are available from the connector’s published GitHub releases. To receive them automatically, open <a href="' . esc_url( admin_url( 'plugins.php' ) ) . '">Installed Plugins</a> and review the auto-update setting for ChurchWeb Connector. New installations select it once when website policy permits. Your website’s update policy and schedule apply.</p>';
 	Updates\render_check();
-	echo '<h2>Optional plugin integrations</h2><p>The SEO Framework, Rank Math, Code Snippets and WS Form Pro each have a separate switch above. New setups select all four; missing or incompatible plugins leave their helper waiting. Both SEO switches can stay selected when the website uses only one SEO plugin. Updates preserve existing choices. After changing a switch or activating its plugin, refresh your connection and start with integration-capabilities. Read the item, review a preview, then apply only after approval. Code-executing changes require a separate acknowledgement. WS Form tools cover form design and selected settings; submission records and notification credentials are excluded.</p>';
+	echo '<h2>Optional plugin integrations</h2><p>The SEO Framework, Code Snippets and WS Form Pro each have a separate switch above. New setups select all three; missing or incompatible plugins leave their helper waiting. Updates preserve existing choices. After changing a switch or activating its plugin, refresh your connection and start with integration-capabilities. Read the item, review a preview, then apply only after approval. Code-executing changes require a separate acknowledgement. WS Form tools cover form design and selected settings; submission records and notification credentials are excluded.</p>';
 	echo '<h2>Page, post and media details</h2><p>Use the selected website connection to inspect supported details, featured images, categories and existing media descriptions or alt text. Changes to existing details require a reviewed preview belonging to the signed-in account, and are rejected if the item changed. GeneratePress handles block content and draft authoring. WordPress permissions still apply; no separate REST connection or password is needed.</p>';
 	echo '<h2>PDF uploads</h2><p>Give your assistant a PDF file and ask it to upload it through this website connection. The current website limit is <strong>' . esc_html( $pdf_limit ) . ' per PDF</strong>; client request limits may be lower. The connected account must have permission to upload files, and the page, post and media details and PDF uploads checkbox must be enabled.</p>';
 	echo '<p>PDFs are stored as public Media Library files. You can supply a title, caption and description, or ask to attach the file to a page or post your account can edit. The assistant returns the file’s public address for linking. A new upload creates an attachment directly when requested; it does not use a metadata preview token or publish a page. If an upload result is uncertain, check the Media Library before retrying to avoid a duplicate.</p>';

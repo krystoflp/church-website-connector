@@ -10,6 +10,51 @@ declare(strict_types=1);
 namespace ChurchWebsiteConnector\ObjectCacheStatus;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
+
+const MINIMUM = '2.4.0';
+const PLUGIN  = 'object-cache-4-everyone/object-cache-4-everyone.php';
+
+/**
+ * Accept stable releases at or above the minimum, without pinning a test ZIP.
+ *
+ * @param mixed $version Loaded version.
+ */
+function supported( mixed $version ): bool {
+	return \ChurchWebsiteConnector\DependencyVersions\accepts( $version, MINIMUM );
+}
+
+/** Only assess the running Object Cache 4 everyone adapter. Never initialise a client. */
+function issue(): ?array {
+	if ( ! defined( 'OC4EVERYONE_PREDEFINED_SERVER' ) || ! wp_using_ext_object_cache() ) {
+		return null;
+	}
+	require_once ABSPATH . 'wp-admin/includes/plugin.php';
+	$file      = WP_PLUGIN_DIR . '/' . PLUGIN;
+	$installed = is_readable( $file );
+	$version   = $installed ? get_file_data( $file, array( 'version' => 'Version' ) )['version'] : '';
+	$dropin    = defined( 'OC4EVERYONE_DROPIN_VERSION' ) ? OC4EVERYONE_DROPIN_VERSION : null;
+	$reason    = match ( true ) {
+		! $installed => 'plugin_missing',
+		! is_plugin_active( PLUGIN ) => 'plugin_inactive',
+		! supported( $version ) => '',
+		! defined( 'OC4EVERYONE_VERSION' ) || OC4EVERYONE_VERSION !== $version => 'provider_mismatch',
+		$dropin !== $version => 'dropin_mismatch',
+		default => null,
+	};
+	if ( null === $reason ) {
+		return null;
+	}
+	$impact = match ( $reason ) {
+		'plugin_missing' => 'A cache drop-in is loaded without a readable management plugin. Review the installation.',
+		'plugin_inactive' => 'The management plugin is inactive but its cache drop-in is still loaded. Review the installation.',
+		'provider_mismatch' => 'The active plugin and installed files disagree. Reload after the update.',
+		default => 'Check the plugin and its object-cache.php drop-in, then reload.',
+	};
+	$error                   = \ChurchWebsiteConnector\FeatureErrors\problem( 'Memcached status', 'Object Cache 4 everyone', $version, MINIMUM, null, $reason, $impact );
+	$error['dropin_version'] = supported( $dropin ) ? $dropin : null;
+	return $error;
+}
 
 /**
  * Describe only the outcome. Never return client data, endpoints or exceptions.
@@ -106,6 +151,13 @@ function active( object $cache ): array {
 					'message' => __( 'Object Cache 4 everyone is using disk fallback. Restore the Memcached connection.', 'church-website-connector' ),
 				);
 			}
+			$issue = issue();
+			if ( $issue ) {
+				return array(
+					'level'   => 'red',
+					'message' => $issue['message'],
+				);
+			}
 			$client = $cache->m ?? null;
 			if ( is_string( $server ) && '' !== $server && $client instanceof \Memcached ) {
 				$provider  = 'Object Cache 4 everyone (Memcached)';
@@ -139,7 +191,7 @@ function status(): array {
 	$message = __( 'No persistent object cache detected.', 'church-website-connector' );
 	if ( defined( 'WP_PLUGIN_DIR' ) && function_exists( 'is_plugin_active' ) ) {
 		$plugins = array(
-			'object-cache-4-everyone/object-cache-4-everyone.php' => 'Object Cache 4 everyone',
+			PLUGIN                                  => 'Object Cache 4 everyone',
 			'object-cache-pro/object-cache-pro.php' => 'Object Cache Pro',
 			'redis-cache/redis-cache.php'           => 'Redis Object Cache',
 		);

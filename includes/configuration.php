@@ -7,6 +7,7 @@ namespace ChurchWebsiteConnector\Configuration;
 use ChurchWebsiteConnector as Connector;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
 
 /** Add missing configuration defaults without replacing an intervening settings save. */
 function initialise(): void {
@@ -60,16 +61,26 @@ function imagify_mime_types( array $mimes ): array {
 	return $allowed ? $allowed : array( '^$' => 'application/x-church-connector-no-formats' );
 }
 
-/** Local readiness only: older Imagify releases do not provide this documented hook. */
+/** Check the formats returned by Imagify independently of the support policy. */
 function pdf_protection_status(): array {
-	$saved   = Connector\settings();
-	$enabled = true === ( $saved['imagify_pdf_protection'] ?? true );
-	$bound   = Connector\is_bound();
-	$allowed = pdf_address_matches( $saved, $bound );
-	$active  = defined( 'IMAGIFY_VERSION' ) && function_exists( 'imagify_get_mime_types' );
-	$version = $active ? (string) IMAGIFY_VERSION : null;
-	$hook    = $active && version_compare( $version, '2.3.1', '>=' );
-	$mimes   = $enabled && $allowed && $hook ? \imagify_get_mime_types() : array();
+	$saved     = Connector\settings();
+	$enabled   = true === ( $saved['imagify_pdf_protection'] ?? true );
+	$bound     = Connector\is_bound();
+	$allowed   = pdf_address_matches( $saved, $bound );
+	$active    = defined( 'IMAGIFY_VERSION' );
+	$version   = $active ? (string) IMAGIFY_VERSION : null;
+	$supported = Connector\DependencyVersions\accepts( $version, Connector\DependencyVersions\IMAGIFY );
+	$hook      = false;
+	$mimes     = null;
+	if ( $enabled && $allowed && $active && function_exists( 'imagify_get_mime_types' ) ) {
+		$before = did_filter( 'imagify_get_mime_types' );
+		try {
+			$mimes = \imagify_get_mime_types();
+			$hook  = did_filter( 'imagify_get_mime_types' ) > $before;
+		} catch ( \Throwable ) {
+			$mimes = null;
+		}
+	}
 	$state   = 'disabled';
 	$message = __( 'Switched off. Imagify may optimise PDFs according to its own settings.', 'church-website-connector' );
 	if ( $enabled ) {
@@ -79,9 +90,9 @@ function pdf_protection_status(): array {
 		} elseif ( ! $active ) {
 			$state   = 'imagify_inactive';
 			$message = __( 'Enabled; waiting because Imagify is absent or inactive.', 'church-website-connector' );
-		} elseif ( ! $hook ) {
+		} elseif ( ! $hook || ! is_array( $mimes ) || ! $mimes ) {
 			$state   = 'hook_unavailable';
-			$message = __( 'Enabled but ineffective. Update Imagify to 2.3.1 or newer for the supported-format filter.', 'church-website-connector' );
+			$message = __( 'Unable to verify the supported formats. Check the Imagify installation and its MIME type filter.', 'church-website-connector' );
 		} elseif ( in_array( 'application/pdf', $mimes, true ) || wp_check_filetype( 'document.pdf', $mimes )['type'] ) {
 			$state   = 'overridden';
 			$message = __( 'Enabled but ineffective. Another filter has restored PDF support; review the website code.', 'church-website-connector' );
@@ -91,14 +102,15 @@ function pdf_protection_status(): array {
 		}
 	}
 	return array(
-		'enabled'          => $enabled,
-		'site_bound'       => $bound,
-		'imagify_active'   => $active,
-		'imagify_version'  => $version,
-		'filter_available' => $hook,
-		'effective'        => 'protected' === $state,
-		'state'            => $state,
-		'message'          => $message,
+		'enabled'           => $enabled,
+		'site_bound'        => $bound,
+		'imagify_active'    => $active,
+		'imagify_version'   => $version,
+		'filter_available'  => $hook,
+		'version_supported' => $supported,
+		'effective'         => 'protected' === $state,
+		'state'             => $state,
+		'message'           => $message,
 	);
 }
 
@@ -109,7 +121,7 @@ function render(): void {
 	$status = pdf_protection_status();
 	echo '<p><label for="cwc-imagify-pdf"><input type="checkbox" id="cwc-imagify-pdf" name="imagify_pdf_protection" value="1" aria-describedby="cwc-imagify-pdf-help"' . checked( $status['enabled'], true, false ) . '> ' . esc_html__( 'Prevent Imagify from optimising PDFs', 'church-website-connector' ) . '</label></p>';
 	echo '<p id="cwc-imagify-pdf-help">' . esc_html__( 'Helps preserve each PDF’s language declaration and accessibility information by excluding PDFs from Imagify. Images continue to follow Imagify’s settings and other exclusions. Applies to normal WordPress activity and background processing without an MCP connection. Enabled on new installations and once on upgrade when no choice is saved. Manually switching it off is remembered on later upgrades. PDF protection continues through a same-address upgrade while the connection tools await review. A changed address requires an administrator to review and save settings.', 'church-website-connector' ) . '</p>';
-	echo '<p>' . esc_html__( 'Prevention only: previously optimised PDFs keep their current contents until separately restored or replaced. This setting does not assign a language or rewrite documents. It requires Imagify 2.3.1 or newer and does nothing while Imagify is inactive.', 'church-website-connector' ) . '</p>';
+	echo '<p>' . esc_html__( 'Prevention only: previously optimised PDFs keep their current contents until separately restored or replaced. This setting does not assign a language or rewrite documents. It requires Imagify 2.3.6 or newer and does nothing while Imagify is inactive.', 'church-website-connector' ) . '</p>';
 }
 
 // Persist the default before Imagify initialises. The read default protects earlier calls too.

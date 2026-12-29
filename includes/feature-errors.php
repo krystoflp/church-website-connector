@@ -12,6 +12,7 @@ namespace ChurchWebsiteConnector\FeatureErrors;
 use ChurchWebsiteConnector as C;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
 
 /**
  * Explain a failed dependency check without returning arbitrary plugin text.
@@ -33,7 +34,11 @@ function problem( string $feature, string $plugin, string $version, string $mini
 		default => 'version_unsupported',
 	};
 	$requirement = $minimum . ' or later' . ( $before ? ', below ' . $before : '' );
-	$action      = 'version_too_old' === $reason ? 'Update the plugin and recheck.' : 'Check for a compatible Connector update and recheck.';
+	$action      = match ( $reason ) {
+		'version_too_old' => 'Update the plugin and recheck.',
+		'plugin_missing', 'plugin_inactive', 'dropin_mismatch', 'robots_unavailable', 'provider_mismatch', 'debug_enabled', 'index_unavailable' => 'Recheck after correcting the configuration.',
+		default => 'Check for a compatible Connector update and recheck.',
+	};
 	return array(
 		'code'              => $reason,
 		'severity'          => 'error',
@@ -56,21 +61,11 @@ function attribution( array $choice ): array {
 		return array();
 	}
 	$provider = C\Attribution\provider();
-	if ( $provider['hook'] || ( ! defined( 'RANK_MATH_VERSION' ) && ! defined( 'THE_SEO_FRAMEWORK_VERSION' ) ) ) {
+	if ( $provider['hook'] || ! defined( 'THE_SEO_FRAMEWORK_VERSION' ) ) {
 		return array();
 	}
 	$impact = 'The SEO provider may still identify the original author in public structured data.';
-	$rank   = defined( 'RANK_MATH_VERSION' );
-	if ( $rank && ( defined( 'THE_SEO_FRAMEWORK_VERSION' ) || defined( 'RANK_MATH_PRO_FILE' ) ) ) {
-		return array(
-			'severity' => 'error',
-			'code'     => defined( 'THE_SEO_FRAMEWORK_VERSION' ) ? 'multiple_providers' : 'unsupported_edition',
-			'feature'  => 'Post attribution',
-			'plugin'   => defined( 'THE_SEO_FRAMEWORK_VERSION' ) ? 'Rank Math and The SEO Framework' : 'Rank Math Pro',
-			'message'  => 'Post attribution is unavailable. Use one supported SEO provider, Rank Math Free or The SEO Framework. ' . $impact,
-		);
-	}
-	$policy = C\Integrations\Seo\definition( $rank ? 'rank-math' : 'seo-framework' );
+	$policy = C\Integrations\Seo\definition();
 	return problem( 'Post attribution', $policy['label'], (string) constant( $policy['constant'] ), $policy['minimum'], $policy['before'], '', $impact );
 }
 
@@ -80,7 +75,11 @@ function collect(): array {
 		return array();
 	}
 	$errors = array();
-	$issue  = attribution( C\Attribution\preferences() );
+	$robots = C\Integrations\Seo\robots_issue();
+	if ( $robots ) {
+		$errors['crawler_directives'] = $robots;
+	}
+	$issue = attribution( C\Attribution\preferences() );
 	if ( $issue ) {
 		$errors['post_attribution'] = $issue;
 	}
@@ -96,10 +95,10 @@ function collect(): array {
 	}
 	$rules = array(
 		'generatepress'  => array( 'GeneratePress connection', 'GeneratePress AI', 'GENERATEPRESS_AI_VERSION', '1.0.0', '1.1.0', 'generatepress_bridge' ),
-		'generateblocks' => array( 'Block tools', 'GenerateBlocks', 'GENERATEBLOCKS_VERSION', '2.3', null, 'generatepress_bridge' ),
+		'generateblocks' => array( 'Block tools', 'GenerateBlocks', 'GENERATEBLOCKS_VERSION', C\DependencyVersions\BLOCKS, null, 'generatepress_bridge' ),
 		'elements'       => array( 'Elements tools', 'GP Premium', 'GP_PREMIUM_VERSION', '2.5.6', '2.6', 'rest_tools' ),
-		'blocks_pro'     => array( 'Design tools', 'GenerateBlocks Pro', 'GENERATEBLOCKS_PRO_VERSION', '2.8.0', '2.9', 'rest_tools' ),
-		'pdf_protection' => array( 'PDF protection', 'Imagify', 'IMAGIFY_VERSION', '2.3.1', null, 'imagify_pdf_protection' ),
+		'blocks_pro'     => array( 'Design tools', 'GenerateBlocks Pro', 'GENERATEBLOCKS_PRO_VERSION', C\DependencyVersions\BLOCKS_PRO, C\DependencyVersions\BEFORE_BLOCKS_PRO, 'rest_tools' ),
+		'pdf_protection' => array( 'PDF protection', 'Imagify', 'IMAGIFY_VERSION', C\DependencyVersions\IMAGIFY, null, 'imagify_pdf_protection' ),
 		'rocket'         => array( 'Cache tools', 'WP Rocket', 'WP_ROCKET_VERSION', C\RocketUpdates\MINIMUM, null, 'generatepress_bridge' ),
 		'redirection'    => array( 'Redirect management', 'Redirection', 'REDIRECTION_VERSION', C\RedirectionTools\MIN_REDIRECTION, C\RedirectionTools\NEXT_REDIRECTION, 'redirection_tools' ),
 	);
@@ -108,8 +107,11 @@ function collect(): array {
 			continue;
 		}
 		$version = (string) constant( $constant );
-		if ( ( 'rocket' === $key && ! C\RocketUpdates\supported( $version ) ) || '' === $version || version_compare( $version, $min, '<' ) || ( $before && version_compare( $version, $before, '>=' ) ) || ( 'redirection' === $key && ! C\RedirectionTools\supported_version( $version ) ) ) {
-			$errors[ $key ] = problem( $name, $plugin, $version, $min, $before );
+		if ( ( 'rocket' === $key && ! C\RocketUpdates\supported( $version ) ) || ! C\DependencyVersions\accepts( $version, $min, $before ) || ( 'redirection' === $key && ! C\RedirectionTools\supported_version( $version ) ) ) {
+			$errors[ $key ] = problem( 'pdf_protection' === $key ? 'Imagify version support' : $name, $plugin, $version, $min, $before );
+			if ( 'pdf_protection' === $key ) {
+				$errors[ $key ]['message'] .= ' ' . C\Configuration\pdf_protection_status()['message'];
+			}
 		}
 	}
 	$adapter = C\AdapterSetup\status();
@@ -125,30 +127,20 @@ function collect(): array {
 			$errors['rocket_updates']  = problem( 'WP Rocket update checks and installation', 'WP Rocket', (string) WP_ROCKET_VERSION, C\RocketUpdates\MINIMUM, null );
 			$errors['optimised_files'] = problem( 'Optimised file clearing', 'WP Rocket', (string) WP_ROCKET_VERSION, C\RocketUpdates\MINIMUM, null );
 		}
-		$file = 'relevanssi/relevanssi.php';
-		if ( in_array( $file, (array) get_option( 'active_plugins', array() ), true ) && defined( 'WP_PLUGIN_DIR' ) && is_readable( WP_PLUGIN_DIR . '/' . $file ) ) {
-			$version = get_file_data( WP_PLUGIN_DIR . '/' . $file, array( 'version' => 'Version' ) )['version'];
-			if ( ! in_array( $version, C\Search\REVIEWED_STANDARD, true ) ) {
-				$errors['search'] = exact( 'Search management', 'Relevanssi Standard', $version, C\Search\REVIEWED_STANDARD );
+		if ( defined( 'WP_PLUGIN_DIR' ) && is_readable( ABSPATH . 'wp-admin/includes/plugin.php' ) ) {
+			$issue = C\Search\issue( C\Search\provider() );
+			if ( $issue ) {
+				$errors['search'] = $issue;
 			}
 		}
 	}
+	if ( defined( 'OC4EVERYONE_PREDEFINED_SERVER' ) && '' !== OC4EVERYONE_PREDEFINED_SERVER ) {
+		$cache_issue = C\ObjectCacheStatus\issue();
+		if ( $cache_issue ) {
+			$errors['memcached'] = $cache_issue;
+		}
+	}
 	return $errors;
-}
-
-/**
- * Report restricted operations which use specific plugin internals.
- *
- * @param string $feature Operation.
- * @param string $plugin Dependency.
- * @param string $version Active version.
- * @param array  $reviewed Tested versions.
- */
-function exact( string $feature, string $plugin, string $version, array $reviewed ): array {
-	$error                      = problem( $feature, $plugin, $version, $reviewed[0], null, 'version_unsupported' );
-	$error['reviewed_versions'] = $reviewed;
-	$error['message']           = $feature . ' is unavailable with ' . $plugin . ' ' . ( $error['installed_version'] ?? '(unknown version)' ) . '. Reviewed versions are ' . implode( ', ', $reviewed ) . '. Check for a compatible Connector update.';
-	return $error;
 }
 
 /**

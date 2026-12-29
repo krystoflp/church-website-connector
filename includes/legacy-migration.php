@@ -18,6 +18,7 @@ use ChurchWebsiteConnector\PostTools;
 use ChurchWebsiteConnector\RestTools;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
 
 /**
  * Stage editor output through the normal single-use editorial approval.
@@ -347,7 +348,7 @@ function source_state( array $blocks, array $root ): string|\WP_Error {
 function plan( array $state, array $input ): array|\WP_Error {
 	$post  = $state['post'];
 	$after = $input['markup'] ?? null;
-	if ( ! Connector\is_bound() || 'draft' !== $post->post_status || $post->post_password || ! current_user_can( 'edit_post', $post->ID )
+	if ( ! Connector\DependencyVersions\conversion_ready() || ! Connector\is_bound() || 'draft' !== $post->post_status || $post->post_password || ! current_user_can( 'edit_post', $post->ID )
 		|| ! current_user_can( 'unfiltered_html' ) || ! is_string( $after ) || strlen( $after ) > 65536
 		|| get_bloginfo( 'version' ) !== ( $input['editor_wordpress'] ?? null ) || hash( 'sha256', $after ) !== ( $input['editor_sha256'] ?? null ) ) {
 		return RestTools\error( 'migration_draft', 'Use one editor-validated section up to 64 KiB on an editable, unprotected draft with full markup permission.', 409 );

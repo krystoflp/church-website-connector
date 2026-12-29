@@ -11,6 +11,7 @@ namespace ChurchWebsiteConnector {
 namespace {
     define('ABSPATH', __DIR__);
     $GLOBALS['settings'] = ['imagify_pdf_protection'=>true];$GLOBALS['bound']=true;$hooks=[];$checks=0;
+    function did_filter($tag){return 0;}
     function is_multisite(){return false;}
     function add_action(...$args){}
     function add_filter($name,$callback,$priority=10){$GLOBALS['hooks'][$name][$priority][]=$callback;}

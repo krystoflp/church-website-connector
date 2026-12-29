@@ -16,6 +16,7 @@ use ChurchWebsiteConnector\PostTools;
 use ChurchWebsiteConnector\RestTools;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
 
 /** Only the most recent section for this user on this blog. */
 function key_name(): string {
@@ -28,7 +29,7 @@ function key_name(): string {
  * @param \WP_Post $post Saved target.
  */
 function available( \WP_Post $post ): bool {
-	if ( 'draft' !== $post->post_status || $post->post_password || ! in_array( $post->post_type, array( 'page', 'post' ), true )
+	if ( ! Connector\DependencyVersions\conversion_ready() || 'draft' !== $post->post_status || $post->post_password || ! in_array( $post->post_type, array( 'page', 'post' ), true )
 		|| ! Connector\is_bound() || true !== PostTools\permission() || ! current_user_can( 'edit_post', $post->ID ) || ! current_user_can( 'unfiltered_html' ) ) {
 		return false;
 	}

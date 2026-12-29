@@ -17,6 +17,7 @@ use ChurchWebsiteConnector\RestTools;
 use ChurchWebsiteConnector\ScopedAbilities;
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/dependency-versions.php';
 
 const TYPES         = array(
 	'element'   => 'gp_elements',
@@ -64,8 +65,9 @@ function access( string $kind ): true|\WP_Error {
 		}
 		return Elements\permission();
 	}
-	if ( ! defined( 'GENERATEBLOCKS_PRO_VERSION' ) || version_compare( GENERATEBLOCKS_PRO_VERSION, '2.8.0', '<' ) || version_compare( GENERATEBLOCKS_PRO_VERSION, '2.9', '>=' ) ) {
-		return RestTools\error( 'design_unavailable', 'This tool requires GenerateBlocks Pro 2.8.x.', 503 );
+	if ( ! defined( 'GENERATEBLOCKS_VERSION' ) || ! Connector\DependencyVersions\accepts( GENERATEBLOCKS_VERSION, Connector\DependencyVersions\BLOCKS )
+		|| ! defined( 'GENERATEBLOCKS_PRO_VERSION' ) || ! Connector\DependencyVersions\accepts( GENERATEBLOCKS_PRO_VERSION, Connector\DependencyVersions\BLOCKS_PRO, Connector\DependencyVersions\BEFORE_BLOCKS_PRO ) ) {
+		return RestTools\error( 'design_unavailable', 'This tool requires GenerateBlocks ' . Connector\DependencyVersions\BLOCKS . ' or later and GenerateBlocks Pro 2.8.x.', 503 );
 	}
 	$permission = match ( $kind ) {
 		'form' => array( \GenerateBlocks_Pro_Form_Post_Type::class, 'current_user_can' ),

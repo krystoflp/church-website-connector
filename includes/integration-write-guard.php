@@ -13,8 +13,20 @@ use ChurchWebsiteConnector\Integrations as I;
 
 defined( 'ABSPATH' ) || exit;
 
-function option_name( array $target ): string {
-	return 'seo-framework' === $target['provider'] ? THE_SEO_FRAMEWORK_SITE_OPTIONS : 'rank-math-options-' . $target['section'];
+/**
+ * Read a prepared local storage snapshot, including an optional transaction lock.
+ *
+ * @param string $sql  Prepared native provider query.
+ * @param bool   $lock Reserve the rows for update.
+ */
+function native_rows( string $sql, bool $lock = false ): array|\WP_Error {
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Both callers supply fixed prepared queries. The sole optional clause is the literal FOR UPDATE.
+	$rows = $wpdb->get_results( $sql . ( $lock ? ' FOR UPDATE' : '' ), ARRAY_A );
+	if ( ! is_array( $rows ) || $wpdb->last_error ) {
+		return I\error( 'storage', 'The native storage values could not be verified. Read the item again.', 503 );
+	}
+	return $rows;
 }
 
 /**
@@ -31,11 +43,10 @@ function storage( array $target, bool $lock = false ): array|\WP_Error {
 		$sql   = $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $table, $target['id'] );
 	} elseif ( 'settings' === $target['kind'] ) {
 		$table = $wpdb->options;
-		$name  = option_name( $target );
+		$name  = THE_SEO_FRAMEWORK_SITE_OPTIONS;
 		$sql   = $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $table, $name );
 	} elseif ( 'category' === $target['kind'] ) {
 		$table = $wpdb->termmeta;
-		$tsf   = 'seo-framework' === $target['provider'];
 		// Lock the category identity even when there is no override yet.
 		$sql = $wpdb->prepare(
 			'SELECT t.name, t.slug, tt.term_taxonomy_id, tt.parent, tt.count, m.meta_id, m.meta_key, m.meta_value
@@ -45,26 +56,23 @@ function storage( array $target, bool $lock = false ): array|\WP_Error {
 			$wpdb->terms,
 			$wpdb->term_taxonomy,
 			$table,
-			$tsf ? THE_SEO_FRAMEWORK_TERM_OPTIONS : 'rank_math_robots',
-			$tsf ? I\Seo\TSF_META : 'rank_math_robots',
+			THE_SEO_FRAMEWORK_TERM_OPTIONS,
+			I\Seo\TSF_META,
 			$target['id'],
 			'category'
 		);
 	} else {
-		$table = $wpdb->postmeta;
-		$keys  = array_values( 'seo-framework' === $target['provider'] ? I\Seo\tsf_map() : I\Seo\rank_map() );
-		if ( 'seo-framework' === $target['provider'] ) {
-			$keys[] = I\Seo\TSF_META;
-		}
-		$in = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$table  = $wpdb->postmeta;
+		$keys   = array_values( I\Seo\tsf_map() );
+		$keys[] = I\Seo\TSF_META;
+		$in     = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only %s placeholders are generated. The table, ID and every key from the fixed provider map are bound separately.
 		$sql = $wpdb->prepare( "SELECT meta_id, meta_key, meta_value FROM %i WHERE post_id = %d AND meta_key IN ($in) ORDER BY meta_id", array_merge( array( $table, $target['id'] ), $keys ) );
 	}
 
-	// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- All query values are prepared above. The sole optional clause is the literal FOR UPDATE.
-	$rows = $wpdb->get_results( $sql . ( $lock ? ' FOR UPDATE' : '' ), ARRAY_A );
-	if ( ! is_array( $rows ) || $wpdb->last_error ) {
-		return I\error( 'storage', 'The native storage values could not be verified. Read the item again.', 503 );
+	$rows = native_rows( $sql, $lock );
+	if ( is_wp_error( $rows ) ) {
+		return $rows;
 	}
 	$values = array();
 	foreach ( $rows as $row ) {
@@ -81,7 +89,7 @@ function storage( array $target, bool $lock = false ): array|\WP_Error {
 			array(
 				'provider' => $target['provider'],
 				'kind'     => 'settings',
-				'section'  => 'titles',
+				'section'  => '',
 			),
 			$lock
 		);
@@ -124,7 +132,7 @@ function native_write_key( array $target ): ?string {
 			$key = 'record';
 		}
 		if ( 'settings' === $target['kind'] && '' === $class && in_array( $function, array( 'add_option', 'delete_option', 'update_option' ), true ) ) {
-			$name = option_name( $target );
+			$name = THE_SEO_FRAMEWORK_SITE_OPTIONS;
 			if ( $name !== $frame['args'][0] ) {
 				return null;
 			}
@@ -139,9 +147,7 @@ function native_write_key( array $target ): ?string {
 		if ( ( 'The_SEO_Framework\Data\Plugin\Post' === $class && 'save_meta' === $function )
 			|| ( 'The_SEO_Framework\Data\Plugin\Term' === $class && 'save_meta' === $function )
 			|| ( 'ChurchWebsiteConnector\Integrations\Seo\save_tsf_flags' === $function && I\Seo\TSF_META === $key )
-			|| ( 'RankMath\Rest\Shared' === $class && 'update_metadata' === $function )
 			|| ( 'The_SEO_Framework\Data\Plugin' === $class && 'update_option' === $function )
-			|| ( 'RankMath\Admin\Option_Center' === $class && 'save_settings' === $function )
 			|| ( 'Code_Snippets\REST_API\Snippets\Snippets_REST_Controller' === $class && in_array( $function, array( 'update_item', 'activate_item', 'deactivate_item' ), true ) )
 			|| ( 'Code_Snippets\trash_snippet' === $function && 'trash' === ( $target['operation'] ?? '' ) ) ) {
 			return $key;

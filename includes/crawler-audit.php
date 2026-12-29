@@ -118,11 +118,10 @@ function crawler_evidence( string $url, string $type ): array {
  * Check a bounded sitemap tree and flag incomplete coverage.
  *
  * @param string $url Public resource.
- * @param string $provider SEO integration.
  */
-function sitemap_exposure( string $url, string $provider ): string {
+function sitemap_exposure( string $url ): string {
 	$root     = trailingslashit( Connector\bound_site() );
-	$queue    = array( $root . ( 'rank-math' === $provider ? 'sitemap_index.xml' : 'sitemap.xml' ) );
+	$queue    = array( $root . 'sitemap.xml' );
 	$complete = true;
 	for ( $i = 0; $i < 4 && $queue; ++$i ) {
 		$map = crawler_response( array_shift( $queue ), 1048576 );
@@ -198,7 +197,7 @@ function crawler_audit( $input ): array|\WP_Error {
 		);
 	}
 	$provider = $input['integration'] ?? '';
-	if ( ! in_array( $provider, array( 'seo-framework', 'rank-math' ), true ) || ! in_array( $kind, array( 'post', 'category' ), true ) ) {
+	if ( 'seo-framework' !== $provider || ! in_array( $kind, array( 'post', 'category' ), true ) ) {
 		return error( 'audit', 'Choose the enabled SEO integration and post or category.' );
 	}
 	$item = I\read( compact( 'id', 'kind', 'provider' ) + array( 'section' => '' ) );
@@ -233,7 +232,7 @@ function crawler_audit( $input ): array|\WP_Error {
 		return $out;
 	}
 	$out['response'] = crawler_evidence( $url, 'text/html' );
-	$out['sitemap']  = sitemap_exposure( $url, $provider );
+	$out['sitemap']  = sitemap_exposure( $url );
 	$flags           = $out['response']['directives'] ?? null;
 	if ( null !== $flags ) {
 		$expected                     = $saved[ $page > 1 ? 'effective_paged' : 'effective' ] ?? $saved['robots'] ?? array_keys( array_filter( $saved, static fn( $v ) => true === $v || 1 === $v ) );
