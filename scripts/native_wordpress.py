@@ -1,4 +1,6 @@
 """Run trusted connector test steps in a fresh WordPress installation on PHP CLI."""
+import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,24 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 from .mariadb_fixture import database
+
+
+def language_digest(version):
+    reviewed = {'7.2': '1e9c6f1d024589d427449a90c43ba25270bdb28592d70aaa2cc68a38aea6c1e0'}
+    if version not in reviewed:
+        raise ValueError(f'Review the English (UK) catalogue for WordPress {version} before testing')
+    return reviewed[version]
+
+
+def uk_catalogue(version):
+    """Fail closed when core or its UK catalogue changes."""
+    expected = language_digest(version)
+    with urlopen(f'https://downloads.wordpress.org/translation/core/{version}/en_GB.zip', timeout=30) as response:
+        with ZipFile(BytesIO(response.read())) as archive:
+            catalogue = archive.read('en_GB.mo')
+    if hashlib.sha256(catalogue).hexdigest() != expected:
+        raise ValueError('Review the updated UK language catalogue')
+    return catalogue
 
 
 def distributions(folder, version):
@@ -63,6 +83,8 @@ def run_native(blueprint, folder, core, mounts, check_output, after_steps=None):
     actual = subprocess.check_output(['php', '-r', 'echo PHP_VERSION;'], text=True)
     if actual != expected:
         raise ValueError(f'Native PHP must be {expected}')
+    version = blueprint['preferredVersions']['wp']
+    catalogue = uk_catalogue(version)
     with tempfile.TemporaryDirectory(prefix='cwc-wp-', dir='/tmp') as directory, database(Path(directory).resolve()) as info:
         root = Path(directory).resolve()
         wp = root / 'wordpress'
@@ -71,6 +93,8 @@ def run_native(blueprint, folder, core, mounts, check_output, after_steps=None):
             archive.extractall(root)
         (wp / 'wp-config.php').write_text(CONFIG)
         (content / 'mu-plugins').mkdir(exist_ok=True)
+        (content / 'languages').mkdir(exist_ok=True)
+        (content / 'languages/en_GB.mo').write_bytes(catalogue)
         paths = {**mounts, '/wordpress': wp, '/tmp/cache-fixture': root / 'cache-fixture'}
         pattern = re.compile(r"""(?<=['"])(""" + '|'.join(map(re.escape, paths)) + r""")(?=/|['"])""")
         env = dict(os.environ, TMPDIR=str(root), CWC_TEST_WORDPRESS=blueprint['preferredVersions']['wp'])
@@ -88,7 +112,12 @@ def run_native(blueprint, folder, core, mounts, check_output, after_steps=None):
 
         info.update(php=actual, expected_php=expected)
         env['CWC_DB_VERSION'] = info['mariadb']
-        execute(INSTALL)
+        execute(INSTALL + "update_option('WPLANG', 'en_GB');")
+        execute(START + """
+if (get_locale() !== 'en_GB' || get_option('WPLANG') !== 'en_GB' ||
+    !in_array('en_GB', get_available_languages(), true)) throw new Exception('UK site language');
+""")
+        info.update(site_language='en_GB', catalogue_sha256=language_digest(version))
         print(json.dumps(info), file=sys.stderr, flush=True)
         if '/reports' in mounts:
             (mounts['/reports'] / 'runtime.json').write_text(json.dumps(info))

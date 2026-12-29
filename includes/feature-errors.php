@@ -69,8 +69,13 @@ function attribution( array $choice ): array {
 	return problem( 'Post attribution', $policy['label'], (string) constant( $policy['constant'] ), $policy['minimum'], $policy['before'], '', $impact );
 }
 
-/** Report active version blocks only. Never launch a site scan or contact a vendor. */
-function collect(): array {
+/**
+ * Report active version blocks only. Never launch a site scan or contact a vendor.
+ *
+ * @param array|null $adapter Adapter state from this report.
+ * @param array|null $copy    Duplicate Post state from this report.
+ */
+function collect( ?array $adapter = null, ?array $copy = null ): array {
 	if ( ! C\is_bound() ) {
 		return array();
 	}
@@ -114,11 +119,11 @@ function collect(): array {
 			}
 		}
 	}
-	$adapter = C\AdapterSetup\status();
+	$adapter ??= C\AdapterSetup\status();
 	if ( $adapter['available'] && ! $adapter['compatible'] ) {
 		$errors['adapter'] = problem( 'MCP access', 'MCP Adapter', $adapter['version'], C\AdapterSetup\minimum_version(), null );
 	}
-	$copy = C\DuplicatePost\status();
+	$copy ??= C\DuplicatePost\status();
 	if ( in_array( $copy['state'], array( 'outdated', 'unreviewed_version', 'version_unknown' ), true ) ) {
 		$errors['yoast_duplicate_post'] = problem( 'Post duplication', 'Yoast Duplicate Post', $copy['installed_version'] ?? '', C\DuplicatePost\MINIMUM, C\DuplicatePost\NEXT_UNREVIEWED );
 	}

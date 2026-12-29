@@ -9,6 +9,7 @@ defined( 'ABSPATH' ) || exit;
 const ABILITIES = array(
 	'church-connector/connection-status',
 	'church-connector/list-active-plugins',
+	'church-connector/list-site-inventory',
 	'church-connector/get-search-health',
 	'church-connector/manage-search-index',
 	'church-connector/check-connector-update',

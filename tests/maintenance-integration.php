@@ -121,8 +121,19 @@ wp_mkdir_p( WPMU_PLUGIN_DIR );
 file_put_contents( $inactive_file, "<?php\n/*\nPlugin Name: Inactive Inventory Fixture\nVersion: 2.1\n*/\n" );
 file_put_contents( $mu_file, "<?php\n/*\nPlugin Name: Inventory MU Fixture\nDescription: DO-NOT-COPY-SECRET\n*/\n" );
 wp_clean_plugins_cache( false );
+$dropin = WP_CONTENT_DIR . '/maintenance.php';
+maintenance_check(!file_exists($dropin),'Disposable drop-in path unused');
+file_put_contents($dropin,"<?php /* Plugin Name: Test Drop-in */");
+$full_ability = wp_get_ability( 'church-connector/list-site-inventory' );
 $active_before = get_option( 'active_plugins' );
 try {
+	$full = $full_ability->execute( array() );
+	$states = array_column( $full['plugins'], 'activation', 'plugin' );
+	maintenance_check( 'inactive' === $states['inventory-inactive-fixture.php'] && 'active' === $states[$file] && 'must_use' === $states['inventory-mu-fixture.php'], 'Complete plugin states' );
+	maintenance_check('drop_in' === $states['maintenance.php'],'Drop-in identified separately');
+	$themes = array_column( $full['themes'], 'activation', 'stylesheet' );
+	maintenance_check( 'active' === $themes[get_stylesheet()] && in_array('inactive', $themes, true) && count($themes) === count(wp_get_themes(['errors'=>null])), 'All installed themes and their activation' );
+	maintenance_check( 'not_loaded' === $full['snippets']['status'] && !str_contains(wp_json_encode($full),'DO-NOT-COPY-SECRET'), 'Unavailable provider and private headers' );
 	$inventory = $inventory_ability->execute( array() );
 	maintenance_check( ! is_wp_error( $inventory ) && C\bound_site() === $inventory['current_site_url'] && C\bound_site() === $inventory['bound_site_url'] && C\connection_details()['generatepress_mcp'] === $inventory['native_endpoint'], 'Native inventory returns the exact bound site and endpoint' );
 	maintenance_check( PHP_VERSION === $inventory['php_version'] && get_bloginfo( 'version' ) === $inventory['wordpress_version'], 'Inventory includes the actual PHP and WordPress versions' );
@@ -132,15 +143,17 @@ try {
 	maintenance_check( ! str_contains( wp_json_encode( $inventory ), 'DO-NOT-COPY-SECRET' ), 'Inventory does not disclose other plugin headers' );
 	maintenance_check( $active_before === get_option( 'active_plugins' ) && $recorded === get_option( U\CHECK_STATUS ), 'Inventory preserves plugin activation and GitHub check times' );
 	add_filter( 'option_home', $other_site, 100 );
-	maintenance_check( is_wp_error( $inventory_ability->execute( array() ) ) && is_wp_error( C\PluginInventory\read() ), 'A moved website cannot disclose the inventory' );
+	maintenance_check( is_wp_error( C\PluginInventory\read_site() ) && is_wp_error( $inventory_ability->execute( array() ) ) && is_wp_error( C\PluginInventory\read() ), 'A moved website cannot disclose the inventory' );
 	remove_filter( 'option_home', $other_site, 100 );
 	maintenance_check( is_wp_error( $inventory_ability->execute( array( 'path' => 'other' ) ) ), 'Inventory rejects unexpected input' );
 } finally {
+	unlink( $dropin );
 	unlink( $inactive_file );
 	unlink( $mu_file );
 	wp_clean_plugins_cache( false );
 }
 wp_set_current_user(0);
+maintenance_check( is_wp_error( C\PluginInventory\read_site() ), 'Anonymous full inventory refused' );
 maintenance_check( is_wp_error( $inventory_ability->execute( array() ) ) && is_wp_error( C\PluginInventory\read() ), 'Native and direct inventory deny anonymous access' );
 maintenance_check(is_wp_error($ability->execute([])) && is_wp_error(C\mcp_connection_status()), 'Native and direct status deny anonymous access');
 wp_set_current_user(1);

@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.22.0
+Stable tag: 2.23.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -760,6 +760,12 @@ adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Changelog ==
+
+= 2.23.0 =
+* Condition rows in the full inventory include condition_usage. Values are in_use for references from active snippets, inactive_only for links from inactive snippets alone and unreferenced for no links outside the trash. Activation and trash state remain separate. This reports references, not whether a condition evaluated to true.
+* Reuse local dependency diagnostics within a status report and refresh them for every new report.
+* Combined a compact connection report with active or full inventory in one call. Inventory pauses under resource pressure unless an administrator explicitly overrides it for that request.
+* Added a read-only site inventory of installed plugins, themes and Code Snippets metadata. The active plugin list remains available. Plugin lists refresh without triggering update checks. Snippet reads verify site metadata without fetching source.
 
 = 2.22.0 =
 * Stop repeated search failures, distinguish empty and excluded documents from missing entries, and invalidate approvals after indexing settings change. Refuse a reset of a working index without evidence of usable first-batch text.

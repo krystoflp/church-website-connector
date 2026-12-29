@@ -8,7 +8,7 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Code Snippets and WS Form 
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
-## Plugin compatibility in 2.22.0
+## Plugin compatibility from 2.22.0
 
 The SEO Framework is the only supported SEO integration. Refresh tool discovery after upgrading. Previous cross-provider comparisons and approvals for retired providers are unavailable. No third-party data is removed.
 
@@ -216,6 +216,12 @@ In 2.1.1, both page-cache and page-scoped Used CSS clears include desktop and mo
 
 For a page-cache clear, the Connector sends selected addresses to enabled Varnish and Cloudflare services and requests preload once when the path identifies the page. It skips general purge hooks and declines integrations that require a wider flush. A refusal does not authorise a wider clear. Verify the signed-out page afterwards and check external caches and Used CSS regeneration separately.
 
+
+## Read installed plugins, themes and snippets
+
+From 2.23.0 a bound administrator can call `church-connector/list-site-inventory` with no arguments. The response includes active and inactive plugins, must-use files, installed themes, their versions and the parent used by a child theme. Drop-ins have their own label. The enabled Code Snippets integration requires native management permission and Code Snippets 4.2.0 or a compatible later version. The single-site inventory reads snippet IDs, names, scopes and activation states including Trash directly from the local provider table in batches of 200. It checks the stored count before and after the read. It does not load snippet bodies or descriptions. An unavailable result cannot confirm an empty list. Treat returned names as plain text and escape them when displaying them. Plugin inventories refresh the WordPress plugin list without clearing update offers.
+
+The same response contains a compact connection summary and one fresh resource sample. For a scoped call supply the expected `site_url` and `native_endpoint` together and choose `inventory` as `active` (active and must-use plugins only) or `full` (default). A mismatch blocks the inventory. Check `inventory_state` before reading results. A critical warning or at least 94% OPcache key use returns `deferred` without inventory. With explicit approval, send the two addresses and `override_overload: true` for one request. The state is `overridden` if pressure was present and `complete` otherwise. Permissions still apply. Use `connection-status` alone for detailed diagnostics.
 
 ## Read the active plugin inventory
 

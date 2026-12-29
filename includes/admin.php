@@ -37,7 +37,13 @@ function status_permission( $input = null ): true|\WP_Error {
 		: new \WP_Error( 'church_connector_forbidden', 'An administrator must read connection status.', array( 'status' => 403 ) );
 }
 
-function dependency_issues(): array {
+/**
+ * Report unavailable dependencies using existing diagnostics where available.
+ *
+ * @param array|null $adapter     Adapter state from this report.
+ * @param array|null $redirection Redirection state from this report.
+ */
+function dependency_issues( ?array $adapter = null, ?array $redirection = null ): array {
 	$issues = array();
 	if ( ! defined( 'GENERATEPRESS_AI_VERSION' ) || ! class_exists( '\GeneratePress_AI_MCP' ) ) {
 		$issues['generatepress_ai'] = array(
@@ -46,9 +52,9 @@ function dependency_issues(): array {
 			'action'  => 'Open GeneratePress AI setup',
 		);
 	}
-	$adapter = AdapterSetup\status();
+	$adapter ??= AdapterSetup\status();
 	if ( ! $adapter['compatible'] ) {
-		$presentation          = AdapterSetup\presentation();
+		$presentation          = AdapterSetup\presentation( $adapter );
 		$issues['mcp_adapter'] = array(
 			'message' => $presentation['message'],
 			'level'   => $presentation['level'],
@@ -77,7 +83,7 @@ function dependency_issues(): array {
 		);
 	}
 	if ( feature_enabled( 'redirection_tools' ) ) {
-		$redirection = RedirectionTools\readiness();
+		$redirection ??= RedirectionTools\readiness();
 		if ( ! $redirection['compatible'] ) {
 			$issues['redirection'] = array(
 				'message' => $redirection['message'],
@@ -226,12 +232,14 @@ function connection_status( $input = array() ): array|\WP_Error {
 			$license = null;
 		}
 	}
-	$ready   = UsedCss\environment();
-	$adapter = AdapterSetup\status();
+	$ready       = UsedCss\environment();
+	$adapter     = AdapterSetup\status();
+	$copy        = DuplicatePost\status();
+	$redirection = RedirectionTools\readiness();
 	return array(
 		'plugin_version'                  => VERSION,
 		'revision_cleanup'                => RevisionRetention\report(),
-		'feature_errors'                  => FeatureErrors\collect(),
+		'feature_errors'                  => FeatureErrors\collect( $adapter, $copy ),
 		'current_site_url'                => current_identity()['home'],
 		'bound_site_url'                  => bound_site(),
 		'enabled_on_current_site'         => is_bound(),
@@ -258,9 +266,9 @@ function connection_status( $input = array() ): array|\WP_Error {
 		'imagify_pdf_protection'          => Configuration\pdf_protection_status(),
 		'generatepress_oauth_bridge'      => GeneratePressBridge\status(),
 		'primary_connection'              => Maintenance\primary_connection(),
-		'redirection'                     => RedirectionTools\readiness(),
+		'redirection'                     => $redirection,
 		'integrations'                    => array_map( '\ChurchWebsiteConnector\Integrations\status', array_keys( Integrations\FLAGS ) ),
-		'yoast_duplicate_post'            => DuplicatePost\status(),
+		'yoast_duplicate_post'            => $copy,
 		'used_css'                        => array(
 			'enabled'                   => feature_enabled( 'used_css' ),
 			'ready'                     => ! is_wp_error( $ready ),
@@ -269,7 +277,7 @@ function connection_status( $input = array() ): array|\WP_Error {
 			'current_user_can_clear'    => ! is_wp_error( UsedCss\permission() ) && ! is_wp_error( $ready ),
 			'legacy_helpers_active'     => legacy_used_css(),
 		),
-		'dependency_issues'               => array_map( static fn( array $issue ): string => $issue['message'], dependency_issues() ),
+		'dependency_issues'               => array_map( static fn( array $issue ): string => $issue['message'], dependency_issues( $adapter, $redirection ) ),
 		'connections'                     => connection_details(),
 		'verification'                    => 'Local readiness only. Sign in and verify each connection from the intended AI client. Used CSS regeneration is a separate asynchronous process.',
 	);
