@@ -8,6 +8,18 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Code Snippets and WS Form 
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## Manage reviewed plugins in 2.24.0
+
+Single-site administrators can inspect Health Check & Troubleshooting 1.7.1+, GenerateCloud 1.2.0+, MetaSlider Slideshow 3.116.0+, WordPress Importer 0.9.7+ and Migrate Guru 6.86+. Migrate Guru is inspection only because of external effects. Other targets are protected. No general activation, installation, updates or bulk operation is provided.
+
+Both change controls default to off. Under ChurchWeb → Settings register only the public half of a separate Ed25519 operator key in lowercase hex. Keep the private key outside WordPress and MCP. Enabling a control makes the reviewed operation available to authorised administrator clients with the native capability. Resetting defaults turns off changes. Protect administrator and signing access independently.
+
+Use the bound site URL, native endpoint and exact plugin path for each operation. Inspect local references and blockers with inspect-plugin. The scan cannot prove lack of use. Review custom code, integrations, scheduled work, public pages, retained data, uninstall hooks, backups and independent recovery. Stop on any unknown. Compare the whole directory to a trusted package. Hash each regular file with SHA-256. In bytewise relative path order hash the concatenation of each path, a null byte, lowercase hex file digest and newline. Include subdirectories with trailing slash and empty digest. Exclude the root directory.
+
+Send preview-plugin-change the version, package_sha256, operation and distinct private record identifiers covering explicit approval, usage, effects, preservation and recovery. Never submit credentials, content or backup data. A preview lasts ten minutes. Send the same inputs plus expires, review and a detached proof to apply-plugin-change. Re-read get-plugin-change-status in a separate request. Verify saved state, anonymous rendering and affected functions independently before signing verify-plugin-change with the receipt and public_check_ref. Stop after an interruption and reconcile the journal, files and data manually. Never replay. Recovery reactivation requires the last matching deactivation by the same administrator within 24 hours and an unchanged installation. Deletion requires a separate review of an inactive plugin. It can permanently erase data.
+
+The signing message is UTF-8 with LF between fields and no trailing LF. In order use church-plugin-v1, stage (apply or verify), review or receipt respectively, site_url, native_endpoint, plugin, operation, version, package_sha256, approval_ref, usage_ref, effects_ref, preservation_ref, recovery_ref and public_check_ref. Leave absent fields empty. Supply the 64-byte signature as lowercase hex. Sign only after checking all evidence and the exact server response. WordPress verifies signatures and local checks. The operator remains responsible for the external evidence.
+
 ## Plugin compatibility from 2.22.0
 
 The SEO Framework is the only supported SEO integration. Refresh tool discovery after upgrading. Previous cross-provider comparisons and approvals for retired providers are unavailable. No third-party data is removed.

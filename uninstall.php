@@ -57,6 +57,8 @@ delete_metadata( 'post', 0, '_cwc_listing_transcript', '', true );
 delete_metadata( 'post', 0, '_cwc_post_expiry', '', true );
 delete_option( 'church_connector_revision_run' );
 delete_option( 'church_connector_rest_audit' );
+delete_option( 'church_connector_pm_state' );
+delete_option( 'church_connector_pm_audit' );
 delete_option( 'church_connector_footer_recovery' );
 delete_option( 'church_connector_notice_reference' );
 if ( function_exists( 'wp_unschedule_hook' ) ) {

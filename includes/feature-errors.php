@@ -145,6 +145,9 @@ function collect( ?array $adapter = null, ?array $copy = null ): array {
 			$errors['memcached'] = $cache_issue;
 		}
 	}
+	if ( function_exists( 'ChurchWebsiteConnector\\PluginManagement\\diagnostics' ) ) {
+		$errors += C\PluginManagement\diagnostics();
+	}
 	return $errors;
 }
 

@@ -439,6 +439,14 @@ function admin_save(): void {
 		foreach ( array( 'compatibility', 'codex', 'used_css', 'rest_tools', 'redirection_tools', 'yoast_duplicate_post', 'generatepress_bridge', 'tsf_tools', 'snippets_tools', 'wsform_tools', 'imagify_pdf_protection', 'disable_comments' ) as $key ) {
 			$flags[ $key ] = isset( $_POST[ $key ] ) && '1' === $_POST[ $key ];
 		}
+		if ( isset( $_POST['plugin_policy_present'] ) ) {
+			if ( isset( $_POST['plugin_review_key'] ) && is_string( $_POST['plugin_review_key'] ) ) {
+				$flags['plugin_review_key'] = sanitize_text_field( wp_unslash( $_POST['plugin_review_key'] ) );
+			}
+			foreach ( array( 'plugin_deactivation', 'plugin_deletion' ) as $flag ) {
+				$flags[ $flag ] = isset( $_POST[ $flag ] ) && '1' === $_POST[ $flag ];
+			}
+		}
 		if ( isset( $_POST['rocket_policy_present'] ) && current_user_can( 'update_plugins' ) ) {
 			$flags['rocket_patches'] = isset( $_POST['rocket_patches'] ) && '1' === $_POST['rocket_patches'];
 		}
@@ -607,6 +615,16 @@ function admin_page(): void {
 			echo ' aria-describedby="cwc-gp-bridge-access"';
 		}
 		echo checked( true === ( $saved[ $key ] ?? in_array( $key, array( 'rest_tools', 'yoast_duplicate_post' ), true ) ), true, false ) . '> ' . esc_html( $label ) . '</label></p>';
+	}
+	echo '<input type="hidden" name="plugin_policy_present" value="1">';
+	if ( current_user_can( 'activate_plugins' ) && current_user_can( 'delete_plugins' ) ) {
+		echo '<p><label>' . esc_html__( 'Plugin review public key (Ed25519, 64 lowercase hexadecimal characters). Changes require signed reviews. Never enter a private key.', 'church-website-connector' ) . ' <input name="plugin_review_key" pattern="[a-f0-9]{64}" size="65" value="' . esc_attr( $saved['plugin_review_key'] ?? '' ) . '"></label></p>';
+	}
+	if ( current_user_can( 'activate_plugins' ) ) {
+		echo '<p><label><input type="checkbox" name="plugin_deactivation" value="1" ' . checked( $saved['plugin_deactivation'] ?? false, true, false ) . '> ' . esc_html__( 'Allow reviewed plugin deactivation and recovery for authorised administrator clients', 'church-website-connector' ) . '</label></p>';
+	}
+	if ( current_user_can( 'delete_plugins' ) ) {
+		echo '<p><label><input type="checkbox" name="plugin_deletion" value="1" ' . checked( $saved['plugin_deletion'] ?? false, true, false ) . '> ' . esc_html__( 'Allow permanent deletion of reviewed inactive plugins for authorised administrator clients. Requires separate approval and verified backups.', 'church-website-connector' ) . '</label></p>';
 	}
 	if ( current_user_can( 'update_plugins' ) ) {
 		echo '<input type="hidden" name="rocket_policy_present" value="1">';

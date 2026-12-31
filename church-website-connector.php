@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ChurchWeb Connector
  * Description: Prepares GeneratePress AI and WP Rocket connections, allows the official Codex client, adds protected tools through MCP, and provides website configuration including Imagify PDF protection.
- * Version: 2.23.0
+ * Version: 2.24.0
  * Requires at least: 7.2
  * Requires PHP: 8.5
  * Author: Church Website Toolkit
@@ -17,7 +17,7 @@ namespace ChurchWebsiteConnector;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION  = '2.23.0';
+const VERSION  = '2.24.0';
 const SETTINGS = 'church_website_connector_settings';
 
 function settings(): array {
@@ -270,7 +270,12 @@ function configure( array $flags, string $reviewed_binding = '' ) {
 		$saved += array_diff_key( $previous, array( 'grant_cleanup_pending' => true ) );
 	}
 	// Rebinding a copy or an unverifiable legacy installation must clear inherited grants before any helper resumes.
-	$cleanup = null !== $stored && ( reviewed_identity( $previous ) !== $identity || ! settings_match( $previous, $identity ) || ! empty( $previous['grant_cleanup_pending'] ) );
+	$cleanup                      = null !== $stored && ( reviewed_identity( $previous ) !== $identity || ! settings_match( $previous, $identity ) || ! empty( $previous['grant_cleanup_pending'] ) );
+	$saved['plugin_deactivation'] = ! $cleanup && true === ( current_user_can( 'activate_plugins' ) ? ( $flags['plugin_deactivation'] ?? $previous['plugin_deactivation'] ?? false ) : ( $previous['plugin_deactivation'] ?? false ) );
+	$saved['plugin_deletion']     = ! $cleanup && true === ( current_user_can( 'delete_plugins' ) ? ( $flags['plugin_deletion'] ?? $previous['plugin_deletion'] ?? false ) : ( $previous['plugin_deletion'] ?? false ) );
+	$public_key                   = current_user_can( 'activate_plugins' ) && current_user_can( 'delete_plugins' ) ? ( $flags['plugin_review_key'] ?? null ) : null;
+	$public_key                 ??= $previous['plugin_review_key'] ?? '';
+	$saved['plugin_review_key']   = ! $cleanup && is_string( $public_key ) && preg_match( '/^[a-f0-9]{64}$/D', $public_key ) ? $public_key : '';
 	if ( $cleanup ) {
 		$saved['grant_cleanup_pending'] = true;
 	}
@@ -434,6 +439,7 @@ require_once __DIR__ . '/includes/post-attribution.php';
 require_once __DIR__ . '/includes/attribution-admin.php';
 require_once __DIR__ . '/includes/feature-errors.php';
 require_once __DIR__ . '/includes/plugin-inventory.php';
+require_once __DIR__ . '/includes/plugin-management.php';
 require_once __DIR__ . '/includes/css-lookup.php';
 require_once __DIR__ . '/includes/search-health.php';
 require_once __DIR__ . '/includes/search-index.php';
