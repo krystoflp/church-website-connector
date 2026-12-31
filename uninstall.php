@@ -18,10 +18,14 @@ foreach ( array( 'church_website_connector_settings', 'church_connector_search_c
 	delete_option( $option );
 }
 
+delete_option( 'church_connector_privacy' );
+delete_option( 'cwc_privacy_generation' );
+
 // Discover names from storage, then let WordPress delete each option and invalidate its caches.
 global $wpdb;
 if ( is_object( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
 	$connector_prefixes = array(
+		'cwc_privacy_draft_',
 		'cwc_hook_backup_',
 		'church_connector_rest_preview_',
 		'church_connector_rest_lock_',

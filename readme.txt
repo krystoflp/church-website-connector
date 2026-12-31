@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.24.0
+Stable tag: 2.25.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -771,7 +771,14 @@ current item and its known usage before approving. Redirection administration
 adds filtered rule search, exact-path log counts, group management, selected
 batches, reviewed matching defaults and portable plain-rule import/export.
 
+== Privacy & Cookies ==
+
+Off by default. Review external sources, replace automatic embeds with ordinary links, disable original trackers and verify anonymous output before enabling. Configure ChurchWeb > Privacy & Cookies on a bound HTTPS site. Save a local published information page and a permanent footer link as fallbacks. Use a normal link with class cwc-video and URL https://www.youtube.com/watch?v=VIDEO_ID or class cwc-map with a Google Maps directions link and visible address. Register each allowed item in settings. Links remain usable without this plugin. No provider is contacted by the module until an applicable choice. Confirm disclosures, evidence, removal arrangements, retention and provider behaviour separately. Independent scripts remain outside these controls. Never infer legal compliance from a successful settings check.
+
 == Changelog ==
+
+= 2.25.0 =
+Optional site-specific privacy controls for analytics, maps and videos.
 
 = 2.24.0 =
 * Inspect selected plugins, preview and apply individual deactivations, recovery and permanent removal. Both change controls default to off. Require a trusted administrator, separate approval, verified recovery evidence and fresh checks after changes.
