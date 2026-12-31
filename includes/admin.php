@@ -240,6 +240,7 @@ function connection_status( $input = array() ): array|\WP_Error {
 		'plugin_version'                  => VERSION,
 		'revision_cleanup'                => RevisionRetention\report(),
 		'feature_errors'                  => FeatureErrors\collect( $adapter, $copy ),
+		'privacy'                         => Privacy\summary(),
 		'current_site_url'                => current_identity()['home'],
 		'bound_site_url'                  => bound_site(),
 		'enabled_on_current_site'         => is_bound(),

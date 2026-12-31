@@ -8,6 +8,14 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Code Snippets and WS Form 
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
+## Privacy & Cookies in 2.25.0
+
+The optional module starts off. Site administrators can review proposed changes under **ChurchWeb → Privacy & Cookies**. Depending on the services enabled, visitors see information only, choices for individual YouTube videos and Google Maps, or an analytics choice. Saved preferences last up to six calendar months. One-off choices apply to the selected item only.
+
+Remove independent automatic loaders at their source and keep ordinary links and a local notice available. Check the published page with and without JavaScript, after optimisation and after withdrawal. Other plugins can still contact third parties independently. Review disclosures, provider settings and any evidence requirements before activation. The module cannot certify compliance or erase records held by another organisation.
+
+Use the bound site and native endpoint for all six administrator tools. Read `get-privacy-status` and `inspect-privacy-sources` first. Create a review with `preview-privacy-change`. Use the returned reference with `apply-privacy-change` or `discard-privacy-change` and reconcile interruptions with `get-privacy-change-status`. Settings changes never remove someone else's script or publish a notice. Test anonymous output separately.
+
 ## Manage reviewed plugins in 2.24.0
 
 Single-site administrators can inspect Health Check & Troubleshooting 1.7.1+, GenerateCloud 1.2.0+, MetaSlider Slideshow 3.116.0+, WordPress Importer 0.9.7+ and Migrate Guru 6.86+. Migrate Guru is inspection only because of external effects. Other targets are protected. No general activation, installation, updates or bulk operation is provided.

@@ -148,6 +148,9 @@ function collect( ?array $adapter = null, ?array $copy = null ): array {
 	if ( function_exists( 'ChurchWebsiteConnector\\PluginManagement\\diagnostics' ) ) {
 		$errors += C\PluginManagement\diagnostics();
 	}
+	if ( C\Privacy\state()['config'] ) {
+		$errors += C\Privacy\compatibility();
+	}
 	return $errors;
 }
 
