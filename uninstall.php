@@ -25,7 +25,10 @@ delete_option( 'cwc_privacy_generation' );
 global $wpdb;
 if ( is_object( $wpdb ) && is_callable( array( $wpdb, 'get_col' ) ) ) {
 	$connector_prefixes = array(
+		'cwc_expiry_review_',
 		'cwc_privacy_draft_',
+		'cwc_privacy_work_',
+		'cwc_privacy_scan_',
 		'cwc_hook_backup_',
 		'church_connector_rest_preview_',
 		'church_connector_rest_lock_',

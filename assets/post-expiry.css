@@ -1,0 +1,17 @@
+.cwc-expiry {max-width: 52rem; overflow-wrap:anywhere; font-size: 15px}
+.cwc-expiry :is(p,li,label,legend) {font-size:inherit;line-height:1.55}
+.cwc-expiry :is(h2,h3,legend) {font-weight:600}
+.cwc-expiry h2 {margin-top:1.6em}
+.cwc-expiry :is(h3,section h2) {margin-top:0}
+.cwc-expiry :is(ol,ul) {list-style:none;margin:1em 0}
+.cwc-expiry ol {padding-left:1.3em;border-left:2px solid #8cabc6}
+.cwc-expiry :is(li,section) {background:white;position:relative;padding:1.15em;border:1px solid #c3c4c7;margin-bottom:.8em;border-radius:4px}
+.cwc-expiry ol>li:before {content:"";position:absolute;top:1.45em;left:-1.76em;background:#135e96;border-radius:50%;width:.78em;height:.78em}
+.cwc-expiry section {margin-top:1em;scroll-margin:4rem}
+.cwc-expiry label {display:block;padding:.55em 0}
+.cwc-expiry :is(.cwc-warning,[role=alert],[role=status]) {background:#fff6df;border-left:4px solid #946000;padding:.75em;color:#483400}
+.cwc-expiry [role=status] {background:#edf8f0;color:#11432c;border-color:#177442}
+.cwc-expiry .cwc-columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1em;margin-bottom:1em}
+.cwc-expiry fieldset {min-width:0}
+.cwc-expiry :is(input,.button) {max-width:100%;box-sizing:border-box;white-space:normal}
+.cwc-expiry .button {margin:.25em .35em .25em 0}

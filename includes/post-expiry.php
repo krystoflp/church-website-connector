@@ -1,52 +1,381 @@
 <?php
 /**
- * One optional scheduled editorial action per post.
+ * Post Expiry schedules and projected category membership.
  *
  * @package ChurchWebsiteConnector
  */
 
 declare(strict_types=1);
-
 namespace ChurchWebsiteConnector\PostExpiry;
 
 use ChurchWebsiteConnector as C;
 use ChurchWebsiteConnector\ReviewActions as A;
 use ChurchWebsiteConnector\RestTools as R;
 defined( 'ABSPATH' ) || exit;
-const EVENT   = 'church_connector_expire_post';
-const META    = '_cwc_post_expiry';
-const HISTORY = 'cwc_expiry_history';
-const ACTIONS = array( 'unpublish', 'replace', 'remove', 'add', 'cancel' );
+
+const PUBLICATION = '_cwc_expiry_publication';
+const EVENT       = 'church_connector_expire_post';
+const META        = '_cwc_post_expiry';
+const HISTORY     = 'cwc_expiry_history';
+const ACTIVE      = array( 'pending', 'overdue', 'unscheduled' );
+const ACTIONS     = array( 'unpublish', 'categories', 'replace', 'remove', 'add', 'cancel' );
 
 /**
- * Distinguish an overdue event from an absent cron entry.
+ * Check stored types before rendering or dispatch.
  *
- * @param int $id WordPress target ID.
+ * @param array $event Saved or proposed schedule.
  */
-function status( int $id ): array {
-	$record = get_post_meta( $id, META, true );
-	if ( ! $record ) {
-		return array( 'status' => 'off' );
+function valid_record( array $event ): bool {
+	try {
+		new \DateTimeZone( $event['zone'] );
+	} catch ( \Exception ) {
+		return false;
 	}
-	if ( ! is_array( $record ) || ! isset( $record['status'], $record['timestamp'], $record['action'], $record['owner'], $record['site'], $record['zone'], $record['slug'], $record['url'] ) ) {
-		return array( 'status' => 'invalid' );
+	if ( ! in_array( $event['action'], ACTIONS, true ) || 'cancel' === $event['action'] || ! in_array( $event['status'], array( 'pending', 'completed', 'partial', 'failed', 'unverified', 'suspended', 'running' ), true ) ) {
+		return false;
 	}
-	if ( 'running' === $record['status'] && ( $record['claimed_at'] ?? 0 ) + 5 * MINUTE_IN_SECONDS < time() ) {
-		$record['status'] = 'unverified';
-	}
-	if ( 'pending' === $record['status'] ) {
-		$next = wp_next_scheduled( EVENT, array( $id ) );
-		if ( $record['timestamp'] <= time() ) {
-			$record['status'] = 'overdue';
-		} elseif ( $next !== $record['timestamp'] ) {
-			$record['status'] = 'unscheduled';
+	foreach ( array( 'adds', 'removes', 'actual' ) as $list ) {
+		if ( isset( $event[ $list ] ) && ( ! is_array( $event[ $list ] ) || array_filter( $event[ $list ], 'is_int' ) !== $event[ $list ] ) ) {
+			return false;
 		}
 	}
-	return $record;
+	foreach ( array( 'add', 'remove', 'revision', 'finished', 'claimed_at' ) as $field ) {
+		if ( isset( $event[ $field ] ) && ! is_int( $event[ $field ] ) ) {
+			return false;
+		}
+	}
+	foreach ( array( 'cycle', 'wording', 'actual_names' ) as $field ) {
+		if ( isset( $event[ $field ] ) && ! is_string( $event[ $field ] ) ) {
+			return false;
+		}
+	}
+	if ( isset( $event['requires'] ) && ( ! is_array( $event['requires'] ) || array_filter( $event['requires'], 'is_string' ) !== $event['requires'] ) ) {
+		return false;
+	}
+	return ! isset( $event['reason'] ) || is_string( $event['reason'] );
 }
 
 /**
- * Return bounded evidence to an authorised administrator.
+ * Identify older single schedules without rewriting their saved form.
+ *
+ * @param array $event Saved or proposed schedule.
+ */
+function key_of( array $event ): string {
+	return $event['schedule_id'] ?? 'legacy';
+}
+
+/**
+ * Bind cron identity to the selected schedule revision.
+ *
+ * @param int   $id Post ID.
+ * @param array $event Saved or proposed schedule.
+ */
+function trigger( int $id, array $event ): array {
+	return isset( $event['schedule_id'] ) ? array( $id, $event['schedule_id'], $event['revision'] ) : array( $id );
+}
+
+/**
+ * Preserve the exact bytes of older records and their existing cron arguments.
+ *
+ * @param int $id Post ID.
+ */
+function schedules( int $id ): array {
+	$items = array();
+	foreach ( get_post_meta( $id, META, false ) as $event ) {
+		if ( ! is_array( $event ) || ! isset( $event['status'], $event['timestamp'], $event['action'], $event['owner'], $event['site'], $event['zone'], $event['slug'], $event['url'], $event['local'] ) || ! is_int( $event['timestamp'] ) || ! is_int( $event['owner'] ) || ! is_string( $event['action'] ) || ! is_string( $event['status'] ) || ! is_string( $event['local'] ) || ! is_string( $event['zone'] ) || ! is_string( $event['url'] ) || ! is_string( $event['slug'] ) || ! valid_record( $event ) || ( isset( $event['schedule_id'] ) && ( ! is_string( $event['schedule_id'] ) || ! wp_is_uuid( $event['schedule_id'] ) || ! is_int( $event['revision'] ?? null ) ) ) || isset( $items[ key_of( $event ) ] ) ) {
+			return array( 'invalid' => array( 'status' => 'invalid' ) );
+		}
+		$items[ key_of( $event ) ] = $event;
+	}
+	uasort( $items, static fn( $a, $b )=>$a['timestamp'] <=> $b['timestamp'] );
+	return $items;
+}
+
+/**
+ * The first publication, including legacy schedules, has no marker.
+ *
+ * @param int $id Post ID.
+ */
+function cycle( int $id ): string {
+	return (string) get_post_meta( $id, PUBLICATION, true ) . (string) get_option( PUBLICATION . '_' . $id, '' );
+}
+
+/**
+ * Check the publication independently of the stored schedule status.
+ *
+ * @param int   $id Post ID.
+ * @param array $event Schedule.
+ */
+function same_publication( int $id, array $event ): bool {
+	return ( $event['cycle'] ?? '' ) === cycle( $id );
+}
+
+/**
+ * Distinguish a late job from a missing or delayed trigger.
+ *
+ * @param int   $id Post ID.
+ * @param array $event Saved or proposed schedule.
+ */
+function describe( int $id, array $event ): array {
+	if ( 'running' === $event['status'] && ( $event['claimed_at'] ?? 0 ) + 300 < time() ) {
+		$event['status'] = 'unverified';
+		$event['reason'] = 'Processing stopped before verification. Check the saved post and categories.';
+	}
+	if ( 'pending' === $event['status'] ) {
+		if ( ! same_publication( $id, $event ) ) {
+			$event['status'] = 'suspended';
+			$event['reason'] = 'This post left publication. The suspension could not be saved. Check the trigger and review the change again.';
+			return $event;
+		}
+		$next = wp_next_scheduled( EVENT, trigger( $id, $event ) );
+		if ( $event['timestamp'] <= time() ) {
+			$event['status'] = 'overdue';
+		} elseif ( $next !== $event['timestamp'] ) {
+			$event['status'] = 'unscheduled';
+		}
+		if ( $next !== $event['timestamp'] || 'overdue' === $event['status'] ) {
+			$event['next_trigger'] = $next;
+			$event['reason']       = $next ? 'Next trigger ' . wp_date( 'j M Y H:i:s', $next ) : 'No trigger is queued. Check the post and review a new time.';
+		}
+	}
+	return $event;
+}
+
+/**
+ * Preserve the single-event response without choosing an ambiguous row.
+ *
+ * @param int $id Post ID.
+ */
+function status( int $id ): array {
+	$items = schedules( $id );
+	if ( ! $items ) {
+		return array( 'status' => 'off' );
+	}
+	if ( count( $items ) > 1 ) {
+		return array(
+			'status' => 'multiple',
+			'count'  => count( $items ),
+		);
+	}
+	return describe( $id, reset( $items ) );
+}
+
+/**
+ * Read sorted category identifiers.
+ *
+ * @param int $id Post ID.
+ */
+function categories( int $id ): array {
+	$cats = wp_get_post_categories( $id );
+	if ( is_wp_error( $cats ) ) {
+		return array();
+	}
+	sort( $cats );
+	return $cats;
+}
+
+/**
+ * Normalise the legacy scalar fields only after validating their types.
+ *
+ * @param array  $event Saved or proposed schedule.
+ * @param string $field Category operation.
+ */
+function terms( array $event, string $field ): array {
+	return $event[ $field . 's' ] ?? ( isset( $event[ $field ] ) ? array( $event[ $field ] ) : array() );
+}
+
+/**
+ * Reject empty, missing, repeated or contradictory terms.
+ *
+ * @param array $event Saved or proposed schedule.
+ */
+function valid_selection( array $event ): bool {
+	$action = $event['action'] ?? '';
+	$fields = array_intersect_key( $event, array_flip( array( 'add', 'remove', 'adds', 'removes' ) ) );
+	if ( 'unpublish' === $action ) {
+		return ! $fields;
+	}
+	if ( 'categories' === $action ) {
+		if ( ! $fields || isset( $fields['add'] ) || isset( $fields['remove'] ) ) {
+			return false;
+		}
+		foreach ( $fields as $ids ) {
+			if ( ! is_array( $ids ) || ! array_is_list( $ids ) || ! $ids ) {
+				return false;
+			}
+		}
+	} else {
+		$required = match ( $action ) {
+			'add'=>array( 'add' ), 'remove'=>array( 'remove' ), 'replace'=>array( 'add', 'remove' ), default=>array()};
+		if ( ! $required || count( $fields ) !== count( $required ) || array_diff( $required, array_keys( $fields ) ) ) {
+			return false;
+		}
+	}
+	$all = array_merge( terms( $event, 'add' ), terms( $event, 'remove' ) );
+	foreach ( $all as $term ) {
+		if ( ! is_int( $term ) || $term < 1 || ! get_term_by( 'id', $term, 'category' ) ) {
+			return false;
+		}
+	}
+	return count( $all ) === count( array_unique( $all ) );
+}
+
+/**
+ * Apply a selection to the expected membership at this point in time.
+ *
+ * @param array  $cats Category IDs.
+ * @param string $state Publication status or form state.
+ * @param array  $event Saved or proposed schedule.
+ */
+function project( array $cats, string $state, array $event ): array|\WP_Error {
+	if ( 'publish' !== $state ) {
+		return A\conflict( 'The post must be published at this time. Check earlier withdrawals.' );
+	}
+	if ( ! valid_selection( $event ) ) {
+		return A\conflict( 'Choose distinct existing categories. Do not add and remove the same category.' );
+	}
+	$add    = terms( $event, 'add' );
+	$remove = terms( $event, 'remove' );
+	if ( array_intersect( $cats, $add ) ) {
+		return A\conflict( 'A destination category is already assigned. Review the remaining removals separately.' );
+	}
+	if ( array_diff( $remove, $cats ) ) {
+		return A\conflict( 'A category to remove is missing. Check earlier changes.' );
+	}
+	$remaining = array_merge( array_diff( $cats, $remove ), $add );
+	if ( ! $remaining ) {
+		return A\conflict( 'Choose a replacement for the last category.' );
+	}
+	sort( $remaining );
+	return array(
+		'categories' => $cats,
+		'remaining'  => $remaining,
+		'result'     => 'unpublish' === $event['action'] ? 'draft' : 'publish',
+	);
+}
+
+/**
+ * Require site administration and native editorial capabilities.
+ *
+ * @param int $id Post ID.
+ */
+function permitted( int $id ): bool {
+	$taxonomy = get_taxonomy( 'category' );
+	return 'post' === get_post_type( $id ) && current_user_can( 'manage_options' ) && current_user_can( 'edit_post', $id ) && current_user_can( 'publish_posts' ) && $taxonomy && 'assign_categories' === $taxonomy->cap->assign_terms && current_user_can( 'assign_categories' );
+}
+
+/**
+ * Recheck actual membership and authority before execution.
+ *
+ * @param int   $id Post ID.
+ * @param array $request Requested action.
+ */
+function outcome( int $id, array $request ): array|\WP_Error {
+	$cats = categories( $id );
+	if ( ! $cats || ! permitted( $id ) ) {
+		return A\conflict( 'Check the post, categories and scheduling permissions.' );
+	}
+	$effect = project( $cats, (string) get_post_status( $id ), $request );
+	return is_wp_error( $effect ) ? $effect : $effect + array(
+		'url'             => get_permalink( $id ),
+		'check_permalink' => 'unpublish' === $request['action'] || str_contains( get_option( 'permalink_structure' ), '%category%' ),
+	);
+}
+
+/**
+ * Track earlier steps supplying or freeing the requested categories.
+ * A removal of the last original category also relies on its replacement.
+ *
+ * @param array $rows Chronological timeline.
+ * @param array $event Proposed step.
+ */
+function prerequisites( array $rows, array $event ): array {
+	$required = array();
+	foreach ( $rows as $key => $row ) {
+		if ( $row['timestamp'] >= $event['timestamp'] ) {
+			break;
+		}
+		if ( ! isset( $row['projection'] ) ) {
+			continue;
+		}
+		$added     = terms( $row, 'add' );
+		$remaining = $rows[ key_of( $event ) ]['projection']['remaining'];
+		if ( array_intersect( $added, terms( $event, 'remove' ) ) || array_intersect( terms( $row, 'remove' ), terms( $event, 'add' ) ) || ( terms( $event, 'remove' ) && ! array_diff( $remaining, $added ) ) ) {
+			$required[ $key ] = A\digest( array( $added, terms( $row, 'remove' ) ) );
+		}
+	}
+	return $required;
+}
+
+/**
+ * Clearing a verified step can only release the dependency it satisfied.
+ *
+ * @param array $event Later instruction.
+ * @param array $completed Completed instruction.
+ */
+function release_prerequisite( array $event, array $completed ): array {
+	$key = key_of( $completed );
+	if ( 'pending' === $event['status'] && $completed['timestamp'] < $event['timestamp'] && ( $event['requires'][ $key ] ?? null ) === A\digest( array( terms( $completed, 'add' ), terms( $completed, 'remove' ) ) ) ) {
+		unset( $event['requires'][ $key ] );
+	}
+	return $event;
+}
+
+/**
+ * A matching category alone does not prove the approved step supplied it.
+ *
+ * @param array $event Selected schedule.
+ * @param array $rows Earlier projections or actual saved records.
+ */
+function dependency_problem( array $event, array $rows ): string {
+	foreach ( $event['requires'] ?? array() as $key => $digest ) {
+		$prior = $rows[ $key ] ?? array();
+		if ( ! $prior || $prior['timestamp'] >= $event['timestamp'] || ( 'completed' !== $prior['status'] && ! isset( $prior['projection'] ) ) || A\digest( array( terms( $prior, 'add' ), terms( $prior, 'remove' ) ) ) !== $digest ) {
+			return 'This change depends on an earlier step that was changed, removed or could not be verified. Check the categories and review this change again.';
+		}
+	}
+	return '';
+}
+
+/**
+ * Rebuild the projection from the actual post on every read and review.
+ *
+ * @param int    $id Post ID.
+ * @param array  $items Schedules keyed by identity.
+ * @param string $proposed ID of an unsaved proposal without a trigger.
+ */
+function timeline( int $id, array $items, string $proposed = '' ): array {
+	$cats  = categories( $id );
+	$state = (string) get_post_status( $id );
+	$rows  = array();
+	if ( isset( $items['invalid'] ) ) {
+		return array();
+	}
+	uasort( $items, static fn( $a, $b )=>$a['timestamp'] <=> $b['timestamp'] );
+	foreach ( $items as $key => $item ) {
+		$row                = $key === $proposed ? array( 'proposed' => true ) + $item : describe( $id, $item );
+		$row['schedule_id'] = $key;
+		$row['revision']  ??= 0;
+		if ( in_array( $row['status'], ACTIVE, true ) ) {
+			$effect  = project( $cats, $state, $item );
+			$problem = dependency_problem( $item, $rows );
+			if ( is_wp_error( $effect ) ) {
+				$row['conflict'] = $effect->get_error_message();
+			} elseif ( $problem ) {
+				$row['conflict'] = $problem;
+			} else {
+				$row['projection'] = $effect;
+				$cats              = $effect['remaining'];
+				$state             = $effect['result'];
+			}
+		}
+		$rows[ $key ] = $row;
+	}
+	return $rows;
+}
+
+/**
+ * Return authorised schedule evidence and the current projection.
  *
  * @param mixed $input Validated ability arguments.
  */
@@ -57,486 +386,132 @@ function inspect( $input ): array|\WP_Error {
 	}
 	$id = $input['id'];
 	return array(
-		'current'    => status( $id ),
-		'suggestion' => apply_filters( 'church_connector_expiry_suggestion', '', $id ),
-		'history'    => array_values( array_filter( get_option( HISTORY, array() ), static fn( $item )=>$id === $item['id'] ) ),
+		'current'     => status( $id ),
+		'categories'  => categories( $id ),
+		'publication' => get_post_status( $id ),
+		'timeline'    => array_values( timeline( $id, schedules( $id ) ) ),
+		'suggestion'  => apply_filters( 'church_connector_expiry_suggestion', '', $id ),
+		'history'     => array_values( array_filter( get_option( HISTORY, array() ), static fn( $item )=>$id === $item['id'] ) ),
 	);
 }
 
 /**
- * Recalculate category membership without dropping unrelated terms.
+ * Prepare an immutable review of the proposed timeline.
  *
- * @param int   $id      WordPress target ID.
- * @param array $request Requested expiry action.
- */
-function outcome( int $id, array $request ): array|\WP_Error {
-	$post     = get_post( $id );
-	$action   = $request['action'] ?? '';
-	$taxonomy = get_taxonomy( 'category' );
-	if ( ! $post || 'post' !== $post->post_type || 'publish' !== $post->post_status || ! current_user_can( 'edit_post', $id ) || ! current_user_can( 'publish_posts' ) || ! $taxonomy || 'assign_categories' !== $taxonomy->cap->assign_terms || ! current_user_can( 'assign_categories' ) ) {
-		return A\conflict();
-	}
-	$cats = wp_get_post_categories( $id );
-	if ( is_wp_error( $cats ) || ! $cats ) {
-		return A\conflict();
-	}
-	sort( $cats );
-	$remaining = $cats;
-	if ( in_array( $action, array( 'remove', 'replace' ), true ) ) {
-		if ( ! in_array( $request['remove'] ?? null, $cats, true ) ) {
-			return A\conflict();
-		}
-		$remaining = array_diff( $remaining, array( $request['remove'] ) );
-	}
-	if ( in_array( $action, array( 'add', 'replace' ), true ) ) {
-		$add = $request['add'] ?? 0;
-		if ( ! $add || in_array( $add, $cats, true ) || ! get_term_by( 'id', $add, 'category' ) ) {
-			return A\conflict();
-		}
-		$remaining[] = $add;
-	}
-	if ( ! $remaining ) {
-		return A\conflict( 'Choose a replacement for the last category.' );
-	}
-	sort( $remaining );
-	return array(
-		'categories'      => $cats,
-		'remaining'       => $remaining,
-		'result'          => 'unpublish' === $action ? 'draft' : 'publish',
-		'url'             => get_permalink( $post ),
-		'check_permalink' => 'unpublish' === $action || str_contains( get_option( 'permalink_structure' ), '%category%' ),
-	);
-}
-
-/**
- * Compute the proposed change from the current saved state.
- *
- * @param int   $id      WordPress target ID.
- * @param array $changes Requested fields.
+ * @param int   $id Post ID.
+ * @param array $changes Submitted change.
  */
 function plan( int $id, array $changes ): array|\WP_Error {
 	$action = $changes['action'] ?? '';
-	if ( ! $id || 'post' !== get_post_type( $id ) || ! current_user_can( 'edit_post', $id ) || ! in_array( $action, ACTIONS, true ) || count( get_post_meta( $id, META, false ) ) > 1 ) {
+	$items  = schedules( $id );
+	$key    = $changes['schedule_id'] ?? null;
+	if ( ! $id || ! permitted( $id ) || isset( $items['invalid'] ) || ! in_array( $action, ACTIONS, true ) || ! C\is_bound() ) {
 		return A\conflict();
 	}
-	$before = status( $id );
-	if ( 'cancel' === $action ) {
-		return count( $changes ) === 1 && 'off' !== $before['status'] ? array(
-			'before' => $before,
-			'after'  => array(),
-		) : A\conflict();
-	}
-	$allowed = match ( $action ) {
-		'add'=>array( 'add' ), 'remove'=>array( 'remove' ), 'replace'=>array( 'remove', 'add' ), default=>array()};
-	if ( array_diff( array_keys( $changes ), array( 'action', 'local' ), $allowed ) ) {
+	if ( ! $items && 'new' !== $key && null !== $key ) {
 		return A\conflict();
 	}
-	$date   = C\PostTools\local_date( $changes['local'] ?? null );
-	$result = outcome( $id, $changes );
-	if ( is_wp_error( $date ) || $date['timestamp'] <= time() || is_wp_error( $result ) ) {
-		return A\conflict( 'Choose an unambiguous future local time and valid category change on a published post.' );
-	}
-	unset( $changes['local'] );
-	$after = $changes + $date + array(
-		'zone'   => wp_timezone_string(),
-		'owner'  => get_current_user_id(),
-		'site'   => C\current_identity(),
-		'status' => 'pending',
-		'slug'   => get_post_field( 'post_name', $id, 'raw' ),
-		'url'    => $result['url'],
-	);
-	return array(
-		'before' => $before,
-		'after'  => $after,
-		'effect' => $result,
-	);
-}
-
-/**
- * Add a bounded entry to the expiry history.
- *
- * @param int    $id     WordPress target ID.
- * @param string $result Recorded outcome.
- * @param array  $event  Saved schedule.
- */
-function record( int $id, string $result, array $event ): void {
-	R\append_audit(
-		HISTORY,
-		array(
-			'id'     => $id,
-			'result' => $result,
-			'action' => $event['action'] ?? 'cancel',
-			'time'   => gmdate( 'c' ),
-			'due'    => $event['local'] ?? '',
-		)
-	);
-}
-
-/**
- * Restore only our attempted change. Never replace an intervening schedule.
- *
- * @param int       $id     Post ID.
- * @param mixed     $old    Previous metadata.
- * @param array     $after  Requested schedule, empty on cancellation.
- * @param int|false $time   Actual trigger before the edit.
- */
-function reconcile( int $id, mixed $old, array $after, int|false $time ): bool {
-	$args    = array( $id );
-	$current = get_post_meta( $id, META, true );
-	if ( $current !== $old ) {
-		if ( ( $after ? $after : '' ) !== $current ) {
-			return false;
+	if ( null === $key ) {
+		if ( count( $items ) > 1 || ( $items && ! isset( $items['legacy'] ) ) || 'categories' === $action || isset( $changes['revision'] ) ) {
+			return A\conflict( 'Select a schedule and revision or use new.' );
 		}
-		if ( ! $after ) {
-			add_post_meta( $id, META, wp_slash( $old ), true );
-		} elseif ( '' === $old ) {
-			delete_post_meta( $id, META, wp_slash( $after ) );
-		} else {
-			update_post_meta( $id, META, wp_slash( $old ), $after );
-		}
+		$key = 'legacy';
+	} elseif ( ! is_string( $key ) || ( 'new' === $key ? isset( $changes['revision'] ) : ( ! isset( $items[ $key ] ) || ( $changes['revision'] ?? null ) !== ( $items[ $key ]['revision'] ?? 0 ) ) ) ) {
+		return A\conflict( 'The schedule changed. Open the timeline again.' );
 	}
-	if ( get_post_meta( $id, META, true ) !== $old ) {
-		return false;
-	}
-	if ( $after && $after['timestamp'] !== $time && wp_get_scheduled_event( EVENT, $args, $after['timestamp'] ) ) {
-		wp_unschedule_event( $after['timestamp'], EVENT, $args );
-	}
-	if ( $time && ! wp_next_scheduled( EVENT, $args ) ) {
-		wp_schedule_single_event( $time, EVENT, $args );
-	}
-	return wp_next_scheduled( EVENT, $args ) === $time && ( ! $after || $after['timestamp'] === $time || ! wp_get_scheduled_event( EVENT, $args, $after['timestamp'] ) );
-}
-
-/**
- * Apply the reviewed operation under the item lease and verify storage.
- *
- * @param int   $id   WordPress target ID.
- * @param array $plan Rebuilt review.
- */
-function commit( int $id, array $plan ): array|\WP_Error {
-	if ( status( $id ) !== $plan['before'] ) {
+	$old    = $items[ $key ] ?? array();
+	$before = $old ? describe( $id, $old ) : array( 'status' => 'off' );
+	$cancel = 'cancel' === $action;
+	if ( ( 'completed' === $before['status'] && 'legacy' !== $key && ! $cancel ) || 'running' === $before['status'] || ( $cancel && ! $old ) ) {
 		return A\conflict();
 	}
-	$args  = array( $id );
-	$after = $plan['after'];
-	$old   = get_post_meta( $id, META, true );
-	$time  = wp_next_scheduled( EVENT, $args );
-	$ok    = false !== wp_clear_scheduled_hook( EVENT, $args ) && ! wp_next_scheduled( EVENT, $args );
-	if ( $ok && ! $after ) {
-		$ok = delete_post_meta( $id, META, wp_slash( $old ) ) && ! metadata_exists( 'post', $id, META ) && ! wp_get_scheduled_event( EVENT, $args );
-	} elseif ( $ok ) {
-		$ok = wp_schedule_single_event( $after['timestamp'], EVENT, $args );
-		if ( $ok ) {
-			if ( '' === $old ) {
-				add_post_meta( $id, META, wp_slash( $after ), true );
-			} else {
-				update_post_meta( $id, META, wp_slash( $after ), $old );
-			}
-			$ok = status( $id ) === $after && array( $after ) === get_post_meta( $id, META, false );
+	if ( in_array( $before['status'], array( 'partial', 'unverified' ), true ) && ( ! $cancel || true !== ( $changes['reconciled'] ?? false ) ) ) {
+		return A\conflict( 'Check the actual post, categories and public result. Clear this record after reconciliation before scheduling again.' );
+	}
+	$allowed = $cancel ? array( 'reconciled' ) : array( 'local', 'add', 'remove', 'adds', 'removes' );
+	if ( array_diff( array_keys( $changes ), array_merge( array( 'action', 'schedule_id', 'revision' ), $allowed ) ) ) {
+		return A\conflict();
+	}
+	unset( $items[ $key ] );
+	if ( $cancel && 'completed' === $before['status'] ) {
+		foreach ( $items as $index => $item ) {
+			$items[ $index ] = release_prerequisite( $item, $old );
 		}
 	}
-	if ( ! $ok ) {
-		if ( ! reconcile( $id, $old, $after, $time ) ) {
-			record( $id, 'unverified', $after ? $after : (array) $old );
-			return A\conflict( 'Schedule recovery incomplete. Inspect the post and its event before retrying.' );
-		}
-		return A\conflict( 'The change failed. The previous schedule was preserved.' );
-	}
-	record( $id, $after ? 'scheduled' : 'cancelled', $after ? $after : (array) $old );
-	return status( $id );
-}
-
-/**
- * Use the same guarded native withdrawal as editorial edits, with cron authority.
- *
- * @param int   $id      Post ID.
- * @param array $running Claimed event.
- */
-function withdraw( int $id, array $running ): bool {
-	$state = C\PostTools\snapshot( $id, 'post', true, false );
-	if ( is_wp_error( $state ) ) {
-		return false;
-	}
-	$plan      = C\PostTools\plan( 'unpublish', $state, array() );
-	$condition = R\related_write_condition( $id, 'post' );
-	if ( is_wp_error( $plan ) || '' === $condition || $plan['unpublish_context']['public_url'] !== $running['url'] ) {
-		return false;
-	}
-	$plan['expiry_event'] = $running;
-	return ! is_wp_error( C\PostTools\commit( $state['post'], $plan, true, $condition ) );
-}
-
-/**
- * Require the replacement to be attached before dropping an existing term.
- *
- * @param int   $id     Post ID.
- * @param array $event  Claimed change.
- */
-function change_categories( int $id, array $event ): bool {
-	if ( isset( $event['add'] ) ) {
-		$added = wp_add_object_terms( $id, $event['add'], 'category' );
-		if ( is_wp_error( $added ) || ! $added ) {
-			return false;
-		}
-	}
-	clean_object_term_cache( $id, 'post' );
-	$current = wp_get_post_categories( $id );
-	if ( ! is_array( $current ) || ( isset( $event['add'] ) && ! in_array( $event['add'], $current, true ) ) ) {
-		return false;
-	}
-	return ! isset( $event['remove'] ) || ( count( $current ) > 1 && in_array( $event['remove'], $current, true ) && true === wp_remove_object_terms( $id, $event['remove'], 'category' ) );
-}
-
-/**
- * Verify the final record independently. Never replay a claimed action.
- *
- * @param int   $id      Post ID.
- * @param array $running Claimed event.
- * @param bool  $ok      Verified operation and cache callbacks.
- */
-function finish( int $id, array $running, bool $ok ): void {
-	$result   = $ok ? 'completed' : 'failed';
-	$terminal = array( 'status' => $result ) + $running;
-	update_post_meta( $id, META, wp_slash( $terminal ), $running );
-	wp_cache_delete( $id, 'post_meta' );
-	if ( get_post_meta( $id, META, false ) !== array( $terminal ) ) {
-		$result = 'unverified';
-		if ( get_post_meta( $id, META, false ) === array( $running ) ) {
-			update_post_meta( $id, META, wp_slash( array( 'status' => $result ) + $running ), $running );
-		}
-	}
-	record( $id, $result, $running );
-}
-
-/**
- * Claim the event once and recheck the original administrator and post.
- *
- * @param int $id WordPress target ID.
- */
-function run( int $id ): void {
-	$lock = R\lock_item( 'post', $id );
-	if ( is_wp_error( $lock ) ) {
-		if ( ! wp_next_scheduled( EVENT, array( $id ) ) ) {
-			wp_schedule_single_event( time() + 300, EVENT, array( $id ) );
-		}
-		return;
-	}
-	$previous = get_current_user_id();
-	try {
-		clean_post_cache( $id );
-		$event = get_post_meta( $id, META, true );
-		if ( 'pending' !== ( $event['status'] ?? '' ) || 'overdue' !== status( $id )['status'] || ! in_array( $event['action'], array( 'remove', 'replace', 'add', 'unpublish' ), true ) || count( get_post_meta( $id, META, false ) ) !== 1 ) {
-			return;
-		}
-		wp_set_current_user( $event['owner'] );
-		$effect  = outcome( $id, $event );
-		$ok      = C\is_bound() && C\current_identity() === $event['site'] && current_user_can( 'manage_options' ) && ! is_wp_error( $effect ) && wp_timezone_string() === $event['zone'] && $effect['url'] === $event['url'] && get_post_field( 'post_name', $id, 'raw' ) === $event['slug'];
-		$running = array(
-			'status'     => 'running',
-			'claimed_at' => time(),
-		) + $event;
-		if ( ! update_post_meta( $id, META, wp_slash( $running ), $event ) ) {
-			if ( get_post_meta( $id, META, false ) === array( $event ) && ! wp_next_scheduled( EVENT, array( $id ) ) ) {
-				wp_schedule_single_event( time() + 300, EVENT, array( $id ) );
-			}
-			return;
-		}
-		$verified = false;
-		try {
-			if ( ! $ok || get_post_meta( $id, META, false ) !== array( $running ) || outcome( $id, $event ) !== $effect ) {
-				return;
-			}
-			$ok = 'unpublish' === $event['action'] ? withdraw( $id, $running ) : change_categories( $id, $event );
-			clean_post_cache( $id );
-			$actual = wp_get_post_categories( $id );
-			if ( is_array( $actual ) ) {
-				sort( $actual );
-			}
-			$ok = $ok && get_post_status( $id ) === $effect['result'] && $actual === $effect['remaining'];
-			if ( function_exists( 'rocket_clean_files' ) ) {
-				$urls = array( $effect['url'], home_url( '/' ) );
-				foreach ( array_unique( array_merge( $effect['categories'], $effect['remaining'] ) ) as $category ) {
-					$link = get_category_link( $category );
-					if ( $link ) {
-						$urls[] = $link;
-					}
-				}
-				rocket_clean_files( $urls );
-			}
-			if ( function_exists( 'rocket_clean_post' ) ) {
-				rocket_clean_post( $id );
-			}
-			$verified = $ok;
-		} finally {
-			finish( $id, $running, $verified );
-		}
-	} finally {
-		wp_set_current_user( $previous );
-		R\conditional_delete( $lock[0], $lock[1] );
-	}
-}
-add_action( EVENT, __NAMESPACE__ . '\\run' );
-
-/**
- * Describe the current expiry choice in the post list.
- *
- * @param int $id WordPress target ID.
- */
-function label( int $id ): string {
-	$item = status( $id );
-	return implode( ' ', array_intersect_key( $item, array_flip( array( 'status', 'action', 'local', 'zone' ) ) ) );
-}
-add_filter( 'manage_post_posts_columns', static fn( $columns )=>$columns + array( 'cwc_expiry' => 'Post Expiry' ) );
-add_action(
-	'manage_post_posts_custom_column',
-	static function ( $column, $id ) {
-		if ( 'cwc_expiry' === $column ) {
-			echo esc_html( label( $id ) );
-		}
-	},
-	10,
-	2
-);
-
-/**
- * Link the post editor to the review form.
- *
- * @param int $id WordPress target ID.
- */
-function link( int $id ): void {
-	echo '<a href="' . esc_url(
-		add_query_arg(
-			array(
-				'page' => 'cwc-expiry',
-				'post' => $id,
-			),
-			admin_url( 'admin.php' )
-		)
-	) . '">' . esc_html( label( $id ) . ' — Review expiry' ) . '</a>';
-}
-add_action(
-	'add_meta_boxes_post',
-	static function () {
-		if ( current_user_can( 'manage_options' ) ) {
-			add_meta_box(
-				'cwc-expiry',
-				'Post Expiry',
-				static function ( $post ) {
-					link( $post->ID );
-				},
-				'post',
-				'side'
-			);
-		}
-	}
-);
-add_action(
-	'admin_menu',
-	static function () {
-		add_submenu_page( 'church-website-connector', 'Post Expiry', 'Post Expiry', 'manage_options', 'cwc-expiry', __NAMESPACE__ . '\\page' );
-	},
-	50
-);
-
-/**
- * List only the next fifty matching records for the administrator.
- *
- * @param \wpdb $storage Native database connection.
- * @param int   $page    One-based page number.
- */
-function scheduled_posts( \wpdb $storage, int $page ): array {
-	return $storage->get_results( $storage->prepare( "SELECT DISTINCT p.ID,p.post_title FROM {$storage->posts} p JOIN {$storage->postmeta} m ON m.post_id=p.ID WHERE m.meta_key=%s AND p.post_type='post' AND p.post_status IN ('publish','draft') ORDER BY p.ID DESC LIMIT 50 OFFSET %d", META, 50 * ( $page - 1 ) ) );
-}
-
-/** Display scheduled posts or review a single expiry change. */
-function page(): void {
-	if ( ! C\is_bound() || ! current_user_can( 'manage_options' ) ) {
-		return;
-	}
-	echo '<div class="wrap"><h1>Post Expiry</h1>';
-	$id = absint( $_GET['post'] ?? 0 );
-	if ( ! $id ) {
-		global $wpdb;
-		$page  = max( 1, absint( $_GET['paged'] ?? 1 ) );
-		$items = scheduled_posts( $wpdb, $page );
-		foreach ( $items as $post ) {
-			echo '<p>' . esc_html( $post->post_title ) . ' ';
-			link( $post->ID );
-			echo '</p>';
-		}
-		if ( count( $items ) === 50 ) {
-			echo '<a href="' . esc_url( add_query_arg( 'paged', $page + 1 ) ) . '">Next posts</a>';
-		}
-		echo '<p>For failed or unverified actions, inspect the post and its categories first. Cancel the record if the action already took effect. Otherwise review a new schedule.</p><h2>Recent activity</h2>';
-		foreach ( get_option( HISTORY, array() ) as $row ) {
-			echo '<p>' . esc_html( implode( ' ', $row ) ) . '</p>';
-		}
-		echo '</div>';
-		return;
-	}
-	if ( ! current_user_can( 'edit_post', $id ) || 'post' !== get_post_type( $id ) ) {
-		return;
-	}
-	echo '<h2>' . esc_html( get_the_title( $id ) ) . '</h2><p>' . esc_html( label( $id ) ) . '</p>';
-	echo '<form method="post">';
-	wp_nonce_field( 'cwc_expiry_' . $id );
-	if ( isset( $_POST['choice'] ) ) {
-		check_admin_referer( 'cwc_expiry_' . $id );
-		$changes = array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['choice'] ) );
-		foreach ( array( 'add', 'remove' ) as $field ) {
-			if ( empty( $changes[ $field ] ) ) {
-				unset( $changes[ $field ] );
-			} else {
-				$changes[ $field ] = absint( $changes[ $field ] );
+	$after = array();
+	if ( ! $cancel ) {
+		foreach ( $items as $other ) {
+			if ( in_array( describe( $id, $other )['status'], array( 'running', 'partial', 'unverified' ), true ) ) {
+				return A\conflict( 'Check and reconcile the outstanding result before scheduling another change.' );
 			}
 		}
-		if ( empty( $changes['local'] ) ) {
-			unset( $changes['local'] );
-		} elseif ( strlen( $changes['local'] ) === 16 ) {
-			$changes['local'] .= ':00';
+		$date = C\PostTools\local_date( $changes['local'] ?? null );
+		if ( is_wp_error( $date ) ) {
+			return $date;
 		}
-		$plan = plan( $id, $changes );
-		if ( is_wp_error( $plan ) ) {
-			echo '<p>' . esc_html( $plan->get_error_message() ) . '</p>';
-		} elseif ( isset( $_POST['confirm'] ) ) {
-			check_admin_referer( A\digest( $plan ), 'confirm' );
-			$lock = R\lock_item( 'post', $id );
-			if ( is_wp_error( $lock ) ) {
-				return;
-			}
-			try {
-				$result = commit( $id, $plan );
-			} finally {
-				R\conditional_delete( $lock[0], $lock[1] );
-			}
-			echo '<p>' . esc_html( is_wp_error( $result ) ? $result->get_error_message() : label( $id ) ) . '</p>';
-		} else {
-			echo '<pre>' . esc_html( wp_json_encode( $plan, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) ) . '</pre>';
-			wp_nonce_field( A\digest( $plan ), 'confirm', false );
-			foreach ( $changes as $key => $value ) {
-				echo '<input type="hidden" name="choice[' . esc_attr( $key ) . ']" value="' . esc_attr( $value ) . '">';
-			}
-			submit_button( 'Confirm change' );
-			echo '</form></div>';
-			return;
+		if ( $date['timestamp'] <= time() ) {
+			return A\conflict( 'Choose a date and time in the future.' );
 		}
-	}
-	echo '<p>' . esc_html( apply_filters( 'church_connector_expiry_suggestion', '', $id ) ) . '</p><label>Action <select name="choice[action]">';
-	foreach ( ACTIONS as $action ) {
-		echo '<option>' . esc_html( $action ) . '</option>';
-	}
-	echo '</select></label><p><label>End time in ' . esc_html( wp_timezone_string() ) . ' <input type="datetime-local" name="choice[local]"></label></p>';
-	foreach ( array( 'remove', 'add' ) as $name ) {
-		echo '<p><label>' . esc_html( ucfirst( $name ) ) . ' category ';
-		wp_dropdown_categories(
-			array(
-				'name'            => 'choice[' . $name . ']',
-				'show_option_all' => 'None',
-				'hide_empty'      => false,
-			)
+		if ( 'publish' !== get_post_status( $id ) || ! categories( $id ) ) {
+			return A\conflict( 'Publish the post and check its categories first.' );
+		}
+		foreach ( $items as $other ) {
+			if ( 'pending' === $other['status'] && same_publication( $id, $other ) && $date['timestamp'] === $other['timestamp'] ) {
+				return A\conflict( 'Another change is scheduled at this time. Choose a different time.' );
+			}
+		}
+		unset( $changes['local'], $changes['schedule_id'], $changes['revision'] );
+		$after = $changes + $date + array(
+			'cycle'    => cycle( $id ),
+			'zone'     => wp_timezone_string(),
+			'owner'    => get_current_user_id(),
+			'site'     => C\current_identity(),
+			'status'   => 'pending',
+			'slug'     => get_post_field( 'post_name', $id, 'raw' ),
+			'url'      => get_permalink( $id ),
+			'revision' => ( $old['revision'] ?? 0 ) + 1,
 		);
-		echo '</label></p>';
+		if ( 'legacy' !== $key ) {
+			$after['schedule_id'] = $key;
+		}
+		$items[ $key ] = $after;
 	}
-	submit_button( 'Preview change' );
-	echo '</form></div>';
+	$rows = timeline( $id, $items, $cancel ? '' : $key );
+	if ( ! $cancel && ! isset( $rows[ $key ]['projection'] ) ) {
+		return A\conflict( $rows[ $key ]['conflict'] ?? 'Check the change.' );
+	}
+	if ( ! $cancel ) {
+		$after['requires'] = prerequisites( $rows, $after );
+		$after['wording']  = wording( $after );
+		$rows[ $key ]      = $after + $rows[ $key ];
+	}
+	$paths = array();
+	foreach ( categories( $id ) as $term ) {
+		$paths[ $term ] = names( array( $term ) );
+	}
+	foreach ( array_merge( array( $old ), array_values( $items ) ) as $item ) {
+		foreach ( array_merge( terms( $item, 'add' ), terms( $item, 'remove' ) ) as $term ) {
+			$paths[ $term ] ??= names( array( $term ) );
+		}
+	}
+	$plan = array(
+		'cycle'          => cycle( $id ),
+		'category_paths' => $paths,
+		'before'         => $before,
+		'after'          => $after,
+		'selected'       => $key,
+		'actual'         => categories( $id ),
+		'publication'    => get_post_status( $id ),
+		'timeline'       => array_values( $rows ),
+	);
+	if ( ! $cancel ) {
+		$plan['effect'] = $rows[ $key ]['projection'] + array(
+			'url'             => $after['url'],
+			'check_permalink' => 'unpublish' === $action || str_contains( get_option( 'permalink_structure' ), '%category%' ),
+		);
+	}
+	return $plan;
 }
+
+require_once __DIR__ . '/post-expiry-worker.php';
+require_once __DIR__ . '/post-expiry-admin.php';

@@ -26,7 +26,7 @@ function execute( string $tool, array $input ): array|\WP_Error {
 			'config'  => state()['config'],
 			'checks'  => state()['checks'],
 			'fields'  => FIELDS,
-			'pending' => get_option( 'cwc_privacy_draft_' . get_current_user_id(), array() )['reference'] ?? null,
+			'pending' => pending_review()['reference'] ?? null,
 		),
 		'inspect-privacy-sources'=>inspect( $input['ids'] ),
 		'preview-privacy-change'=>changes( 'preview', $input ),
@@ -111,135 +111,289 @@ add_action(
 add_action(
 	'admin_notices',
 	static function () {
-		if ( current_user_can( 'manage_options' ) && in_array( summary()['status'], array( 'unexpected-activity', 'blocked', 'review-required' ), true ) ) {
-			echo '<div class="notice notice-error"><p>ChurchWeb Privacy &amp; Cookies — managed loading suspended. Check sources, permissions and public behaviour before resuming.</p></div>';
+		if ( ! str_ends_with( (string) ( $GLOBALS['current_screen']->id ?? '' ), '_page_cwc-privacy' ) && current_user_can( 'manage_options' ) && in_array( summary()['status'], array( 'unexpected-activity', 'blocked', 'review-required', 'suspended' ), true ) ) {
+			echo '<div class="notice notice-warning"><p><a href="' . esc_url( panel_url( 'overview' ) ) . '">' . esc_html( __( 'Privacy & Cookies needs review. Check what is currently available to visitors.', 'church-website-connector' ) ) . '</a></p></div>';
+		}
+	}
+);
+add_action(
+	'admin_enqueue_scripts',
+	static function ( $hook ) {
+		if ( str_ends_with( $hook, '_page_cwc-privacy' ) ) {
+			$base = plugins_url( 'assets/', dirname( __DIR__ ) . '/church-website-connector.php' );
+			wp_enqueue_style( 'cwc-privacy-preview', $base . 'privacy.css', array(), C\VERSION );
+			wp_enqueue_style( 'cwc-privacy-admin', $base . 'privacy-admin.css', array(), C\VERSION );
+			wp_enqueue_script( 'cwc-privacy-admin', $base . 'privacy-admin.js', array(), C\VERSION, true );
 		}
 	}
 );
 
 /**
- * Display the available administrator decisions.
+ * Address a screen without including private evidence in the query.
  *
- * @param array $actions Action names and labels.
+ * @param string $panel Screen key.
  */
-function buttons( array $actions ): void {
-	foreach ( $actions as $key => $label ) {
-		echo '<button type="submit" class="button" name="privacy_task" value="' . esc_attr( $key ) . '">' . esc_html( $label ) . '</button> ';
+function panel_url( string $panel ): string {
+	return admin_url( 'admin.php?page=cwc-privacy&panel=' . $panel );
+}
+
+/**
+ * Render a navigation link.
+ *
+ * @param string $panel Destination.
+ * @param string $label Visible name.
+ * @param bool   $primary Emphasise this action.
+ */
+function route_link( string $panel, string $label, bool $primary = false ): void {
+	echo '<a class="button ' . ( $primary ? 'button-primary' : '' ) . '" href="' . esc_url( panel_url( $panel ) ) . '">' . esc_html( $label ) . '</a> ';
+}
+
+/**
+ * Bind actions to the state actually displayed to the administrator.
+ *
+ * @param array $view Current view.
+ */
+function start_form( array $view ): void {
+	echo '<form method="post" action="' . esc_url( panel_url( $view['panel'] ) ) . '">';
+	echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'cwc_privacy' ) ) . '">';
+	foreach ( array(
+		'revision'  => $view['data']['revision'],
+		'editor'    => $view['work']['key'] ?? '',
+		'reference' => $view['draft']['reference'] ?? '',
+	) as $key => $value ) {
+		echo '<input type="hidden" name="' . esc_attr( $key ) . '" value="' . esc_attr( (string) $value ) . '">';
 	}
 }
-add_action(
-	'admin_enqueue_scripts',
-	static function ( $hook ) {
-		if ( str_ends_with( $hook, '_page_cwc-privacy' ) ) {
-			wp_enqueue_style( 'cwc-privacy-preview', plugins_url( 'assets/privacy.css', dirname( __DIR__ ) . '/church-website-connector.php' ), array(), C\VERSION );
+
+/**
+ * Name each consequential action at the point of use.
+ *
+ * @param string $task Task.
+ * @param string $label Visible name.
+ * @param bool   $primary Main action.
+ */
+function decision( string $task, string $label, bool $primary = false ): void {
+	echo '<button type="submit" name="privacy_task" value="' . esc_attr( $task ) . '" class="button ' . ( $primary ? 'button-primary' : '' ) . '">' . esc_html( $label ) . '</button> ';
+}
+
+/**
+ * Read a complete editor form. A missing end marker must never switch services off.
+ *
+ * @param array $input Sanitised submission.
+ */
+function submitted_config( array $input ): array|\WP_Error {
+	if ( empty( $input['complete'] ) || array_diff_key( FIELDS, $input + array( 'pages' => '' ) ) ) {
+		return error( __( 'The form was incomplete. Reopen your last saved draft before continuing.', 'church-website-connector' ) );
+	}
+	$cfg          = array_intersect_key( $input, FIELDS );
+	$cfg['pages'] = implode( "\n", $input['pages'] ?? array() );
+	$cfg['video'] = implode( "\n", array_map( __NAMESPACE__ . '\video_id', lines( $cfg['video'] ) ) );
+	foreach ( SERVICES as $key => $title ) {
+		if ( empty( $input[ 'use_' . $key ] ) ) {
+			$cfg[ $key ]           = '';
+			$cfg[ $key . '_info' ] = '';
+			if ( 'analytics' === $key ) {
+				$cfg['pages'] = '';
+			}
 		}
 	}
-);
+	return $cfg;
+}
 
-/** Render settings and process deliberate administrator submissions. */
+/** Read only expected fields after checking the form nonce. */
+function submission(): array {
+	check_admin_referer( 'cwc_privacy' );
+	$input = array(
+		'task'      => sanitize_key( wp_unslash( $_POST['privacy_task'] ?? '' ) ),
+		'revision'  => absint( $_POST['revision'] ?? 0 ),
+		'restore'   => absint( $_POST['restore'] ?? 0 ),
+		'editor'    => sanitize_text_field( wp_unslash( $_POST['editor'] ?? '' ) ),
+		'reference' => sanitize_text_field( wp_unslash( $_POST['reference'] ?? '' ) ),
+		'scope'     => str_replace( array( "\r\n", "\r" ), "\n", sanitize_textarea_field( wp_unslash( $_POST['scope'] ?? '' ) ) ),
+		'confirmed' => isset( $_POST['confirm_forget'] ) && 'yes' === $_POST['confirm_forget'],
+		'ids'       => array_map( 'absint', (array) ( $_POST['sources'] ?? array() ) ),
+		'complete'  => ! empty( $_POST['complete'] ),
+	);
+	foreach ( FIELDS as $key => $label ) {
+		if ( 'pages' === $key ) {
+			$input['pages'] = array_map( 'absint', (array) ( $_POST['privacy_pages'] ?? array() ) );
+		} elseif ( isset( $_POST[ 'privacy_' . $key ] ) ) {
+			$input[ $key ] = sanitize_textarea_field( wp_unslash( $_POST[ 'privacy_' . $key ] ) );
+		}
+	}
+	if ( $input['complete'] ) {
+		foreach ( SERVICES as $key => $title ) {
+			$input[ 'use_' . $key ] = ! empty( $_POST[ 'use_' . $key ] );
+		}
+	}
+	return $input;
+}
+
+/**
+ * Translate explicit controls into a bounded operation.
+ *
+ * @param array $input Form fields.
+ * @param array $issues Field errors.
+ */
+function submit_task( array &$input, array &$issues ): array|\WP_Error {
+	$input['locations'] = array();
+	$task               = $input['task'];
+	if ( 'forget' === $task && empty( $input['confirmed'] ) ) {
+		return error( __( 'Confirm deletion of your private draft first.', 'church-website-connector' ) );
+	}
+	if ( in_array( $task, array( 'success', 'problem' ), true ) ) {
+		if ( ! preg_match( '/\A.{1,2000}\z/us', $input['scope'] ) ) {
+			$issues['scope'] = __( 'Describe your sample and limitations in up to 2,000 characters.', 'church-website-connector' );
+			return error( $issues['scope'] );
+		}
+		$input['result'] = 'success' === $task ? 'verified-on-sampled-pages' : 'unexpected-activity';
+		return changes( 'check', $input );
+	}
+	if ( in_array( $task, array( 'save', 'prepare', 'try' ), true ) ) {
+		$config = submitted_config( $input );
+		if ( is_wp_error( $config ) ) {
+			return $config;
+		}
+		$input['config'] = $config;
+		$issues          = field_issues( $config );
+		foreach ( SERVICES as $key => $label ) {
+			if ( $input[ 'use_' . $key ] && ! $config[ $key ] ) {
+				$issues[ $key ] = __( 'Complete this service or untick it to leave it off.', 'church-website-connector' );
+			}
+		}
+		$action = 'prepare' === $task && ! $issues ? 'prepare' : 'save';
+		if ( 'save' === $task ) {
+			$issues = array();
+		}
+		$response = changes( $action, $input, $input['locations'] );
+		if ( ! is_wp_error( $response ) && $issues ) {
+			return error( __( 'Draft saved privately. Correct the highlighted fields to continue.', 'church-website-connector' ) );
+		}
+		return $response;
+	}
+	if ( ! in_array( $task, array( 'prepare_saved', 'apply', 'discard', 'edit', 'forget', 'restore', 'reinstate', 'suspend', 'scan' ), true ) ) {
+		return error( __( 'Choose an action to continue.', 'church-website-connector' ) );
+	}
+	return changes( $task, $input, $input['locations'] );
+}
+
+/** Render a single task, never a live Apply action beside editable fields. */
 function screen(): void {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	$tab      = sanitize_key( wp_unslash( $_GET['panel'] ?? 'overview' ) );
-	$response = null;
+	$panel = sanitize_key( wp_unslash( $_GET['panel'] ?? 'overview' ) );
+	$panel = match ( $panel ) {
+		'inventory' => 'sources',
+		'services', 'information', 'appearance' => 'setup',
+		default => $panel,
+	};
+	$input   = array();
+	$issues  = array();
+	$message = '';
+	$failed  = false;
+	$task    = '';
 	if ( isset( $_POST['privacy_task'] ) ) {
 		check_admin_referer( 'cwc_privacy' );
-		$task   = sanitize_key( wp_unslash( $_POST['privacy_task'] ) );
-		$config = array();
-		foreach ( FIELDS as $key => $label ) {
-			$config[ $key ] = sanitize_textarea_field( wp_unslash( $_POST[ 'privacy_' . $key ] ?? '' ) );
+		$input = submission();
+		if ( 'repeat_scan' === $input['task'] ) {
+			$input['task'] = 'scan';
+			$input['ids']  = array_keys( private_record( 'scan' )['rows'] ?? array() );
 		}
-		$args     = array(
-			'config'    => $config,
-			'restore'   => absint( $_POST['restore'] ?? 0 ),
-			'revision'  => absint( $_POST['revision'] ?? 0 ),
-			'reference' => sanitize_text_field( wp_unslash( $_POST['reference'] ?? '' ) ),
-			'scope'     => substr( sanitize_text_field( wp_unslash( $_POST['scope'] ?? '' ) ), 0, 500 ),
-			'result'    => sanitize_key( wp_unslash( $_POST['result'] ?? '' ) ),
-		);
-		$response = 'inspect' === $task ? inspect( array_map( 'absint', explode( ',', sanitize_text_field( wp_unslash( $_POST['sources'] ?? '' ) ) ) ) ) : changes( $task, $args );
-	}
-	$data   = state();
-	$draft  = get_option( 'cwc_privacy_draft_' . get_current_user_id(), array() );
-	$config = ( $draft['config'] ?? $data['config'] ) + array( 'colour' => '#194959' ) + array_fill_keys( array_keys( FIELDS ), '' );
-	echo '<div class="wrap"><h1>Privacy &amp; Cookies</h1><p>' . esc_html( home_url() . ' · ' . mode( $data['config'] ) . ' · ' . review_state( $data ) . ' · revision ' . $data['revision'] ) . '</p><nav class="nav-tab-wrapper">';
-	foreach ( array(
-		'overview'    => 'Overview',
-		'inventory'   => 'Inventory',
-		'services'    => 'Services',
-		'appearance'  => 'Appearance',
-		'information' => 'Information',
-		'history'     => 'Checks and history',
-	) as $key => $label ) {
-		echo '<a class="nav-tab ' . ( $tab === $key ? 'nav-tab-active' : '' ) . '" href="' . esc_url( admin_url( 'admin.php?page=cwc-privacy&panel=' . $key ) ) . '">' . esc_html( $label ) . '</a>';
-	}
-	echo '</nav><form method="post">';
-	wp_nonce_field( 'cwc_privacy' );
-	echo '<input type="hidden" name="revision" value="' . absint( $data['revision'] ) . '">';
-	if ( null !== $response ) {
-		echo '<p role="status">' . esc_html( is_wp_error( $response ) ? $response->get_error_message() : 'Request processed. Check the result below.' ) . '</p>';
-		if ( ! is_wp_error( $response ) && 'inspect' === $task ) {
-			echo '<pre style="white-space:pre-wrap">' . esc_html( (string) wp_json_encode( $response, JSON_PRETTY_PRINT ) ) . '</pre>';
+		if ( in_array( $input['task'], array( 'repeat_prepare', 'repeat_prepare_saved', 'repeat_restore', 'repeat_reinstate' ), true ) ) {
+			$input['task']         = substr( $input['task'], 7 );
+			$input['repeat_check'] = true;
 		}
-	}
-	if ( 'inventory' === $tab ) {
-		echo '<p><label>Post, page or Hook IDs (comma separated, up to 25) <input name="sources"></label></p>';
-		buttons( array( 'inspect' => 'Inspect selected sources' ) );
-	} elseif ( 'services' === $tab ) {
-		echo '<p>Leave optional providers empty for information only. For each enabled provider describe purposes, recipients, storage names, domains, types, durations, transfers, retention, alternatives and withdrawal. Review provider settings and remove original loaders first.</p>';
-		foreach ( FIELDS as $key => $label ) {
-			echo '<p><label>' . esc_html( $label ) . '<br><textarea rows="2" class="large-text" name="privacy_' . esc_attr( $key ) . '">' . esc_textarea( $config[ $key ] ) . '</textarea></label></p>';
-		}
-		buttons( array( 'preview' => 'Save draft and preview' ) );
-	} elseif ( 'history' === $tab ) {
-		echo '<p><label>Evidence reference, sampled routes, browsers and limitations (no personal information)<br><input class="large-text" name="scope" required maxlength="500"></label></p><select aria-label="Test outcome" name="result"><option value="unexpected-activity">Unexpected activity — suspend</option><option value="verified-on-sampled-pages">Verified on sampled pages</option></select> ';
-		buttons( array( 'check' => 'Record independent check' ) );
-		echo '</form><form method="post">';
-		wp_nonce_field( 'cwc_privacy' );
-		echo '<input type="hidden" name="revision" value="' . absint( $data['revision'] ) . '"><h2>Last 30 changes</h2><p>Restore prepares a new review. It does not enable services.</p>';
-		foreach ( array_reverse( $data['history'] ) as $entry ) {
-			echo '<details><summary>' . esc_html( '#' . $entry['revision'] . ' · ' . wp_date( 'j M Y H:i', $entry['time'] ) . ' · ' . $entry['action'] . ' · ' . ( $entry['checks']['result'] ?? mode( $entry['config'] ) ) ) . '</summary>';
-			if ( 'verified-on-sampled-pages' === ( $entry['checks']['result'] ?? null ) ) {
-				echo '<label><input type="radio" name="restore" value="' . absint( $entry['revision'] ) . '"> Select this checked version</label>';
+		$task     = $input['task'];
+		$response = submit_task( $input, $issues );
+		$failed   = is_wp_error( $response );
+		if ( $failed ) {
+			$message = $response->get_error_message();
+			if ( 'apply' === $task ) {
+				$status = changes( 'status', $input );
+				if ( ! is_wp_error( $status ) && 'applied' === $status['outcome'] ) {
+					$message = __( 'Already applied. Check the recorded version in history before doing anything else.', 'church-website-connector' ) . ' #' . $status['revision'];
+				} else {
+					$message .= ' ' . __( 'Check Overview and history before trying again.', 'church-website-connector' );
+				}
 			}
-			echo '<pre style="white-space:pre-wrap">' . esc_html( (string) wp_json_encode( $entry, JSON_PRETTY_PRINT ) ) . '</pre></details>';
-		}
-		buttons( array( 'restore' => 'Preview restoration' ) );
-	} elseif ( in_array( $tab, array( 'appearance', 'information' ), true ) ) {
-		echo '<p>Preview only. Change the draft under Services. Publish the reviewed information and footer link separately.</p>';
-		if ( 'information' === $tab ) {
-			details( $config );
 		} else {
-
-			foreach ( array( '360px', '100%' ) as $width ) {
-				echo '<div inert style="max-width:' . esc_attr( $width ) . '">';
-				controls( $config, true );
-				echo '</div>';
-			}
+			$panel = match ( $task ) {
+				'prepare', 'prepare_saved', 'restore', 'reinstate' => 'review',
+				'try' => 'visitor',
+				'edit', 'save' => 'setup',
+				'scan' => 'sources',
+				'success' => 'history',
+				default => 'overview',
+			};
+			$message = match ( $task ) {
+				'apply' => __( 'Changes live — visitor checks needed', 'church-website-connector' ) . ' · #' . $response['revision'],
+				'suspend' => __( 'Settings retained. Check open pages and independent scripts.', 'church-website-connector' ),
+				'problem' => __( 'Problem recorded. Check open pages and independent scripts.', 'church-website-connector' ),
+				'success' => __( 'Check recorded for the sampled pages only.', 'church-website-connector' ),
+				'discard' => __( 'Review cancelled. The live settings have not changed.', 'church-website-connector' ),
+				'forget' => __( 'Private draft removed.', 'church-website-connector' ),
+				'scan' => __( 'Selected sources checked. No website content was changed.', 'church-website-connector' ),
+				'save', 'try', 'edit' => __( 'Draft saved privately. Live settings are unchanged.', 'church-website-connector' ),
+				default => __( 'Review prepared. Nothing has been applied.', 'church-website-connector' ),
+			};
 		}
+	}
+	$data  = state();
+	$work  = private_record( 'work' );
+	$draft = pending_review();
+	$scan  = private_record( 'scan' );
+	if ( $draft && in_array( $panel, array( 'setup', 'visitor' ), true ) && ! ( $failed && isset( $input['config'] ) ) ) {
+		$panel = 'review';
+	}
+	$cfg  = ( $failed && isset( $input['config'] ) ? $input['config'] : ( $work['config'] ?? $data['config'] ) ) + array( 'colour' => '#194959' ) + array_fill_keys( array_keys( FIELDS ), '' );
+	$view = compact( 'data', 'work', 'draft', 'scan', 'cfg', 'panel', 'issues', 'input', 'failed' );
+	echo '<div class="wrap" id="cwc-privacy"><h1>' . esc_html( __( 'Privacy & Cookies', 'church-website-connector' ) ) . '</h1><p>' . esc_html( get_bloginfo( 'name' ) . ' · ' . home_url() ) . '</p><nav aria-label="' . esc_attr( __( 'Privacy administration', 'church-website-connector' ) ) . '">';
+	foreach ( array(
+		'overview' => __( 'Overview', 'church-website-connector' ),
+		'sources'  => __( 'Set up', 'church-website-connector' ),
+		'history'  => __( 'Checks and history', 'church-website-connector' ),
+	) as $key => $label ) {
+		$current = 'sources' === $key ? in_array( $panel, array( 'setup', 'visitor', 'sources', 'review' ), true ) : $panel === $key;
+		echo '<a href="' . esc_url( panel_url( $key ) ) . '"' . ( $current ? ' aria-current="page"' : '' ) . '>' . esc_html( $label ) . '</a>';
+	}
+	echo '</nav>';
+	if ( $message ) {
+		echo '<div class="cw-message ' . ( $failed ? 'cw-alert' : '' ) . '" tabindex="-1" role="' . ( $failed ? 'alert' : 'status' ) . '">' . esc_html( $message );
+		foreach ( $issues as $field => $reason ) {
+			echo '<p><a href="#cw-' . esc_attr( $field ) . '">' . esc_html( $reason ) . '</a></p>';
+		}
+		echo '</div>';
+	}
+	if ( enabled( $data['config'] ) && ! suspended( $data ) && ! is_multisite() ) {
+		echo '<a class="cw-jump" href="#cw-suspend">' . esc_html__( 'Go to suspension controls', 'church-website-connector' ) . '</a>';
+	}
+	if ( ! permitted() ) {
+		echo '<p>' . esc_html( __( 'Check the site connection and administrator permissions before editing.', 'church-website-connector' ) ) . '</p>';
 	} else {
-		echo '<h2>Managed services</h2><p>' . esc_html( enabled( $data['config'] ) ? implode( ', ', enabled( $data['config'] ) ) : 'None' ) . '</p>';
-		echo '<p>Independent scripts may still run. Check original sources, public links, storage, provider traffic and cache variants. Last recorded check</p><pre>' . esc_html( (string) wp_json_encode( $data['checks'] ) ) . '</pre>';
-		buttons( array( 'stop' => 'Emergency stop — disable all managed loading' ) );
-	}
-	if ( $draft ) {
-		echo '</form><form method="post">';
-		wp_nonce_field( 'cwc_privacy' );
-		echo '<h2>Pending review</h2><input type="hidden" name="reference" value="' . esc_attr( $draft['reference'] ) . '">';
-		echo '<p>' . esc_html( mode( $draft['before'] ) . ' → ' . $draft['after'] . ' · expires ' . wp_date( 'j M Y H:i', $draft['expires'] ) ) . '</p>';
-		echo '<p>' . esc_html( $draft['steps'] ) . '</p><p>Fresh permission required for ' . esc_html( $draft['reconsider'] ? implode( ', ', $draft['reconsider'] ) : 'no additional services' ) . '.</p>';
-		echo '<table class="widefat striped"><caption>Settings that will change</caption><thead><tr><th>Setting</th><th>Current</th><th>Proposed</th></tr></thead><tbody>';
-		foreach ( $draft['changed'] as $field ) {
-			echo '<tr><th scope="row">' . esc_html( FIELDS[ $field ] ) . '</th><td>' . nl2br( esc_html( $draft['before'][ $field ] ?? '' ) ) . '</td><td>' . nl2br( esc_html( $draft['config'][ $field ] ?? '' ) ) . '</td></tr>';
+		if ( ! empty( $input['locations'] ) && 'prepare' !== $task ) {
+			start_form( $view );
+			if ( 'restore' === $task ) {
+				echo '<input type="hidden" name="restore" value="' . absint( $input['restore'] ) . '">';
+			}
+			tag_warning( $input );
+			echo '</form>';
 		}
-		echo '</tbody></table>';
-		buttons(
-			array(
-				'apply'   => 'Apply reviewed configuration',
-				'discard' => 'Discard draft',
-			)
-		);
+		match ( $panel ) {
+			'sources' => sources_screen( $view ),
+			'setup' => setup_screen( $view ),
+			'visitor' => visitor_screen( $view ),
+			'history' => history_screen( $view ),
+			'review' => review_screen( $view ),
+			default => overview_screen( $view ),
+		};
 	}
-	echo '</form></div>';
+	if ( enabled( $data['config'] ) && ! suspended( $data ) && ! is_multisite() ) {
+		start_form( $view );
+		echo '<div class="cw-pause" id="cw-suspend" tabindex="-1">';
+		decision( 'suspend', __( 'Temporarily suspend managed services', 'church-website-connector' ) );
+		echo '<p>' . esc_html( __( 'Immediately block new managed loads and keep settings for review. Independent scripts and already open pages may still run.', 'church-website-connector' ) ) . '</p></div></form>';
+	}
+	echo '</div>';
 }
+require_once __DIR__ . '/privacy-screens.php';

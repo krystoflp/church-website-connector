@@ -1061,8 +1061,9 @@ function commit( \WP_Post $post, array $plan, bool $editorial, ?string $related_
 			$authorised = null === $expiry ? true === permission() : (
 				'post' === $post->post_type && 'draft' === $expected['post_status'] && Connector\is_bound()
 				&& $actor === $expiry['owner'] && current_user_can( 'manage_options' ) && Connector\current_identity() === $expiry['site']
+				&& Connector\PostExpiry\same_publication( $id, $expiry )
 				&& $expiry['slug'] === $post->post_name && wp_timezone_string() === $expiry['zone']
-				&& get_post_meta( $id, Connector\PostExpiry\META, false ) === array( $expiry )
+				&& ( Connector\PostExpiry\schedules( $id )[ Connector\PostExpiry\key_of( $expiry ) ] ?? null ) === $expiry
 			);
 			// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Recheck the publish capability registered for this exact post type immediately before writing.
 			if ( get_current_user_id() !== $actor || ! $authorised || ! $type || ! current_user_can( 'edit_post', $id ) || ! current_user_can( $type->cap->publish_posts ) || $context !== $unpublish ) {
