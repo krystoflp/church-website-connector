@@ -61,7 +61,7 @@ $bound=true;$provider_ready=true;$flags=['generatepress_bridge'=>true,'codex'=>f
 $base=['dependencies'=>['wordpress_abilities'=>true,'generatepress_ai_version'=>'1.0.0','generatepress_license_cached_active'=>true,'generateblocks_version'=>'2.5.2','wp_rocket_version'=>'3.24.5','wp_rocket_oauth'=>true],
  'primary_connection'=>M\primary_connection(),'pdf_upload'=>['enabled'=>true,'current_user_can_upload'=>true,'max_bytes'=>10485760],
  'imagify_pdf_protection'=>['enabled'=>true,'state'=>'protected','message'=>'PDFs protected'],
- 'redirection'=>['enabled'=>true,'compatible'=>true,'plugin_version'=>'5.11.0','message'=>'Ready'],
+ 'redirection'=>['enabled'=>true,'compatible'=>true,'plugin_version'=>'5.10.1','message'=>'Ready'],
  'used_css'=>['enabled'=>true,'ready'=>true,'current_user_can_clear'=>true,'legacy_helpers_active'=>[],'message'=>'Ready'],
  'integrations'=>[['integration'=>'ws-form','label'=>'WS Form Pro','enabled'=>true,'compatible'=>true,'installed_version'=>'1.12.28','supported_versions'=>'>=1.12.28 <1.13']]];
 check(count(array_filter(S\rows($base),fn($r)=>$r['level']!=='green'))===0,'All ready requirements and helpers are green');

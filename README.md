@@ -670,8 +670,6 @@ GenerateBlocks Pro forms, overlays and conditions. Use `list-design-items` and
 GenerateBlocks Pro, then explicitly approve `apply-design-change`. The available
 operations depend on the item type and native plugin permissions.
 
-From Connector 2.26.0 redirect management requires stable Redirection 5.11.0 or later and working native REST and matching interfaces. When a check fails, update or repair Redirection and check again. The Connector preserves existing rules and settings.
-
 For Redirection use `search-redirection-rules`, `get-redirection-group-details`,
 `get-redirection-log-count`, `get-redirection-rule-defaults` and
 `export-plain-redirection-rules`. Review group, selected batch, disabled-import
