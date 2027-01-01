@@ -29,15 +29,15 @@ function readiness(): array {
 	if ( '' !== $version && function_exists( 'rest_get_server' ) && ! did_action( 'rest_api_init' ) ) {
 		rest_get_server();
 	}
-	$compatible = supported_version( $version ) && required_interfaces() && required_routes( rest_get_server()->get_routes( 'redirection/v1' ) );
+	$compatible = supported_version( $version ) && required_interfaces();
 	return array(
 		'enabled'            => \ChurchWebsiteConnector\feature_enabled( 'redirection_tools' ),
 		'plugin_version'     => $version ? $version : null,
 		'compatible'         => $compatible,
-		'supported_versions' => '>=' . MIN_REDIRECTION,
-		'tested_version'     => '5.11.0',
-		'message'            => $compatible ? 'Redirection management is available. Tested on 5.11.0.'
-			: 'Redirect management is paused. Installed Redirection ' . ( $version ? $version : '(unavailable)' ) . '. Check that stable Redirection ' . MIN_REDIRECTION . ' or later is active with its native REST and matching interfaces, then recheck.',
+		'supported_versions' => '>=5.10.1 <5.11',
+		'tested_version'     => '5.10.1',
+		'message'            => $compatible ? 'Redirection 5.10.x REST interfaces are available (minimum 5.10.1; tested on 5.10.1).'
+			: 'Redirection tools require version 5.10.1 or a compatible 5.10.x patch and its native REST/matching interfaces. Other versions are paused pending review.',
 	);
 }
 

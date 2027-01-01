@@ -350,8 +350,8 @@ updater. Vendor plugin updates remain managed by their own update systems.
   OAuth/MCP classes. Unsupported versions pause that bridge.
 * Used CSS clearing supports stable WP Rocket 3.24 or later with Remove Unused CSS enabled.
   Other versions pause that operation pending compatibility review.
-* Optional Redirection tools support stable Redirection 5.11.0 or later with its
-  native REST and matching interfaces. Tested on 5.11.0.
+* Optional Redirection tools support Redirection >=5.10.1 <5.11 and the required
+  native interfaces; tested on 5.10.1. Other versions pause those tools.
 
 Missing dependencies and identifiable outdated adapters produce administrator
 warnings. Dependencies, commercial licences and vendor MCP servers are not bundled
@@ -786,8 +786,6 @@ Off by default. Review external sources, replace automatic embeds with ordinary 
 == Changelog ==
 
 = 2.26.0 =
-Redirection tools now require stable Redirection 5.11.0 or later and check the native interfaces.
-Privacy & Cookies links detected services to their WordPress editors and lets you check again after a correction.
 Post Expiry adds a timeline, simultaneous category changes, independent scheduling and review of dependent changes after an interruption.
 Guided Privacy & Cookies setup, private drafts, local visitor previews, explicit check outcomes and reviewed reinstatement.
 
