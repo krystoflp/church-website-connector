@@ -105,18 +105,20 @@ function collect( ?array $adapter = null, ?array $copy = null ): array {
 		'blocks_pro'     => array( 'Design tools', 'GenerateBlocks Pro', 'GENERATEBLOCKS_PRO_VERSION', C\DependencyVersions\BLOCKS_PRO, C\DependencyVersions\BEFORE_BLOCKS_PRO, 'rest_tools' ),
 		'pdf_protection' => array( 'PDF protection', 'Imagify', 'IMAGIFY_VERSION', C\DependencyVersions\IMAGIFY, null, 'imagify_pdf_protection' ),
 		'rocket'         => array( 'Cache tools', 'WP Rocket', 'WP_ROCKET_VERSION', C\RocketUpdates\MINIMUM, null, 'generatepress_bridge' ),
-		'redirection'    => array( 'Redirect management', 'Redirection', 'REDIRECTION_VERSION', C\RedirectionTools\MIN_REDIRECTION, C\RedirectionTools\NEXT_REDIRECTION, 'redirection_tools' ),
+		'redirection'    => array( 'Redirect management', 'Redirection', 'REDIRECTION_VERSION', C\RedirectionTools\MIN_REDIRECTION, null, 'redirection_tools' ),
 	);
 	foreach ( $rules as $key => list( $name, $plugin, $constant, $min, $before, $flag ) ) {
 		if ( ! defined( $constant ) || ( ! C\feature_enabled( $flag ) && ! ( 'rocket' === $key && C\feature_enabled( 'used_css' ) ) ) ) {
 			continue;
 		}
 		$version = (string) constant( $constant );
-		if ( ( 'rocket' === $key && ! C\RocketUpdates\supported( $version ) ) || ! C\DependencyVersions\accepts( $version, $min, $before ) || ( 'redirection' === $key && ! C\RedirectionTools\supported_version( $version ) ) ) {
+		if ( ( 'rocket' === $key && ! C\RocketUpdates\supported( $version ) ) || ! C\DependencyVersions\accepts( $version, $min, $before ) ) {
 			$errors[ $key ] = problem( 'pdf_protection' === $key ? 'Imagify version support' : $name, $plugin, $version, $min, $before );
 			if ( 'pdf_protection' === $key ) {
 				$errors[ $key ]['message'] .= ' ' . C\Configuration\pdf_protection_status()['message'];
 			}
+		} elseif ( 'redirection' === $key && ! C\RedirectionTools\readiness()['compatible'] ) {
+			$errors[ $key ] = problem( $name, $plugin, $version, $min, null, 'interfaces_unavailable', 'Check the Redirection REST and matching interfaces.' );
 		}
 	}
 	$adapter ??= C\AdapterSetup\status();

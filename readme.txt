@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.25.0
+Stable tag: 2.26.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -86,7 +86,11 @@ Never retry a write whose outcome is uncertain.
 
 == Reviewed changes in 2.11.0 ==
 
-Use the Post Expiry link in the post editor to preview a local end time, unpublish to draft, add or remove a category or replace one category. Check ChurchWeb → Post Expiry for history, missed runs and conflicts. For failed or unverified actions, check the actual post and categories first. Cancel the record if the action already happened. Otherwise review a new schedule. WP-Cron timing depends on the host.
+Open Post Expiry on a published post. Choose to change categories or return the post to draft. Select a future time in the site time zone. Add and remove several categories together, keeping at least one. Review the timeline before confirming each independent change. Earlier changes can affect later choices. WP-Cron timing depends on the host. Leaving publication suspends pending changes until reviewed and invalidates open confirmations. A change that depends on a failed or incomplete earlier step needs fresh review. Check Needs attention in the posts list. Record cleared leaves the post unchanged.
+
+From 2.26.0, get-post-expiry returns a timeline. For preview-site-action use task expiry, the post ID as target and changes with schedule_id new, local YYYY-MM-DDTHH:MM:SS and action categories with adds and/or removes as arrays of distinct positive category IDs, or unpublish alone with its time. To edit use the saved schedule_id and revision. For cancel supply that pair without a time. Check the projection, approve and read back. Ambiguous older requests are refused.
+
+Check ChurchWeb → Post Expiry for conflicts, missing triggers and recovery. Verify the post, archive and custom listing pages after execution. Check partial or unverified results before clearing with reconciled set to true. Clearing a record does not reverse the change. Never replay uncertain operations.
 
 On the authenticated GeneratePress bridge, administrators can use preview-site-action with site_url, task, target and changes. Choose retention (target 0), hook (target 0 for a draft), expiry or transcript. After approval pass site_url, task, preview_token and approved to apply-site-action. Use separate approve_publication, approve_php and approve_restore confirmations where required. Check replaces_header and replaces_footer in the Hook preview before approving a change. A failed edit attempts to undo its own changes. Inspect the saved state before approving Restore. Only share Hook source suitable for the client. Never execute returned text. Inspect saved settings and check signed-out output separately.
 
@@ -346,8 +350,8 @@ updater. Vendor plugin updates remain managed by their own update systems.
   OAuth/MCP classes. Unsupported versions pause that bridge.
 * Used CSS clearing supports stable WP Rocket 3.24 or later with Remove Unused CSS enabled.
   Other versions pause that operation pending compatibility review.
-* Optional Redirection tools support Redirection >=5.10.1 <5.11 and the required
-  native interfaces; tested on 5.10.1. Other versions pause those tools.
+* Optional Redirection tools support stable Redirection 5.11.0 or later with its
+  native REST and matching interfaces. Tested on 5.11.0.
 
 Missing dependencies and identifiable outdated adapters produce administrator
 warnings. Dependencies, commercial licences and vendor MCP servers are not bundled
@@ -773,9 +777,19 @@ batches, reviewed matching defaults and portable plain-rule import/export.
 
 == Privacy & Cookies ==
 
+Use Overview to check the current site and independent scripts. In Set up, inspect selected sources, choose services, edit the notice details and try the local visitor simulation. Open a detected source in a new WordPress editor tab. Check again after any approved changes. A Google tag warning lists the accessible sources, including shared content. A successful repeat check opens a comparison without applying it. Saving a private draft cannot enable a service. Confirm deletion separately to remove a saved draft. Rejecting analytics alone leaves one-off items open on the current page. Compare each current and proposed value and apply a current review within ten minutes. If a review changes, return to Overview and compare again. Verify public pages separately in Checks and history.
+
+Temporarily suspend managed services keeps the configuration and blocks new managed loads. Independent code and pages already open may still run. Review and reinstate services prepares a fresh comparison. Check signed-out behaviour after applying it.
+
 Off by default. Review external sources, replace automatic embeds with ordinary links, disable original trackers and verify anonymous output before enabling. Configure ChurchWeb > Privacy & Cookies on a bound HTTPS site. Save a local published information page and a permanent footer link as fallbacks. Use a normal link with class cwc-video and URL https://www.youtube.com/watch?v=VIDEO_ID or class cwc-map with a Google Maps directions link and visible address. Register each allowed item in settings. Links remain usable without this plugin. No provider is contacted by the module until an applicable choice. Confirm disclosures, evidence, removal arrangements, retention and provider behaviour separately. Independent scripts remain outside these controls. Never infer legal compliance from a successful settings check.
 
 == Changelog ==
+
+= 2.26.0 =
+Redirection tools now require stable Redirection 5.11.0 or later and check the native interfaces.
+Privacy & Cookies links detected services to their WordPress editors and lets you check again after a correction.
+Post Expiry adds a timeline, simultaneous category changes, independent scheduling and review of dependent changes after an interruption.
+Guided Privacy & Cookies setup, private drafts, local visitor previews, explicit check outcomes and reviewed reinstatement.
 
 = 2.25.0 =
 Optional site-specific privacy controls for analytics, maps and videos.

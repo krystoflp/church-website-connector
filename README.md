@@ -8,7 +8,13 @@ Redirection, Yoast Duplicate Post, The SEO Framework, Code Snippets and WS Form 
 This independent GPL-2.0-or-later plugin is not an official GeneratePress or WP
 Rocket product. Vendor plugins and commercial licences are separate.
 
-## Privacy & Cookies in 2.25.0
+## Privacy & Cookies
+
+From 2.26.0 **Overview** separates the site’s managed services from independent scripts. Use **Set up** for named source checks, service choices, the notice and a local visitor simulation. Save an incomplete private draft or compare changes separately. WordPress and MCP share one ten-minute review per administrator. Editing a proposal invalidates its approval. Use **Checks and history** to record the result of signed-out tests.
+
+Use **Open in WordPress** to inspect a detected service at its source in a new tab. Confirm the owner before editing a shared source. Return and choose **Check again** to repeat the check. Resolving a Google tag conflict allows a fresh review and leaves approval separate.
+
+**Temporarily suspend managed services** retains settings and prevents new managed loads. Check existing tabs, independent scripts and cached pages. **Review and reinstate services** prepares a comparison for separate approval. Confirm the current status even when the list of configured services is unchanged.
 
 The optional module starts off. Site administrators can review proposed changes under **ChurchWeb → Privacy & Cookies**. Depending on the services enabled, visitors see information only, choices for individual YouTube videos and Google Maps, or an analytics choice. Saved preferences last up to six calendar months. One-off choices apply to the selected item only.
 
@@ -170,7 +176,11 @@ recovery plan before separate public approval. No automatic publication.
 
 ## Reviewed changes in 2.11.0
 
-Use the Post Expiry link in the post editor to preview a local end time, unpublish to draft, add or remove a category or replace one category. Check ChurchWeb → Post Expiry for history, missed runs and conflicts. For failed or unverified actions, check the actual post and categories first. Cancel the record if the action already happened. Otherwise review a new schedule. WP-Cron timing depends on the host.
+Open Post Expiry on a published post. Choose to change categories or return the post to draft. Select a future time in the site time zone. Add and remove several categories together, keeping at least one. Review the timeline before confirming each independent change. Earlier changes can affect later choices. WP-Cron timing depends on the host. Leaving publication suspends pending changes until reviewed.
+
+From 2.26.0, get-post-expiry returns a timeline. For preview-site-action use task expiry, the post ID as target and changes with schedule_id new, local YYYY-MM-DDTHH:MM:SS and action categories with adds and/or removes as arrays of distinct positive category IDs, or unpublish alone with its time. To edit use the saved schedule_id and revision. For cancel supply that pair without a time. Check the projection, approve and read back. Ambiguous older requests are refused.
+
+Check ChurchWeb → Post Expiry for conflicts, missing triggers and recovery. Verify the post, archive and custom listing pages after execution. Check partial or unverified results before clearing with reconciled set to true. Clearing a record does not reverse the change. Never replay uncertain operations.
 
 On the authenticated GeneratePress bridge, administrators can use preview-site-action with site_url, task, target and changes. Choose retention (target 0), hook (target 0 for a draft), expiry or transcript. After approval pass site_url, task, preview_token and approved to apply-site-action. Use separate approve_publication, approve_php and approve_restore confirmations where required. Check replaces_header and replaces_footer in the Hook preview before approving a change. A failed edit attempts to undo its own changes. Inspect the saved state before approving Restore. Only share Hook source suitable for the client. Never execute returned text. Inspect saved settings and check signed-out output separately.
 
@@ -659,6 +669,8 @@ GenerateBlocks Pro forms, overlays and conditions. Use `list-design-items` and
 `get-design-item` first. Review `preview-design-change` and the usage found by
 GenerateBlocks Pro, then explicitly approve `apply-design-change`. The available
 operations depend on the item type and native plugin permissions.
+
+From Connector 2.26.0 redirect management requires stable Redirection 5.11.0 or later and working native REST and matching interfaces. When a check fails, update or repair Redirection and check again. The Connector preserves existing rules and settings.
 
 For Redirection use `search-redirection-rules`, `get-redirection-group-details`,
 `get-redirection-log-count`, `get-redirection-rule-defaults` and

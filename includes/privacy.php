@@ -131,36 +131,38 @@ function validate( array $settings ): array|\WP_Error {
 		}
 		$config[ $key ] = trim( $value );
 	}
-	if ( ! preg_match( '/^[1-9][0-9]{0,9}$/D', $config['notice'] ) || ! notice_ok( (int) $config['notice'] ) || ! $config['organisation'] || ! $config['essential'] || ! preg_match( '/^[a-zA-Z0-9_.-]{3,80}$/D', $config['review'] ) ) {
-		return error( 'Check the public page, essential information, contact and private review reference.' );
-	}
-	if ( ! preg_match( '/^#[0-6][0-9a-f][0-6][0-9a-f][0-6][0-9a-f]$/iD', $config['colour'] ) ) {
-		return error( 'Use a dark colour with each RGB channel at most 6f.' );
-	}
-	if ( $config['analytics'] && ( ! preg_match( '/^G-[A-Z0-9]{6,16}$/D', $config['analytics'] ) || ! lines( $config['pages'] ) ) ) {
-		return error( 'Check the GA4 destination and page list.' );
-	}
-	foreach ( array(
-		'pages' => '/^[1-9][0-9]{0,9}$/D',
-		'video' => '/^[a-zA-Z0-9_-]{11}$/D',
-		'map'   => '/^[^\x00-\x1f<>]{4,180}$/uD',
-	) as $key => $pattern ) {
-		$list = lines( $config[ $key ] );
-		if ( count( $list ) > 100 ) {
-			return error( 'Review at most 100 items per list.' );
-		}
-		foreach ( $list as $item ) {
-			if ( ! preg_match( $pattern, $item ) || ( 'pages' === $key && ( ! notice_ok( (int) $item ) || $item === $config['notice'] ) ) ) {
-				return error( 'Review the approved list for ' . $key );
-			}
-		}
-	}
-	foreach ( enabled( $config ) as $key => $title ) {
-		if ( strlen( $config[ $key . '_info' ] ) < 40 ) {
-			return error( 'Complete the disclosure for ' . $title );
-		}
+	$issues = field_issues( $config );
+	if ( $issues ) {
+		return error( reset( $issues ) );
 	}
 	return $config;
+}
+
+/**
+ * Read saved text only. Classic GeneratePress Elements store Hook code separately.
+ *
+ * @param \WP_Post $post Source post.
+ */
+function source_text( \WP_Post $post ): string {
+	$text = $post->post_content;
+	if ( 'gp_elements' === $post->post_type ) {
+		$source = get_post_meta( $post->ID, \ChurchWebsiteConnector\ClassicHooks\KEYS['source'], true );
+		if ( is_string( $source ) && '' !== $source && $text !== $source ) {
+			$text .= "\n" . $source;
+		}
+	}
+	return $text;
+}
+
+/**
+ * Check access before showing a source or any private inspection details.
+ *
+ * @param int $id Selected post.
+ */
+function source_access( int $id ): bool {
+	$type = get_post_type( $id );
+	return $type && post_type_exists( $type ) && current_user_can( 'edit_post', $id ) && current_user_can( 'read_post', $id ) &&
+		( 'gp_elements' !== $type || current_user_can( 'edit_theme_options' ) );
 }
 
 /**
@@ -174,14 +176,14 @@ function inspect( array $ids ): array|\WP_Error {
 	}
 	$result = array();
 	foreach ( $ids as $id ) {
-		if ( ! is_int( $id ) || $id < 1 || ! current_user_can( 'edit_post', $id ) ) {
+		if ( ! is_int( $id ) || $id < 1 || ! source_access( $id ) ) {
 			return error( 'Check source access.' );
 		}
 		$post = get_post( $id );
 		if ( ! $post ) {
 			return error( 'Missing source.' );
 		}
-		$body = $post->post_content;
+		$body = source_text( $post );
 		$hits = array();
 		foreach ( array(
 			'google'       => 'googletagmanager|google-analytics|gtag\s*\(|G-[A-Z0-9]{6,16}',
@@ -240,6 +242,9 @@ function review_state( array $data ): string {
 	$config = $data['config'];
 	if ( ! $config ) {
 		return 'off';
+	}
+	if ( ! empty( $data['suspended'] ) ) {
+		return 'suspended';
 	}
 	if ( compatibility() || ! C\is_bound() || ! str_starts_with( home_url(), 'https://' ) || ! notice_ok( (int) $config['notice'] ) ) {
 		return 'blocked';
@@ -319,11 +324,12 @@ function renew( array $old, array $next, string $key ): bool {
 /**
  * Serialise changes and consume the current administrator’s reviewed draft once.
  *
- * @param string $action Requested operation.
- * @param array  $args Operation fields.
+ * @param string     $action Requested operation.
+ * @param array      $args Operation fields.
+ * @param array|null $locations Optional WordPress screen output, kept out of persisted state and tool errors.
  */
-function changes( string $action, array $args ): array|\WP_Error {
-	if ( ! permitted() && ! ( 'stop' === $action && current_user_can( 'manage_options' ) && ! is_multisite() ) ) {
+function changes( string $action, array $args, ?array &$locations = null ): array|\WP_Error {
+	if ( ! permitted() && ! ( in_array( $action, array( 'stop', 'suspend' ), true ) && current_user_can( 'manage_options' ) && ! is_multisite() ) ) {
 		return error( 'An administrator on the bound website is required.' );
 	}
 	$lock = 'status' === $action ? array() : R\lock_item( 'privacy', 1 );
@@ -334,8 +340,9 @@ function changes( string $action, array $args ): array|\WP_Error {
 		wp_cache_delete( STATE, 'options' );
 		$data  = state();
 		$user  = get_current_user_id();
-		$name  = 'cwc_privacy_draft_' . $user;
-		$draft = get_option( $name, array() );
+		$name  = private_name( 'draft' );
+		$draft = pending_review();
+		$work  = private_record( 'work' );
 		$token = $args['reference'] ?? '';
 		if ( 'status' === $action ) {
 			foreach ( array_reverse( $data['history'] ) as $row ) {
@@ -346,7 +353,60 @@ function changes( string $action, array $args ): array|\WP_Error {
 					);
 				}
 			}
-			return array( 'outcome' => ! $draft || $draft['reference'] !== $token ? 'unknown' : ( $draft['revision'] !== $data['revision'] ? 'superseded' : ( $draft['expires'] <= time() ? 'expired' : 'pending' ) ) );
+			return array( 'outcome' => ! $draft || $draft['reference'] !== $token ? 'unknown' : ( ! current_review( $draft, $data, false ) ? 'superseded' : ( $draft['expires'] <= time() ? 'expired' : 'pending' ) ) );
+		}
+		if ( isset( $args['editor'] ) && 'suspend' !== $action ) {
+			if ( ( $work['key'] ?? '' ) !== $args['editor'] || ( $draft['reference'] ?? '' ) !== $args['reference'] || $args['revision'] !== $data['revision'] ) {
+				return error( __( 'Another window changed this review, draft or website. Keep a copy of your edits and reopen Overview.', 'church-website-connector' ) );
+			}
+		}
+		if ( in_array( $action, array( 'save', 'edit', 'forget', 'scan', 'prepare' ), true ) ) {
+			if ( $draft && ! delete_option( $name ) ) {
+				return error( __( 'Could not withdraw the previous review. Check its status.', 'church-website-connector' ) );
+			}
+			$editing = $draft['config'] ?? null;
+			$draft   = array();
+			if ( 'scan' === $action ) {
+				return save_scan( $args['ids'] );
+			}
+			if ( 'forget' === $action ) {
+				if ( $work && ! delete_option( private_name( 'work' ) ) ) {
+					return error( __( 'Could not remove the private draft. Check Overview.', 'church-website-connector' ) );
+				}
+				return array( 'outcome' => 'removed' );
+			}
+			if ( 'edit' === $action ) {
+				$args['config'] = $editing ?? $work['config'] ?? $data['config'];
+			}
+			$work = array(
+				'site'     => home_url(),
+				'key'      => wp_generate_uuid4(),
+				'enabled'  => array_filter( SERVICES, static fn( $key ) => ! empty( $args[ 'use_' . $key ] ) || ! empty( $args['config'][ $key ] ), ARRAY_FILTER_USE_KEY ),
+				'config'   => $args['config'],
+				'time'     => time(),
+				'revision' => $data['revision'],
+			);
+			if ( ! update_option( private_name( 'work' ), $work, false ) ) {
+				return error( __( 'Could not save your private draft. Keep this window open.', 'church-website-connector' ) );
+			}
+			if ( 'prepare' !== $action ) {
+				return array( 'outcome' => 'saved' );
+			}
+			$action = 'preview';
+		}
+		if ( 'prepare_saved' === $action ) {
+			if ( empty( $work['config'] ) || array_diff_key( array_filter( $work['enabled'] ), enabled( $work['config'] ) ) ) {
+				return error( __( 'Complete your draft before review.', 'church-website-connector' ) );
+			}
+			$args['config'] = $work['config'];
+			$action         = 'preview';
+		}
+		if ( 'reinstate' === $action ) {
+			if ( ! suspended( $data ) ) {
+				return error( __( 'Check the current service status.', 'church-website-connector' ) );
+			}
+			$args['config'] = $data['config'];
+			$action         = 'preview';
 		}
 		if ( 'restore' === $action ) {
 			$previous = null;
@@ -365,12 +425,27 @@ function changes( string $action, array $args ): array|\WP_Error {
 			if ( ( $args['revision'] ?? null ) !== $data['revision'] ) {
 				return error( 'Read the current revision first.' );
 			}
+			if ( $draft && ! delete_option( $name ) ) {
+				return error( __( 'Could not replace the pending review. Check its status.', 'church-website-connector' ) );
+			}
 			if ( ! is_array( $args['config'] ?? null ) ) {
 				return error( 'Supply a complete configuration.' );
 			}
 			$config = validate( $args['config'] );
 			if ( is_wp_error( $config ) ) {
 				return $config;
+			}
+			if ( ! empty( $args['repeat_check'] ) && isset( $args['editor'] ) ) {
+				$selected = array_keys( private_record( 'scan' )['rows'] ?? array() );
+				if ( $selected ) {
+					$checked = save_scan( $selected, true );
+					if ( is_wp_error( $checked ) ) {
+						return $checked;
+					}
+				}
+			}
+			if ( ! empty( $config['analytics'] ) && conflicts( $config, $locations ) ) {
+				return error( __( 'An independent Google tag was found. Resolve it at source and check again before enabling analytics.', 'church-website-connector' ) );
 			}
 			if ( $config && compatibility() ) {
 				return error( compatibility()['privacy']['message'] );
@@ -386,34 +461,44 @@ function changes( string $action, array $args ): array|\WP_Error {
 				'expires'        => time() + 600,
 				'config'         => $config,
 				'evidence'       => evidence( $config ),
+				'selection'      => selected_evidence(),
+				'work'           => isset( $args['editor'], $work['config'] ) && ! array_diff_assoc( $config, $work['config'] ) && ! array_diff_assoc( $work['config'], $config ) ? $work['key'] : '',
 				'before'         => $data['config'],
 				'changed'        => array_keys( array_diff_assoc( $config + array_fill_keys( array_keys( FIELDS ), '' ), $data['config'] + array_fill_keys( array_keys( FIELDS ), '' ) ) ),
 				'services'       => enabled( $config ),
 				'affected_pages' => lines( $config['pages'] ?? '' ),
 				'reconsider'     => array_values( array_filter( array_keys( SERVICES ), static fn( $key )=> ! empty( $config[ $key ] ) && renew( $data['config'], $config, $key ) ) ),
 				'after'          => mode( $config ),
-				'steps'          => 'Check sources, fallback links, disclosures, cache variants and signed-out requests. Stop managed services for recovery.',
+				'steps'          => 'Check sources, fallback links, disclosures, cache variants and signed-out requests. Temporarily suspend managed services if needed.',
 			);
 			if ( ! update_option( $name, $draft, false ) ) {
 				return error( 'Could not save review.' );
 			}
 			return $draft;
 		}
-		if ( 'check' === $action ) {
-			if ( ! $data['config'] || ( $args['revision'] ?? null ) !== $data['revision'] || ! in_array( $args['result'], array( 'unexpected-activity', 'verified-on-sampled-pages' ), true ) || ! $args['scope'] ) {
+		if ( 'suspend' === $action ) {
+			if ( ! enabled( $data['config'] ) || suspended( $data ) || ( $args['revision'] ?? null ) !== $data['revision'] ) {
+				return error( __( 'Check which services are currently active before suspending them.', 'church-website-connector' ) );
+			}
+			$data['suspended'] = true;
+			++$data['revision'];
+			$token = wp_generate_uuid4();
+		} elseif ( 'check' === $action ) {
+			if ( suspended( $data ) || ! $data['config'] || ( $args['revision'] ?? null ) !== $data['revision'] || ! in_array( $args['result'], array( 'unexpected-activity', 'verified-on-sampled-pages' ), true ) || ! $args['scope'] ) {
 				return error( 'Check the active revision, result and evidence scope.' );
 			}
 			if ( 'verified-on-sampled-pages' === $args['result'] && ( in_array( review_state( $data ), array( 'blocked', 'unexpected-activity' ), true ) || evidence( $data['config'] ) !== ( $data['source_hash'] ?? null ) ) ) {
 				return error( 'Resolve and preview a safe configuration first.' );
 			}
-			if ( get_option( 'cwc_privacy_generation', 0 ) !== $data['generation'] ) {
+			if ( 'verified-on-sampled-pages' === $args['result'] && get_option( 'cwc_privacy_generation', 0 ) !== $data['generation'] ) {
 				return error( 'Review changed sources first.' );
 			}
 			$data['checks'] = array(
-				'time'   => time(),
-				'user'   => $user,
-				'scope'  => $args['scope'],
-				'result' => $args['result'],
+				'time'     => time(),
+				'revision' => $data['revision'],
+				'user'     => $user,
+				'scope'    => $args['scope'],
+				'result'   => $args['result'],
 			);
 			++$data['revision'];
 			$token = wp_generate_uuid4();
@@ -425,7 +510,7 @@ function changes( string $action, array $args ): array|\WP_Error {
 				if ( 'discard' === $action ) {
 					return delete_option( $name ) ? array( 'outcome' => 'discarded' ) : error( 'Check draft.' );
 				}
-				if ( 'apply' !== $action || home_url() !== $draft['site'] || $draft['expires'] <= time() || $draft['revision'] !== $data['revision'] || is_wp_error( validate( $draft['config'] ) ) || evidence( $draft['config'] ) !== $draft['evidence'] ) {
+				if ( 'apply' !== $action || ! current_review( $draft, $data ) ) {
 					return error( 'Review expired or sources changed. Preview again.' );
 				}
 			} else {
@@ -437,6 +522,7 @@ function changes( string $action, array $args ): array|\WP_Error {
 					$data['purposes'][ $key ] = wp_generate_uuid4();
 				}
 			}
+			unset( $data['suspended'] );
 			$data['version']         = C\VERSION;
 			$data['public_revision'] = $data['revision'] + 1;
 			$data['config']          = $next;
@@ -461,6 +547,13 @@ function changes( string $action, array $args ): array|\WP_Error {
 		if ( ! update_option( STATE, $data, false ) ) {
 			return error( 'Check operation status before retrying.' );
 		}
+		wp_cache_delete( STATE, 'options' );
+		if ( state() !== $data ) {
+			return error( 'Check operation status before retrying.' );
+		}
+		if ( 'apply' === $action && ! empty( $draft['work'] ) && ( $work['key'] ?? '' ) === $draft['work'] ) {
+			delete_option( private_name( 'work' ) );
+		}
 		delete_option( $name );
 		return array(
 			'reference' => $token,
@@ -472,5 +565,6 @@ function changes( string $action, array $args ): array|\WP_Error {
 		}
 	}
 }
+require_once __DIR__ . '/privacy-review.php';
 require_once __DIR__ . '/privacy-admin.php';
 require_once __DIR__ . '/privacy-public.php';
