@@ -368,7 +368,7 @@ function group_plan( string $operation, array $parameters ): array|\WP_Error {
 		if ( is_wp_error( $groups ) ) {
 			return $groups;
 		}
-		if ( count( $groups['groups']['items'] ) !== (int) $groups['groups']['total'] ) {
+		if ( count( $groups['groups']['items'] ) !== (int) $groups['groups']['total'] || ( 'create_group' === $operation && $groups['groups']['total'] >= 100 ) ) {
 			return Redirection\error( 'group_size', 'Too many groups to verify a unique name.', 409 );
 		}
 		foreach ( $groups['groups']['items'] as $item ) {
@@ -910,6 +910,65 @@ function locked_defaults_action( array $plan, callable $callback, \WP_REST_Reque
 	);
 }
 
+/**
+ * Use the same serialisable transaction as the rule writer. Native list queries
+ * read the complete WordPress group range, protecting names and insert gaps.
+ *
+ * @param array $plan Approved group and members.
+ */
+function save_group_name( array $plan ): array|\WP_Error {
+	return Redirection\rule_transaction(
+		static function () use ( $plan ) {
+			$id     = $plan['id'];
+			$name   = $plan['after']['name'];
+			$failed = Redirection\error( 'group_conflict', 'The name, group or membership changed. Read the groups and prepare a fresh preview.', 409 );
+			$site   = array( 'site_url' => Connector\bound_site() );
+			$before = Redirection\groups( $site );
+			if ( is_wp_error( $before ) || count( $before['groups']['items'] ) !== $before['groups']['total'] || ( ! $id && $before['groups']['total'] >= 100 ) ) {
+				return $failed;
+			}
+			$ids     = array_column( $before['groups']['items'], 'id' );
+			$matches = static fn( $row ) => 0 === strcasecmp( $row['name'], $name );
+			if ( array_filter( $before['groups']['items'], $matches ) ) {
+				return $failed;
+			}
+			if ( $id ) {
+				$current = group_state( $id );
+				if ( is_wp_error( $current ) || $current['group'] !== $plan['before'] || ! group_members_match( $plan, $current['rows'], false ) ) {
+					return $failed;
+				}
+			}
+			$args   = array( 'name' => $name );
+			$result = $id ? Redirection\native_action( 'update-group', array( 'id' => $id ) + $args ) : Redirection\native_action( 'create-group', $args + array( 'module_id' => 1 ) );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+			$saved = $result['item']['id'];
+			$after = Redirection\groups( $site );
+			if ( is_wp_error( $after ) || ( ! $id && in_array( $saved, $ids, true ) ) ) {
+				return $failed;
+			}
+			if ( ! $id ) {
+				$ids[] = $saved;
+			}
+			$items  = $after['groups']['items'];
+			$actual = array_column( $items, 'id' );
+			sort( $ids );
+			sort( $actual );
+			if ( $ids !== $actual || count( $ids ) !== $after['groups']['total'] ||
+				array_column( array_filter( $items, $matches ), 'id' ) !== array( $saved ) ) {
+				return $failed;
+			}
+			$current = group_state( $saved );
+			if ( is_wp_error( $current ) || $current['group']['name'] !== $name ||
+				$current['group']['enabled'] !== $plan['after']['enabled'] || ! group_members_match( $plan, $current['rows'], false ) ) {
+				return $failed;
+			}
+			return $result;
+		}
+	);
+}
+
 function commit( string $operation, array $plan ): array|\WP_Error {
 	if ( 'import_disabled_rules' === $operation ) {
 		return import_rules( $plan );
@@ -944,17 +1003,7 @@ function commit( string $operation, array $plan ): array|\WP_Error {
 	$id    = $plan['id'];
 	$error = Redirection\error( 'admin_verify', 'The group save could not be verified. Read it before retrying.', 409 );
 	if ( in_array( $operation, array( 'create_group', 'rename_group' ), true ) ) {
-		$result = request(
-			'POST',
-			'group' . ( $id ? '/' . $id : '' ),
-			array(
-				'name'     => $plan['after']['name'],
-				'moduleId' => 1,
-				'filterBy' => array( 'module' => 1 ),
-				'per_page' => 200,
-				'page'     => 0,
-			)
-		);
+		$result = save_group_name( $plan );
 	} else {
 		$action = match ( $operation ) {
 			'enable_group'  => 'enable',
@@ -975,11 +1024,7 @@ function commit( string $operation, array $plan ): array|\WP_Error {
 		return $result;
 	}
 	if ( 'create_group' === $operation ) {
-		$matches = array_values( array_filter( $result['items'] ?? array(), static fn( $item ) => $item['name'] === $plan['after']['name'] && 1 === (int) $item['module_id'] ) );
-		if ( 1 !== count( $matches ) ) {
-			return $error;
-		}
-		$id = (int) $matches[0]['id'];
+		$id = $result['item']['id'];
 	}
 	$group = Redirection\group( $id );
 	if ( 'delete_empty_group' === $operation ) {

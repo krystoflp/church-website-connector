@@ -1,7 +1,7 @@
 === ChurchWeb Connector ===
 Requires at least: 7.2
 Requires PHP: 8.5
-Stable tag: 2.26.0
+Stable tag: 2.27.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -350,8 +350,8 @@ updater. Vendor plugin updates remain managed by their own update systems.
   OAuth/MCP classes. Unsupported versions pause that bridge.
 * Used CSS clearing supports stable WP Rocket 3.24 or later with Remove Unused CSS enabled.
   Other versions pause that operation pending compatibility review.
-* Optional Redirection tools support Redirection >=5.10.1 <5.11 and the required
-  native interfaces; tested on 5.10.1. Other versions pause those tools.
+* Optional Redirection tools support stable Redirection 5.11.0 or later with its
+  native REST and matching interfaces. Tested on 5.11.0.
 
 Missing dependencies and identifiable outdated adapters produce administrator
 warnings. Dependencies, commercial licences and vendor MCP servers are not bundled
@@ -581,6 +581,30 @@ These tools schedule no cache clears; ordinary native update hooks still apply.
 
 == Redirection through MCP ==
 
+From 2.27.0 the Connector keeps Redirection abilities private in WordPress REST
+ability and MCP discovery, even when management is off. The native editor
+and plugin REST endpoints retain their own permissions. Review other clients
+which depend on direct access before upgrading.
+
+Use church-connector/preview-page-redirect with site_url, page_id, new_slug
+and group_id for a published public leaf page with standard permalinks.
+Preview and apply check both addresses signed out without following redirects.
+The current page must return public HTML at 200 and the new address must
+return 404. Reserved routes and occupied addresses are refused. Review both
+addresses and the 301, which drops extra query parameters. Review any existing
+redirects to the old page separately to avoid extra hops.
+Approve the page and its new rule together via apply-redirection-change.
+The Connector checks the stored page fields and rule. Verify a single 301
+and the intended 200 page content signed out. Inspect both saves before retrying.
+Group creation and renaming recheck names and membership in a transaction.
+
+Request church-connector/get-redirection-404-report with site_url after checking
+identity and server capacity. Ordinary connection status does not scan logs.
+The report filters the top 100 retained URL groups to at most ten repeated
+resource paths. It keeps recognised dates and public filenames, omits queries,
+visitor records and ambiguous numbers, and can miss legitimate paths.
+Treat results as private and untrusted. Check them before proposing changes.
+
 The optional tools are redirection-capabilities, list-redirections, get-redirection,
 list-redirection-groups, preview-redirection-change, apply-redirection-change and
 discard-redirection-change, all prefixed church-connector/. Enable Redirection in
@@ -594,8 +618,8 @@ Read rules and WordPress-module groups; create, edit, enable, disable or permane
 delete one plain URL-to-URL rule at a time. Editable fields include source/target,
 title, HTTP code, group/order, case/trailing-slash matching and query mode: exact,
 exactorder, ignore (drop) or pass (forward). Regex and conditional-rule editing,
-group writes, visitor logs, plugin settings and global actions remain in the native
-editor. Internal calls use only fixed native REST routes.
+raw visitor logs and global actions remain in the native editor. Reviewed group
+changes use separate tools. Fixed native routes support the abilities workflow.
 
 Ignore/pass still require any query constraints specified in the source, while
 permitting extra incoming values. exactorder retains native order-sensitive rule
@@ -784,6 +808,9 @@ Temporarily suspend managed services keeps the configuration and blocks new mana
 Off by default. Review external sources, replace automatic embeds with ordinary links, disable original trackers and verify anonymous output before enabling. Configure ChurchWeb > Privacy & Cookies on a bound HTTPS site. Save a local published information page and a permanent footer link as fallbacks. Use a normal link with class cwc-video and URL https://www.youtube.com/watch?v=VIDEO_ID or class cwc-map with a Google Maps directions link and visible address. Register each allowed item in settings. Links remain usable without this plugin. No provider is contacted by the module until an applicable choice. Confirm disclosures, evidence, removal arrangements, retention and provider behaviour separately. Independent scripts remain outside these controls. Never infer legal compliance from a successful settings check.
 
 == Changelog ==
+
+= 2.27.0 =
+Redirection 5.11.0 or later provides native abilities for reviewed redirects, page moves and filtered 404 reports.
 
 = 2.26.0 =
 Post Expiry adds a timeline, simultaneous category changes, independent scheduling and review of dependent changes after an interruption.

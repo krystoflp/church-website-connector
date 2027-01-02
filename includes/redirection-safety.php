@@ -5,15 +5,48 @@ namespace ChurchWebsiteConnector\RedirectionTools;
 
 defined( 'ABSPATH' ) || exit;
 
-const MIN_REDIRECTION  = '5.10.1';
-const NEXT_REDIRECTION = '5.11';
-const MAX_RULES        = 1000;
-const MAX_HOPS         = 20;
-const MAX_MATCHES      = 20000;
+const MIN_REDIRECTION = '5.11.0';
+const MAX_RULES       = 1000;
+const MAX_HOPS        = 20;
+const MAX_MATCHES     = 20000;
 
 function supported_version( string $version ): bool {
-	return preg_match( '/\A5\.10\.[0-9]+\z/', $version ) === 1
-		&& version_compare( $version, MIN_REDIRECTION, '>=' ) && version_compare( $version, NEXT_REDIRECTION, '<' );
+	return \ChurchWebsiteConnector\DependencyVersions\accepts( $version, MIN_REDIRECTION );
+}
+
+/**
+ * Confirm that the same paths used by the tools have usable native handlers.
+ *
+ * @param array $routes Registered REST routes.
+ */
+function required_routes( array $routes ): bool {
+	$paths = array(
+		'GET'  => array( 'redirect', 'group', 'setting', '404', 'log' ),
+		'POST' => array( 'redirect', 'group', 'setting', 'redirect/1', 'group/1' ),
+	);
+	foreach ( array( 'delete', 'enable', 'disable' ) as $action ) {
+		$paths['POST'][] = 'bulk/redirect/' . $action;
+		$paths['POST'][] = 'bulk/group/' . $action;
+	}
+	foreach ( $paths as $method => $targets ) {
+		foreach ( $targets as $target ) {
+			foreach ( $routes as $route => $handlers ) {
+				if ( ! preg_match( '@^' . $route . '$@i', '/redirection/v1/' . $target ) ) {
+					continue;
+				}
+				foreach ( $handlers as $handler ) {
+					if ( ! empty( $handler['methods'][ $method ] ) ) {
+						if ( ! is_callable( $handler['callback'] ?? null ) || ! is_callable( $handler['permission_callback'] ?? null ) ) {
+							return false;
+						}
+						continue 3;
+					}
+				}
+			}
+			return false;
+		}
+	}
+	return true;
 }
 
 function required_interfaces(): bool {
@@ -165,7 +198,7 @@ function safety_rules( int $additional = 0 ) {
 	if ( ! isset( $groups['total'], $groups['items'] ) || ! is_array( $groups['items'] ) || $groups['total'] > 200 ) {
 		return error( 'analysis_limit', 'WordPress groups could not be checked within the safety limit. Use the native editor.', 409 );
 	}
-	// Redirection 5.10 dispatches by item status. A member enabled after its group was disabled still serves visitors.
+	// Redirection dispatches by item status. A member enabled after its group was disabled still serves visitors.
 	$group_map = array();
 	foreach ( $groups['items'] as $group ) {
 		if ( 1 === (int) ( $group['module_id'] ?? 0 ) ) {
